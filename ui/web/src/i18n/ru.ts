@@ -133,6 +133,33 @@ export const ru = {
   'main.nav.aria': 'Основная навигация Tiyin',
   'main.nav.wallet': 'Кошелёк',
   'main.nav.tiyinTitle': 'Нажмите для чата или удерживайте для голоса',
+
+  // MainTransferScreen
+  'transfer.title': 'Переводы',
+  'transfer.error.timeout': 'Ответ задерживается. Повторите — дубликат перевода не будет создан.',
+  'transfer.error.failed': 'Не удалось выполнить перевод',
+  'transfer.error.contactInvalid': 'Введите имя и 16-значный номер карты',
+  'transfer.error.contactAdd': 'Не удалось добавить контакт',
+  'transfer.selectRecipientAria': 'Выбрать получателя',
+  'transfer.addRecipientPrompt': 'Добавьте контакт получателя',
+  'transfer.change': 'Изменить',
+  'transfer.add': 'Добавить',
+  'transfer.done': 'Перевод выполнен',
+  'transfer.insufficientFunds': 'Недостаточно средств · {balance}',
+  'transfer.balance': 'Баланс: {balance}',
+  'transfer.notePlaceholder': 'Комментарий',
+  'transfer.noteAria': 'Комментарий к переводу',
+  'transfer.awaitingAuth': 'Подтвердите в системном окне',
+  'transfer.submitting': 'Выполняется…',
+  'transfer.submit': 'Перевести',
+  'transfer.holdHint': 'Удерживайте для отправки...',
+  'transfer.closeContactsAria': 'Закрыть список контактов',
+  'transfer.recipients': 'Получатели',
+  'transfer.newContact': 'Новый контакт',
+  'transfer.recipientNamePlaceholder': 'Имя получателя',
+  'transfer.cardPanPlaceholder': 'Номер карты (16 цифр)',
+  'transfer.saving': 'Сохранение…',
+  'transfer.saveContact': 'Сохранить контакт',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

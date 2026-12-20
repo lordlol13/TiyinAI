@@ -9,9 +9,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { NativeTimeoutError } from '../../api/argonClient';
+import { NativeTimeoutError, subscribeNativeEvents } from '../../api/argonClient';
 import type { DevicePlatform } from '../DockedCardScene3D';
-import { subscribeNativeEvents } from '../../api/argonClient';
+import { t } from '../../i18n/index.ts';
 import {
   formatUzs,
   formatUzsNumberOnly,
@@ -173,10 +173,10 @@ export function MainTransferScreen({
       }
       setTransferError(
         err instanceof NativeTimeoutError
-          ? 'Ответ задерживается. Повторите — дубликат перевода не будет создан.'
+          ? t('transfer.error.timeout')
           : err instanceof Error
             ? err.message
-            : 'Не удалось выполнить перевод',
+            : t('transfer.error.failed'),
       );
     } finally {
       setSubmitting(false);
@@ -189,7 +189,7 @@ export function MainTransferScreen({
     const name = newContactName.trim();
     const pan = newContactPan.replace(/\D/g, '');
     if (!name || pan.length < 16) {
-      setContactError('Введите имя и 16-значный номер карты');
+      setContactError(t('transfer.error.contactInvalid'));
       return;
     }
     setAddingContactBusy(true);
@@ -201,7 +201,7 @@ export function MainTransferScreen({
       setNewContactPan('');
       setPickerOpen(false);
     } catch (err) {
-      setContactError(err instanceof Error ? err.message : 'Не удалось добавить контакт');
+      setContactError(err instanceof Error ? err.message : t('transfer.error.contactAdd'));
     } finally {
       setAddingContactBusy(false);
     }
@@ -217,7 +217,7 @@ export function MainTransferScreen({
         <button
           type="button"
           data-testid="transfer-back-btn"
-          aria-label="Назад"
+          aria-label={t('common.back')}
           onClick={onBack}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -225,13 +225,13 @@ export function MainTransferScreen({
         </button>
 
         <h1 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-          Переводы
+          {t('transfer.title')}
         </h1>
 
         <button
           type="button"
           data-testid="transfer-contacts-btn"
-          aria-label="Выбрать получателя"
+          aria-label={t('transfer.selectRecipientAria')}
           onClick={() => setPickerOpen(true)}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -277,7 +277,7 @@ export function MainTransferScreen({
                 </div>
               </div>
             ) : (
-              <p className="text-[13px] text-[#71717A]">Добавьте контакт получателя</p>
+              <p className="text-[13px] text-[#71717A]">{t('transfer.addRecipientPrompt')}</p>
             )}
 
             <button
@@ -286,7 +286,7 @@ export function MainTransferScreen({
               onClick={() => setPickerOpen(true)}
               className="text-[12.5px] font-medium text-[#71717A] transition-colors hover:text-[#111114] cursor-pointer"
             >
-              {recipient ? 'Изменить' : 'Добавить'}
+              {recipient ? t('transfer.change') : t('transfer.add')}
             </button>
           </div>
         </div>
@@ -302,7 +302,7 @@ export function MainTransferScreen({
                 <Check className="h-5 w-5" strokeWidth={2.5} />
               </span>
               <p className="mt-2 text-[17px] font-semibold tracking-[-0.02em] text-[#111114] tabular-nums">
-                Перевод выполнен
+                {t('transfer.done')}
               </p>
               <p className="mt-0.5 text-[12px] text-[#71717A] tabular-nums">
                 {formatUzs(sentFeedback.amount)} → {sentFeedback.recipientName}
@@ -328,8 +328,8 @@ export function MainTransferScreen({
                 {transferError
                   ? transferError
                   : exceedsBalance
-                    ? `Недостаточно средств · ${formatUzs(activeCard.balanceUzs)}`
-                    : `Баланс: ${formatUzs(activeCard.balanceUzs)}`}
+                    ? t('transfer.insufficientFunds', { balance: formatUzs(activeCard.balanceUzs) })
+                    : t('transfer.balance', { balance: formatUzs(activeCard.balanceUzs) })}
               </p>
             </>
           )}
@@ -344,8 +344,8 @@ export function MainTransferScreen({
               data-testid="transfer-note-input"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Комментарий"
-              aria-label="Комментарий к переводу"
+              placeholder={t('transfer.notePlaceholder')}
+              aria-label={t('transfer.noteAria')}
               className="w-full bg-transparent text-[13px] text-[#111114] placeholder:text-[#9CA3AF] outline-none"
             />
           </div>
@@ -382,7 +382,7 @@ export function MainTransferScreen({
             <button
               type="button"
               data-testid="transfer-key-backspace"
-              aria-label="Удалить цифру"
+              aria-label={t('setup.pin.deleteDigitAria')}
               style={{ animationDelay: '270ms' }}
               onClick={handleBackspace}
               className="stagger-item-in flex h-[40px] items-center justify-center rounded-full bg-transparent text-[#52525B] transition-colors duration-100 hover:bg-[#EFEFF2] active:scale-[0.94] cursor-pointer"
@@ -396,12 +396,12 @@ export function MainTransferScreen({
             label={
               submitting
                 ? awaitingAuth
-                  ? 'Подтвердите в системном окне'
-                  : 'Выполняется…'
-                : 'Перевести'
+                  ? t('transfer.awaitingAuth')
+                  : t('transfer.submitting')
+                : t('transfer.submit')
             }
-            holdHint="Удерживайте для отправки..."
-            completedLabel="Перевод выполнен"
+            holdHint={t('transfer.holdHint')}
+            completedLabel={t('transfer.done')}
             disabled={!canSubmit}
             onConfirm={() => void handleSubmit()}
             heightClass="h-[46px]"
@@ -419,7 +419,7 @@ export function MainTransferScreen({
           <div className={`flex items-center justify-between px-4 ${topInsetClass}`}>
             <button
               type="button"
-              aria-label="Закрыть список контактов"
+              aria-label={t('transfer.closeContactsAria')}
               onClick={() => {
                 setPickerOpen(false);
                 setContactError(null);
@@ -429,7 +429,7 @@ export function MainTransferScreen({
               <X className="h-5 w-5" />
             </button>
             <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-              Получатели
+              {t('transfer.recipients')}
             </h2>
             <div className="w-9" />
           </div>
@@ -468,12 +468,12 @@ export function MainTransferScreen({
               onSubmit={(e) => void handleCreateContact(e)}
               className="mt-5 rounded-[20px] bg-white p-4 ring-1 ring-[#EAEAEF]"
             >
-              <p className="text-[13px] font-semibold text-[#111114]">Новый контакт</p>
+              <p className="text-[13px] font-semibold text-[#111114]">{t('transfer.newContact')}</p>
               <input
                 type="text"
                 value={newContactName}
                 onChange={(e) => setNewContactName(e.target.value)}
-                placeholder="Имя получателя"
+                placeholder={t('transfer.recipientNamePlaceholder')}
                 className="mt-2.5 h-[40px] w-full rounded-[12px] bg-[#F4F4F5] px-3 text-[13px] text-[#111114] outline-none"
               />
               <input
@@ -481,7 +481,7 @@ export function MainTransferScreen({
                 inputMode="numeric"
                 value={newContactPan}
                 onChange={(e) => setNewContactPan(e.target.value.replace(/[^\d\s]/g, '').slice(0, 19))}
-                placeholder="Номер карты (16 цифр)"
+                placeholder={t('transfer.cardPanPlaceholder')}
                 className="mt-2 h-[40px] w-full rounded-[12px] bg-[#F4F4F5] px-3 text-[13px] text-[#111114] tabular-nums outline-none"
               />
               {contactError && (
@@ -493,7 +493,7 @@ export function MainTransferScreen({
                 className="mt-3 flex h-[40px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111114] text-[13px] font-medium text-white disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                <span>{addingContactBusy ? 'Сохранение…' : 'Сохранить контакт'}</span>
+                <span>{addingContactBusy ? t('transfer.saving') : t('transfer.saveContact')}</span>
               </button>
             </form>
           </div>
