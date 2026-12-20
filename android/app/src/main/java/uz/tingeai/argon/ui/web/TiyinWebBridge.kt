@@ -331,6 +331,7 @@ internal class TiyinWebBridge(
             emitVoiceEvent = ::emitVoiceEvent,
             onRequestPinSetup = onRequestPinSetup,
             onLaunchNativeScanner = onLaunchNativeScanner,
+            emitAwaitingAuthEvent = ::emitAwaitingAuthEvent,
         )
     }
 
@@ -378,7 +379,7 @@ internal class TiyinWebBridge(
             deliverResponse(reqId, status, errorJson("Приложение заблокировано. Введите PIN-код."))
             return
         }
-        scope.launch {
+        scope.launch(BridgeRequestIdElement(reqId)) {
             // Re-check: the lock may have engaged between the JS call and this coroutine.
             val (status, responseJson) = TiyinWebAssets.lockGateStatus(locked)
                 ?.let { it to errorJson("Приложение заблокировано. Введите PIN-код.") }
@@ -426,6 +427,19 @@ internal class TiyinWebBridge(
         val js =
             "window.__tiyinNativeResolve && " +
                 "window.__tiyinNativeResolve(${JSONObject.quote(reqId)}, $status, ${JSONObject.quote(bodyJson)});"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun emitAwaitingAuthEvent(reqId: String) {
+        val payload = JSONObject()
+            .put("type", "awaiting_auth")
+            .put("req_id", reqId)
+            .toString()
+        val js =
+            "window.__TIYIN_NATIVE_EVENT__ && " +
+                "window.__TIYIN_NATIVE_EVENT__($payload);"
         webView.post {
             webView.evaluateJavascript(js, null)
         }

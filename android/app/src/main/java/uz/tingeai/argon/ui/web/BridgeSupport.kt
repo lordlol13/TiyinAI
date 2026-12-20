@@ -33,6 +33,11 @@ internal interface BridgeRouteGroup {
 internal class HttpMethodException(message: String) : IllegalStateException(message)
 internal class HttpNotFoundException(message: String) : IllegalStateException(message)
 
+internal class BridgeRequestIdElement(val reqId: String) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<BridgeRequestIdElement>
+}
+
 internal class BridgeContext(
     val core: ArgonCoreInterface,
     val activity: FragmentActivity,
@@ -42,6 +47,7 @@ internal class BridgeContext(
     val emitVoiceEvent: (eventType: String, text: String) -> Unit,
     val onRequestPinSetup: (() -> Unit)?,
     val onLaunchNativeScanner: ((mode: String, sourceCardId: String, callback: (NativeScannerOutput) -> Unit) -> Unit)?,
+    val emitAwaitingAuthEvent: (reqId: String) -> Unit = {},
 )
 
 internal object BridgeJson {

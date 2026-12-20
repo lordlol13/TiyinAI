@@ -418,13 +418,38 @@ declare global {
     __tiyinVaultUpdated?: (payloadJson: string) => void;
     __tiyinSharedText?: (payloadJson: string) => void;
     __tiyinHandleBack?: () => 'handled' | 'exit';
+    __TIYIN_NATIVE_EVENT__?: (event: { type?: string; req_id?: string }) => void;
   }
+}
+
+export interface NativeBridgeEvent {
+  type?: string;
+  req_id?: string;
+}
+
+const nativeEventListeners = new Set<(event: NativeBridgeEvent) => void>();
+
+export function subscribeNativeEvents(listener: (event: NativeBridgeEvent) => void): () => void {
+  nativeEventListeners.add(listener);
+  return () => {
+    nativeEventListeners.delete(listener);
+  };
 }
 
 const pendingNativeCalls = new Map<string, PendingNativeCall>();
 let nativeReqSeq = 0;
 
 if (typeof window !== 'undefined') {
+  window.__TIYIN_NATIVE_EVENT__ = (event: NativeBridgeEvent) => {
+    nativeEventListeners.forEach((listener) => {
+      try {
+        listener(event);
+      } catch {
+        // Ignore listener errors
+      }
+    });
+  };
+
   window.__tiyinNativeResolve = (reqId: string, status: number, bodyJson: string) => {
     const entry = pendingNativeCalls.get(reqId);
     if (!entry) return;

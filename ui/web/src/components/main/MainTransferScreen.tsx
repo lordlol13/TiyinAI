@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { NativeTimeoutError } from '../../api/argonClient';
 import type { DevicePlatform } from '../DockedCardScene3D';
+import { subscribeNativeEvents } from '../../api/argonClient';
 import {
   formatUzs,
   formatUzsNumberOnly,
@@ -77,6 +78,7 @@ export function MainTransferScreen({
   const [amountDigits, setAmountDigits] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [awaitingAuth, setAwaitingAuth] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   // Idempotency key of the current attempt. Kept only after a timeout (native may still complete
   // the transfer), so retrying the same card/recipient/amount cannot create a second transfer.
@@ -85,6 +87,18 @@ export function MainTransferScreen({
     amount: number;
     recipientName: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!submitting) {
+      setAwaitingAuth(false);
+      return;
+    }
+    return subscribeNativeEvents((ev) => {
+      if (ev.type === 'awaiting_auth') {
+        setAwaitingAuth(true);
+      }
+    });
+  }, [submitting]);
 
   useEffect(() => {
     if (contacts.length > 0 && !contacts.some((c) => c.id === selectedContactId)) {
@@ -379,7 +393,13 @@ export function MainTransferScreen({
 
           <HoldToConfirmButton
             data-testid="transfer-submit-btn"
-            label={submitting ? 'Выполняется…' : 'Перевести'}
+            label={
+              submitting
+                ? awaitingAuth
+                  ? 'Подтвердите в системном окне'
+                  : 'Выполняется…'
+                : 'Перевести'
+            }
             holdHint="Удерживайте для отправки..."
             completedLabel="Перевод выполнен"
             disabled={!canSubmit}

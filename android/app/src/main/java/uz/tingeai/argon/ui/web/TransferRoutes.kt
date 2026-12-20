@@ -331,6 +331,8 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         }
 
         if (canUserAuth && preparedSig != null) {
+            val activeReqId = kotlin.coroutines.coroutineContext[BridgeRequestIdElement]?.reqId ?: ""
+            ctx.emitAwaitingAuthEvent(activeReqId)
             return suspendCancellableCoroutine { cont ->
                 ctx.activity.runOnUiThread {
                     val executor = ContextCompat.getMainExecutor(ctx.activity)
