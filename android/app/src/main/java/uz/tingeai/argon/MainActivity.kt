@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -137,14 +138,18 @@ class MainActivity : FragmentActivity() {
                 if (!uiState.isInitialized || core == null) {
                     StartupSplashLoadingScreen(
                         errorMessage = uiState.startupError,
-                        onRetry = { viewModel.retryInitialization(applicationContext) }
+                        onRetry = { viewModel.retryInitialization(applicationContext) },
+                        canResetLocalData = uiState.isKeystoreUnrecoverable,
+                        onResetLocalData = { viewModel.resetLocalDataAndReinitialize(applicationContext) }
                     )
                 } else {
                     when (uiState.lockState) {
                         AppLockState.LOADING -> {
                             StartupSplashLoadingScreen(
                                 errorMessage = uiState.startupError,
-                                onRetry = { viewModel.retryInitialization(applicationContext) }
+                                onRetry = { viewModel.retryInitialization(applicationContext) },
+                                canResetLocalData = uiState.isKeystoreUnrecoverable,
+                                onResetLocalData = { viewModel.resetLocalDataAndReinitialize(applicationContext) }
                             )
                         }
 
@@ -275,8 +280,47 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun StartupSplashLoadingScreen(
     errorMessage: String? = null,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
+    canResetLocalData: Boolean = false,
+    onResetLocalData: (() -> Unit)? = null
 ) {
+    var resetConfirmStep by remember { mutableStateOf(0) }
+    if (resetConfirmStep == 1) {
+        AlertDialog(
+            onDismissRequest = { resetConfirmStep = 0 },
+            title = { Text("Сбросить локальные данные?") },
+            text = { Text("Ключ шифрования недоступен. Сброс удалит локальную базу, карты, контакты и историю операций.") },
+            confirmButton = {
+                TextButton(onClick = { resetConfirmStep = 2 }) {
+                    Text("Продолжить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetConfirmStep = 0 }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    } else if (resetConfirmStep == 2) {
+        AlertDialog(
+            onDismissRequest = { resetConfirmStep = 0 },
+            title = { Text("Подтвердите удаление") },
+            text = { Text("Это действие необратимо. Все локальные данные будут удалены.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    resetConfirmStep = 0
+                    onResetLocalData?.invoke()
+                }) {
+                    Text("Сбросить навсегда", color = Color(0xFFD32F2F))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetConfirmStep = 0 }) {
+                    Text("Отмена")
+                }
+            }
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -323,6 +367,20 @@ fun StartupSplashLoadingScreen(
                         Text(
                             text = stringResource(R.string.btn_retry),
                             color = Color(0xFF5D00D6),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (canResetLocalData && onResetLocalData != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { resetConfirmStep = 1 },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFD6D6))
+                    ) {
+                        Text(
+                            text = "Сбросить локальные данные",
+                            color = Color(0xFFFFD6D6),
                             fontWeight = FontWeight.SemiBold
                         )
                     }

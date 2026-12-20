@@ -61,6 +61,7 @@ internal fun lockScreenModeFor(state: AppLockState): PinLockMode? = when (state)
 data class WalletUiState(
     val isInitialized: Boolean = false,
     val startupError: String? = null,
+    val isKeystoreUnrecoverable: Boolean = false,
     val lockState: AppLockState = AppLockState.LOADING,
     val isPinSet: Boolean = false,
     val activeScreen: ActiveScreen = ActiveScreen.WALLET,
@@ -122,8 +123,17 @@ class WalletViewModel : ViewModel() {
         runInitialization(context.applicationContext)
     }
 
+    fun resetLocalDataAndReinitialize(context: Context) {
+        val appContext = context.applicationContext
+        EngineHolder.releaseNativeMemory()
+        uz.tingeai.argon.security.KeystoreRecoveryHelper.resetLocalData(appContext)
+        _uiState.update { it.copy(startupError = null, isKeystoreUnrecoverable = false) }
+        initStarted = true
+        runInitialization(appContext)
+    }
+
     private fun runInitialization(appContext: Context) {
-        _uiState.update { it.copy(startupError = null) }
+        _uiState.update { it.copy(startupError = null, isKeystoreUnrecoverable = false) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val engine = EngineHolder.get(appContext)
@@ -162,9 +172,11 @@ class WalletViewModel : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 initStarted = false
+                val unrecoverable = uz.tingeai.argon.security.KeystoreRecoveryHelper.isKeystoreUnrecoverable(e)
                 _uiState.update {
                     it.copy(
-                        startupError = e.message ?: "Ошибка инициализации зашифрованного хранилища"
+                        startupError = e.message ?: "Ошибка инициализации зашифрованного хранилища",
+                        isKeystoreUnrecoverable = unrecoverable,
                     )
                 }
             }
