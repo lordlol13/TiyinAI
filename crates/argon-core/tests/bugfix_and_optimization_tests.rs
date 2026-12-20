@@ -556,6 +556,8 @@ fn test_delete_user_card_with_executed_pending_tx_and_linked_chat_item() {
         &secret,
         pending_tx.payload_hash.as_bytes(),
     );
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     argon_core::tx_pipeline::register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
     let rail = argon_core::rails::MockLedgerRail::new(0);
     let receipt = argon_core::tx_pipeline::confirm_and_execute_tx(
@@ -660,6 +662,8 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
 
         let secret = [0x63u8; 32];
         let spki_der = argon_core::ecdsa_p256::derive_spki_for_secret(&secret).unwrap();
+        // Above-limit confirmations need the user-auth (biometric) slot.
+        argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
         argon_core::tx_pipeline::register_confirmation_public_key(storage.conn(), &spki_der)
             .unwrap();
 
@@ -1024,6 +1028,8 @@ fn test_recurring_bill_advances_next_due_at_on_payment() {
         &secret,
         pending.payload_hash.as_bytes(),
     );
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     argon_core::tx_pipeline::register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
     let rail = argon_core::rails::MockLedgerRail::new(0);
     argon_core::tx_pipeline::confirm_and_execute_tx(

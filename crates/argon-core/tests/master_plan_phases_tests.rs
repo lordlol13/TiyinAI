@@ -935,6 +935,8 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
     let secret_key = [0x52u8; 32];
     let (spki_der, bill_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, pending_tx.payload_hash.as_bytes());
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    engine.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     engine.register_confirmation_public_key(spki_der).unwrap();
 
     engine

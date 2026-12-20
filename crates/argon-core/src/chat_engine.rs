@@ -710,7 +710,10 @@ mod tests {
     use crate::ecdsa_p256::{derive_spki_for_secret, sign_p256_sha256_der};
     use crate::rails::MockLedgerRail;
     use crate::storage::EncryptedStorage;
-    use crate::tx_pipeline::{confirm_and_execute_tx, register_confirmation_public_key};
+    use crate::tx_pipeline::{
+        confirm_and_execute_tx, register_biometric_confirmation_pubkey_hex,
+        register_confirmation_public_key,
+    };
     use crate::types::AuthProof;
 
     fn test_configs() -> AppConfigs {
@@ -788,6 +791,8 @@ mod tests {
         let secret = [0x81u8; 32];
         let spki = derive_spki_for_secret(&secret).unwrap();
         register_confirmation_public_key(db.conn(), &spki).unwrap();
+        // Счёт выше лимита подтверждается только ключом биометрического слота.
+        register_biometric_confirmation_pubkey_hex(db.conn(), &hex::encode(&spki)).unwrap();
         let sig = sign_p256_sha256_der(&secret, pending_tx.payload_hash.as_bytes()).unwrap();
         let rail = MockLedgerRail::new(0);
         confirm_and_execute_tx(

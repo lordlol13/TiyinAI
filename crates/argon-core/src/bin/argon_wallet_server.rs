@@ -2316,6 +2316,10 @@ pub fn main() {
     let signer = Arc::new(DemoEcdsaSigner::generate_ephemeral());
     core.register_confirmation_public_key(signer.public_key_der().to_vec())
         .expect("Failed to register ephemeral demo ECDSA P-256 public key");
+    // The desktop simulator has no biometric hardware: the same ephemeral key stands in for the
+    // user-auth slot that Rust requires above the confirmation limit.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(signer.public_key_der()))
+        .expect("Failed to register ephemeral demo biometric-slot public key");
     core.set_rail_mode(RailMode::Demo)
         .expect("Failed to initialize desktop demo rail mode");
 
@@ -2497,6 +2501,8 @@ mod tests {
         let signer = DemoEcdsaSigner::generate_ephemeral();
         core.register_confirmation_public_key(signer.public_key_der().to_vec())
             .expect("Register pubkey");
+        core.register_biometric_confirmation_pubkey_hex(hex::encode(signer.public_key_der()))
+            .expect("Register biometric-slot pubkey");
         seed_figma_wallet(&core, &signer);
 
         let hidden = safe_wallet_context_with_opt_in(&core, false);

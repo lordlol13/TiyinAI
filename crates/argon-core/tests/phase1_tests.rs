@@ -327,6 +327,8 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     let secret_key = [0x41u8; 32];
     let (spki_der, high_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, high_value.payload_hash.as_bytes());
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
 
     let biometric_ok = confirm_and_execute_tx(
@@ -664,6 +666,8 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
     let secret_key = [0x42u8; 32];
     let (spki_der, prop_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, prop.payload_hash.as_bytes());
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     core.register_confirmation_public_key(spki_der).unwrap();
 
     let out_receipt = core
@@ -1088,6 +1092,12 @@ mod experimental_tests {
             &secret_key,
             suggestion.pending_tx.payload_hash.as_bytes(),
         );
+        // 600 000 сум savings transfer is above the limit: needs the user-auth (biometric) slot.
+        argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(
+            storage.conn(),
+            &hex::encode(&spki_der),
+        )
+        .unwrap();
         register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
 
         let rail = MockLedgerRail::new(0);

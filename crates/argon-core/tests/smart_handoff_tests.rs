@@ -176,6 +176,8 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     .unwrap();
     let secret = [0x31u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
     let pending = core
@@ -225,6 +227,8 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
     let good_secret = [0x44u8; 32];
     let bad_secret = [0x99u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&good_secret, b"init");
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
     let pending = core
@@ -362,6 +366,8 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
 
     let secret = [0x55u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
     // Create two PENDING_HANDOFF transfers of 300 000 UZS
@@ -482,6 +488,8 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
     .unwrap();
     let secret = [0x66u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
     let p = core
@@ -581,6 +589,8 @@ fn test_wildcard_and_user_picked_another_bank_reconcile_and_demo_mode_executes_i
     .unwrap();
     let secret = [0x77u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
     // 1. User launched Payme handoff, wasn't installed, picked Paynet in bank picker -> HUMO/Paynet reconciles!

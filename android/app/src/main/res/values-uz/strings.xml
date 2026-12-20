@@ -149,7 +149,7 @@
     <string name="speaker_download">WeSpeaker CAM++ yuklab olish (29 MB)</string>
     <string name="speaker_active">Ovozni tekshirish modeli: %1$s</string>
     <string name="voice_unavailable">Nutqni aniqlash ishlamayapti. To‘lov tugmasini bosing.</string>
-    <string name="biometric_required">Bu summa uchun biometrik imzo kerak. Qurilma sozlamalarini tekshiring.</string>
+    <string name="biometric_required">Bu summa uchun barmoq izi, yuz yoki ekran qulfi bilan tasdiqlash kerak. Ularni telefon sozlamalarida yoqing.</string>
     <string name="stt_failed">Nutq modelini yuklab bo‘lmadi. Wi-Fi ulanishini tekshiring.</string>
     <string name="stt_permission">Yozish uchun mikrofonga ruxsat bering.</string>
     <string name="stt_retry">Nutq aniqlanmadi. Qayta yozib ko‘ring.</string>

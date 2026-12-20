@@ -63,7 +63,9 @@ import uz.tingeai.argon.notifications.ArgonNotificationListenerService
 import uz.tingeai.argon.notifications.NotificationCaptureStore
 import uz.tingeai.argon.notifications.OemBackgroundHelper
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
+import uz.tingeai.argon.R
 import uz.tingeai.argon.security.ConfirmationSigner
+import uz.tingeai.argon.security.UserAuthPrompt
 import uz.tingeai.argon.util.Money
 import uz.tingeai.argon.vision.BillOcrEngine
 import uz.tingeai.argon.vision.BillScanOutcome
@@ -1240,16 +1242,16 @@ internal class TiyinWebBridge(
 
     private suspend fun promptBiometricSignatureHex(pending: PendingTransaction): String {
         val bioManager = BiometricManager.from(activity)
-        val canStrongBio =
-            bioManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                BiometricManager.BIOMETRIC_SUCCESS
-        val preparedSig = if (canStrongBio) {
+        // Crypto-bound unlock of the user-auth key: strong biometrics, or the device credential on
+        // API 30+. Only this signature is accepted by Rust above the confirmation limit.
+        val canUserAuth = UserAuthPrompt.canAuthenticate(bioManager)
+        val preparedSig = if (canUserAuth) {
             withContext(Dispatchers.IO) { ConfirmationSigner.prepareBiometricSignature() }
         } else {
             null
         }
 
-        if (canStrongBio && preparedSig != null) {
+        if (canUserAuth && preparedSig != null) {
             return suspendCancellableCoroutine { cont ->
                 activity.runOnUiThread {
                     val executor = ContextCompat.getMainExecutor(activity)
@@ -1292,14 +1294,10 @@ internal class TiyinWebBridge(
                             }
                         },
                     )
-                    val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Подтвердите платёж в Tiyin")
-                        .setSubtitle(
-                            "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
-                        )
-                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        .setNegativeButtonText("Отмена")
-                        .build()
+                    val promptInfo = UserAuthPrompt.promptInfo(
+                        title = "Подтвердите платёж в Tiyin",
+                        subtitle = "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
+                    )
                     prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(preparedSig))
                 }
             }
@@ -1311,6 +1309,8 @@ internal class TiyinWebBridge(
         ) == BiometricManager.BIOMETRIC_SUCCESS
 
         if (!canDeviceCredential) {
+            // No screen lock and no biometrics: this is a plain button confirmation. Rust accepts the
+            // standard key only within the confirmation limit and answers BiometricRequired above it.
             return withContext(Dispatchers.IO) {
                 ConfirmationSigner.ensureRegisteredWithCore(core)
                 ConfirmationSigner.signPayloadHashHex(pending.payloadHash)
@@ -1944,6 +1944,9 @@ internal class TiyinWebBridge(
     }
 
     private fun formatCoreException(e: CoreException): String {
+        if (e is CoreException.BiometricRequired) {
+            return activity.getString(R.string.biometric_required)
+        }
         val msg = e.message?.trim().orEmpty()
         return if (msg.isNotEmpty()) msg else e.javaClass.simpleName
     }
