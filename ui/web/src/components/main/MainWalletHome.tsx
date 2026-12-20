@@ -994,7 +994,7 @@ export function MainWalletHome({
               <button
                 type="button"
                 data-testid="wallet-settings-btn"
-                aria-label="Параметры и настройки"
+                aria-label={t('wallet.settingsAria')}
                 onClick={() => setSubView('settings')}
                 className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm transition-transform duration-150 hover:bg-white/22 active:scale-95 cursor-pointer"
               >
@@ -1002,13 +1002,13 @@ export function MainWalletHome({
               </button>
 
               <span className="text-[12px] font-medium tracking-[-0.01em] text-white/80">
-                Баланс
+                {t('wallet.balanceLabel')}
               </span>
 
               <button
                 type="button"
                 data-testid="wallet-search-btn"
-                aria-label="Поиск по истории"
+                aria-label={t('wallet.searchAria')}
                 onClick={() => onOpenTransactions(true)}
                 className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm transition-transform duration-150 hover:bg-white/22 active:scale-95 cursor-pointer"
               >
@@ -1039,7 +1039,7 @@ export function MainWalletHome({
               >
                 {liveTxDelta !== null
                   ? formatUzs(liveTxDelta, true)
-                  : `Всего: ${formatUzs(totalBalanceUzs)}`}
+                  : t('wallet.totalBalance', { amount: formatUzs(totalBalanceUzs) })}
               </div>
             </div>
 
@@ -1048,7 +1048,7 @@ export function MainWalletHome({
               <button
                 type="button"
                 data-testid="wallet-action-transfer"
-                aria-label="Перевести"
+                aria-label={t('wallet.action.transfer')}
                 onClick={() => onOpenTransfer()}
                 className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-white text-[#111114] shadow-sm transition-transform duration-150 hover:scale-[1.05] active:scale-95 cursor-pointer"
               >
@@ -1057,7 +1057,7 @@ export function MainWalletHome({
               <button
                 type="button"
                 data-testid="wallet-action-qr"
-                aria-label="Оплата по QR"
+                aria-label={t('wallet.action.qr')}
                 onClick={() => {
                   setQrScannedDone(false);
                   setQrScanResult(null);
@@ -1072,7 +1072,7 @@ export function MainWalletHome({
               <button
                 type="button"
                 data-testid="wallet-action-topup"
-                aria-label="Пополнить"
+                aria-label={t('wallet.action.topup')}
                 onClick={() => {
                   setTopUpDoneAmount(null);
                   setSubView('topup');
@@ -1217,7 +1217,7 @@ export function MainWalletHome({
                         <button
                           type="button"
                           data-testid={`wallet-card-peek-${card.bankId}`}
-                          aria-label={`Выбрать карту ${card.label} •••• ${card.last4}`}
+                          aria-label={t('wallet.selectCardAria', { label: card.label, last4: card.last4 })}
                           onClick={() => handleSelectPeekCard(cardIdx)}
                           className="pointer-events-auto absolute inset-x-0 top-0 h-[18px] rounded-t-[20px] bg-transparent cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                         />
@@ -1250,7 +1250,7 @@ export function MainWalletHome({
         <div className="shrink-0">
           <div className="flex items-center justify-between px-5 pt-4">
             <h2 className="text-[15.5px] leading-[20px] font-semibold tracking-[-0.02em] text-[#111114]">
-              Фокус Tiyin
+              {t('wallet.focusTitle')}
             </h2>
             <button
               type="button"
@@ -1258,7 +1258,7 @@ export function MainWalletHome({
               onClick={() => onOpenTransactions(false)}
               className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#71717A] transition-colors hover:text-[#111114] cursor-pointer"
             >
-              <span>История</span>
+              <span>{t('history.title')}</span>
               <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.1} />
             </button>
           </div>
@@ -1279,8 +1279,10 @@ export function MainWalletHome({
                       {recurringBills[0].title}
                     </p>
                     <p className="mt-0.5 truncate text-[12px] leading-[15px] text-[#71717A] tabular-nums">
-                      {recurringBills[0].due_day_of_month}-го числа ·{' '}
-                      {formatUzs(tiyinToUzs(recurringBills[0].expected_amount_tiyin))}
+                      {t('wallet.billDue', {
+                        day: recurringBills[0].due_day_of_month,
+                        amount: formatUzs(tiyinToUzs(recurringBills[0].expected_amount_tiyin)),
+                      })}
                     </p>
                   </div>
                 </div>
@@ -1291,7 +1293,7 @@ export function MainWalletHome({
                   onClick={() => onOpenChatWithPrompt('daycare')}
                   className="h-[30px] shrink-0 rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white transition-transform hover:bg-zinc-800 active:scale-95 cursor-pointer"
                 >
-                  Оплатить
+                  {t('wallet.pay')}
                 </button>
               </div>
             ) : (
@@ -1306,10 +1308,10 @@ export function MainWalletHome({
                   />
                   <div className="min-w-0">
                     <p className="truncate text-[13.5px] leading-[17px] font-medium tracking-[-0.01em] text-[#111114]">
-                      Автоплатежи не настроены
+                      {t('wallet.noBillsTitle')}
                     </p>
                     <p className="mt-0.5 truncate text-[12px] leading-[15px] text-[#71717A]">
-                      Напомнить об оплате интернета или детсада
+                      {t('wallet.noBillsSubtitle')}
                     </p>
                   </div>
                 </div>
@@ -1320,7 +1322,7 @@ export function MainWalletHome({
                   onClick={() => onOpenChatWithPrompt('goals')}
                   className="h-[30px] shrink-0 rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white transition-transform hover:bg-zinc-800 active:scale-95 cursor-pointer"
                 >
-                  Настроить
+                  {t('wallet.configure')}
                 </button>
               </div>
             )}
@@ -1352,14 +1354,14 @@ export function MainWalletHome({
         >
           <button
             type="button"
-            aria-label="Назад"
+            aria-label={t('common.back')}
             onClick={() => setSubView(null)}
             className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] hover:bg-black/5 active:scale-95 cursor-pointer"
           >
             <ChevronLeft className="h-[21px] w-[21px]" strokeWidth={2} />
           </button>
           <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-            Оплата по QR
+            {t('wallet.action.qr')}
           </h2>
           <div className="w-9" />
         </div>
@@ -1423,10 +1425,10 @@ export function MainWalletHome({
           </div>
 
           <p className="mt-6 text-[15px] font-semibold tracking-[-0.015em] text-[#111114]">
-            {qrScanResult ? 'Результат сканирования' : 'Наведите камеру на QR-код или чек'}
+            {qrScanResult ? t('wallet.qr.scanResult') : t('wallet.qr.scanPrompt')}
           </p>
           <p className="mt-1 text-center text-[13px] text-[#71717A]">
-            Поддерживаются Soliq.uz, Uzum, Payme, Click, HUMO QR и бумажные чеки (PP-OCRv5)
+            {t('wallet.qr.supported')}
           </p>
 
           {qrScanResult && (
@@ -1459,7 +1461,7 @@ export function MainWalletHome({
                     onClick={() => void handleRecordScannedReceipt()}
                     className="h-[34px] rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white cursor-pointer"
                   >
-                    Записать расход
+                    {t('wallet.qr.recordExpense')}
                   </button>
                 ) : null}
                 <button
@@ -1467,7 +1469,7 @@ export function MainWalletHome({
                   onClick={handlePayScannedQr}
                   className="h-[34px] rounded-full bg-[#F4F4F6] px-3.5 text-[12px] font-medium text-[#111114] cursor-pointer"
                 >
-                  Перевести
+                  {t('wallet.action.transfer')}
                 </button>
                 {onOpenChatWithCommand && (qrScanResult.raw_text || qrScanResult.raw_qr) ? (
                   <button
@@ -1479,7 +1481,7 @@ export function MainWalletHome({
                     }}
                     className="h-[34px] rounded-full bg-[#F4F4F6] px-3.5 text-[12px] font-medium text-[#111114] cursor-pointer"
                   >
-                    В ИИ-чат
+                    {t('wallet.qr.toAiChat')}
                   </button>
                 ) : null}
               </div>
@@ -2243,10 +2245,10 @@ export function MainWalletHome({
                   <Bell className="h-4 w-4 text-[#111114] shrink-0" />
                   <div>
                     <p className="text-[14px] font-semibold text-[#111114]">
-                      SMS и пуши из всех приложений
+                      {t('wallet.notif.title')}
                     </p>
                     <p className="text-[11.5px] text-[#71717A]">
-                      Банки, SMS, Telegram/WhatsApp-боты · без READ_SMS
+                      {t('wallet.notif.subtitle')}
                     </p>
                   </div>
                 </div>
@@ -2257,7 +2259,7 @@ export function MainWalletHome({
                       : 'bg-[#FEF3C7] text-[#B45309]'
                   }`}
                 >
-                  {sysPerms?.notification_access_granted ? 'Доступ есть' : 'Нужен доступ'}
+                  {sysPerms?.notification_access_granted ? t('wallet.notif.granted') : t('wallet.notif.needed')}
                 </span>
               </div>
 
@@ -2281,7 +2283,7 @@ export function MainWalletHome({
                   {sysPerms.is_native_android && (
                     <>
                       <label className="flex items-center justify-between gap-2 rounded-[12px] bg-[#F8F8FA] px-3 py-2 text-[12px] text-[#111114] ring-1 ring-[#EAEAEF] cursor-pointer">
-                        <span>Захватывать фин-уведомления из всех приложений</span>
+                        <span>{t('wallet.notif.captureAll')}</span>
                         <input
                           type="checkbox"
                           checked={sysPerms.capture_all_apps}
@@ -2305,7 +2307,7 @@ export function MainWalletHome({
                           }
                           className="h-[32px] rounded-full bg-[#111114] px-3 text-[11.5px] font-medium text-white cursor-pointer"
                         >
-                          Доступ к уведомлениям
+                          {t('wallet.notif.openAccess')}
                         </button>
                         {sysPerms.pin_set === false && (
                           <button
@@ -2314,7 +2316,7 @@ export function MainWalletHome({
                             onClick={() => void requestPinSetupApi().catch(() => {})}
                             className="h-[32px] rounded-full bg-[#7000FF] px-3 text-[11.5px] font-medium text-white cursor-pointer"
                           >
-                            Установить PIN
+                            {t('settings.pin.set')}
                           </button>
                         )}
                         <button

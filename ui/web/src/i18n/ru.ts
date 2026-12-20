@@ -230,6 +230,33 @@ export const ru = {
   'chat.askAria': 'Спросите Tiyin',
   'chat.sendAria': 'Отправить сообщение',
   'chat.voiceAria': 'Голосовая команда',
+
+  // MainWalletHome
+  'wallet.settingsAria': 'Параметры и настройки',
+  'wallet.balanceLabel': 'Баланс',
+  'wallet.searchAria': 'Поиск по истории',
+  'wallet.totalBalance': 'Всего: {amount}',
+  'wallet.action.transfer': 'Перевести',
+  'wallet.action.qr': 'Оплата по QR',
+  'wallet.action.topup': 'Пополнить',
+  'wallet.selectCardAria': 'Выбрать карту {label} •••• {last4}',
+  'wallet.focusTitle': 'Фокус Tiyin',
+  'wallet.billDue': '{day}-го числа · {amount}',
+  'wallet.pay': 'Оплатить',
+  'wallet.noBillsTitle': 'Автоплатежи не настроены',
+  'wallet.noBillsSubtitle': 'Напомнить об оплате интернета или детсада',
+  'wallet.configure': 'Настроить',
+  'wallet.qr.scanPrompt': 'Наведите камеру на QR-код или чек',
+  'wallet.qr.scanResult': 'Результат сканирования',
+  'wallet.qr.supported': 'Поддерживаются Soliq.uz, Uzum, Payme, Click, HUMO QR и бумажные чеки (PP-OCRv5)',
+  'wallet.qr.recordExpense': 'Записать расход',
+  'wallet.qr.toAiChat': 'В ИИ-чат',
+  'wallet.notif.title': 'SMS и пуши из всех приложений',
+  'wallet.notif.subtitle': 'Банки, SMS, Telegram/WhatsApp-боты · без READ_SMS',
+  'wallet.notif.granted': 'Доступ есть',
+  'wallet.notif.needed': 'Нужен доступ',
+  'wallet.notif.captureAll': 'Захватывать фин-уведомления из всех приложений',
+  'wallet.notif.openAccess': 'Доступ к уведомлениям',
 } as const;
 
 export type TranslationKey = keyof typeof ru;
