@@ -93,4 +93,17 @@ export const uz: TranslationDict = {
   'setup.perms.bgSubtitle': 'Tizim sinxronizatsiyani to‘xtatmasligi uchun',
   'setup.perms.start': 'Ishni boshlash',
   'setup.done.title': 'Tiyin tayyor',
+
+  // MainAnalyticsScreen
+  'analytics.weekShort': '{n} haf',
+  'analytics.backAria': 'Hamyonga qaytish',
+  'analytics.title': 'Tahlil',
+  'analytics.historyAria': 'Amallar tarixini ochish',
+  'analytics.allCards': 'Barcha kartalar',
+  'analytics.income': 'Daromadlar',
+  'analytics.incomeCount': '{count} ta kirim',
+  'analytics.spend': 'Xarajatlar',
+  'analytics.weeklyAria': 'Haftalik xarajatlar dinamikasi',
+  'analytics.weeklyTitle': 'Haftalar bo‘yicha dinamika',
+  'analytics.days28': '28 kun',
 };

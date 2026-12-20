@@ -90,6 +90,19 @@ export const ru = {
   'setup.perms.bgSubtitle': 'Чтобы система не останавливала синхронизацию',
   'setup.perms.start': 'Начать работу',
   'setup.done.title': 'Tiyin готов',
+
+  // MainAnalyticsScreen
+  'analytics.weekShort': '{n} нед',
+  'analytics.backAria': 'Назад в кошелёк',
+  'analytics.title': 'Аналитика',
+  'analytics.historyAria': 'Открыть историю операций',
+  'analytics.allCards': 'Все карты',
+  'analytics.income': 'Доходы',
+  'analytics.incomeCount': '{count} поступл.',
+  'analytics.spend': 'Расходы',
+  'analytics.weeklyAria': 'Динамика трат по неделям',
+  'analytics.weeklyTitle': 'Динамика по неделям',
+  'analytics.days28': '28 дней',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

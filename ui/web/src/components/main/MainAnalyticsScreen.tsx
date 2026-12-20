@@ -9,6 +9,7 @@ import {
 import { Bar, BarChart, Cell, ResponsiveContainer, XAxis } from 'recharts';
 import type { DevicePlatform } from '../DockedCardScene3D';
 import { type ArgonAnalyticsResponse, tiyinToUzs } from '../../api/argonClient';
+import { t } from '../../i18n/index.ts';
 import {
   formatUzs,
   MAIN_BANK_THEMES,
@@ -124,10 +125,10 @@ export function MainAnalyticsScreen({
       incomeCount: inCount,
       spendCount: outCount,
       weeklySeries: [
-        { id: 'w1', label: '1 нед', amountUzs: buckets[0] },
-        { id: 'w2', label: '2 нед', amountUzs: buckets[1] },
-        { id: 'w3', label: '3 нед', amountUzs: buckets[2] },
-        { id: 'w4', label: '4 нед', amountUzs: buckets[3] },
+        { id: 'w1', label: t('analytics.weekShort', { n: 1 }), amountUzs: buckets[0] },
+        { id: 'w2', label: t('analytics.weekShort', { n: 2 }), amountUzs: buckets[1] },
+        { id: 'w3', label: t('analytics.weekShort', { n: 3 }), amountUzs: buckets[2] },
+        { id: 'w4', label: t('analytics.weekShort', { n: 4 }), amountUzs: buckets[3] },
       ],
     };
   }, [analytics, filteredTransactions, selectedCardFilter]);
@@ -145,7 +146,7 @@ export function MainAnalyticsScreen({
         <button
           type="button"
           data-testid="analytics-back-btn"
-          aria-label="Назад в кошелёк"
+          aria-label={t('analytics.backAria')}
           onClick={onBack}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -153,13 +154,13 @@ export function MainAnalyticsScreen({
         </button>
 
         <h1 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-          Аналитика
+          {t('analytics.title')}
         </h1>
 
         <button
           type="button"
           data-testid="analytics-open-history-btn"
-          aria-label="Открыть историю операций"
+          aria-label={t('analytics.historyAria')}
           onClick={onOpenTransactions}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -178,7 +179,7 @@ export function MainAnalyticsScreen({
           <RealBankCardThumb bankId={selectedCardObj.bankId} size="pill" />
           <PaymentNetworkSvg network={selectedCardObj.network} />
           <span className="text-[12px] font-medium tracking-[-0.01em] tabular-nums">
-            {selectedCardFilter === 'all' ? 'Все карты' : `•••• ${selectedCardObj.last4}`}
+            {selectedCardFilter === 'all' ? t('analytics.allCards') : `•••• ${selectedCardObj.last4}`}
           </span>
           <ChevronDown className="h-3.5 w-3.5 text-white/70" strokeWidth={2.2} />
         </button>
@@ -197,7 +198,7 @@ export function MainAnalyticsScreen({
             className="stagger-item-in rounded-[20px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-[#71717A]">Доходы</span>
+              <span className="text-[12px] font-medium text-[#71717A]">{t('analytics.income')}</span>
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#ECFDF5] text-[#059669]">
                 <ArrowDownLeft className="h-3.5 w-3.5" strokeWidth={2.2} />
               </span>
@@ -206,7 +207,7 @@ export function MainAnalyticsScreen({
               +{formatUzs(totalIncomeUzs)}
             </p>
             <p className="mt-1 text-[11px] leading-none text-[#71717A]">
-              {incomeCount} поступл.
+              {t('analytics.incomeCount', { count: incomeCount })}
             </p>
           </div>
 
@@ -216,7 +217,7 @@ export function MainAnalyticsScreen({
             className="stagger-item-in rounded-[20px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-[#71717A]">Расходы</span>
+              <span className="text-[12px] font-medium text-[#71717A]">{t('analytics.spend')}</span>
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F4F4F6] text-[#111114]">
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </span>
@@ -225,7 +226,7 @@ export function MainAnalyticsScreen({
               {formatUzs(totalSpendUzs)}
             </p>
             <p className="mt-1 text-[11px] leading-none font-medium text-[#71717A]">
-              {spendCount} операц.
+              {t('wave.opsCount', { count: spendCount })}
             </p>
           </div>
         </div>
@@ -237,17 +238,17 @@ export function MainAnalyticsScreen({
 
         <section
           data-testid="analytics-weekly-card"
-          aria-label="Динамика трат по неделям"
+          aria-label={t('analytics.weeklyAria')}
           style={{ animationDelay: '220ms' }}
           className="stagger-item-in mt-3 rounded-[22px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
         >
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <h3 className="text-[14.5px] leading-[18px] font-semibold tracking-[-0.02em] text-[#111114]">
-                Динамика по неделям
+                {t('analytics.weeklyTitle')}
               </h3>
               <p className="mt-0.5 text-[11.5px] leading-[14px] text-[#71717A]">
-                {focusedWeek.label} · 28 дней
+                {focusedWeek.label} · {t('analytics.days28')}
               </p>
             </div>
             <span
