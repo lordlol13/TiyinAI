@@ -143,14 +143,16 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Run Android unit tests and lintDebug
+      - name: Test, lint and package Android
         working-directory: android
         shell: bash
         run: |
           set -euo pipefail
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest :app:lintDebug
+            ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
           else
-            gradle :app:testDebugUnitTest :app:lintDebug
+            gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
           fi
+      - name: Check release size, native libraries and bundled configuration
+        run: python3 scripts/check_android_apk.py android/app/build/outputs/apk/release/app-release-unsigned.apk

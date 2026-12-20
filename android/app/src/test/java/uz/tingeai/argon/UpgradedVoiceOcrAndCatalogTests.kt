@@ -245,6 +245,7 @@ class UpgradedVoiceOcrAndCatalogTests {
         try {
             val heuristicRes = SpeakerEmbedder.extractEmbeddingWithMetadata(chirp)
             assertFalse(heuristicRes.isNeuralOnnx)
+            assertTrue(runCatching { SpeakerEmbedder.requireNeuralSample(chirp) }.exceptionOrNull() is IllegalStateException)
             assertEquals(SpeakerEmbedder.DEFAULT_MODEL_ID, heuristicRes.modelId)
             assertEquals(256, heuristicRes.embedding.size)
 
@@ -259,7 +260,7 @@ class UpgradedVoiceOcrAndCatalogTests {
             assertTrue(SpeakerEmbedder.isNeuralOnnxReady())
             assertEquals("wespeaker-en-voxceleb-campplus-lm", SpeakerEmbedder.activeModelId())
 
-            val neuralRes = SpeakerEmbedder.extractEmbeddingWithMetadata(chirp)
+            val neuralRes = SpeakerEmbedder.requireNeuralSample(chirp)
             assertTrue(neuralRes.isNeuralOnnx)
             assertEquals("wespeaker-en-voxceleb-campplus-lm", neuralRes.modelId)
             assertEquals(512, neuralRes.embedding.size)
@@ -269,6 +270,7 @@ class UpgradedVoiceOcrAndCatalogTests {
             // Silent buffer must NOT pass through neural backend as valid embedding
             val silentRes = SpeakerEmbedder.extractEmbeddingWithMetadata(FloatArray(8_000))
             assertFalse(silentRes.isNeuralOnnx)
+            assertTrue(runCatching { SpeakerEmbedder.requireNeuralSample(FloatArray(8_000)) }.isFailure)
         } finally {
             SpeakerEmbedder.setNeuralBackendForTest(null)
         }

@@ -285,39 +285,7 @@ internal fun launchBiometricConfirmAndExecute(
             return
         }
 
-        // Фолбэк на DEVICE_CREDENTIAL (PIN/графический ключ устройства), когда BIOMETRIC_STRONG недоступна
-        val canDeviceCredential = bioManager.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        ) == BiometricManager.BIOMETRIC_SUCCESS
-
-        if (!canDeviceCredential) {
-            onError("Настройте биометрию или PIN устройства для подтверждения платежа")
-            return
-        }
-
-        val fallbackPrompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    runImmediate()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    onError("Подтверждение отменено: $errString")
-                }
-            }
-        )
-        val fallbackPromptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Подтвердите платёж в Tiyin")
-            .setSubtitle(subtitle)
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-            .build()
-        fallbackPrompt.authenticate(fallbackPromptInfo)
+        onError(activity.getString(uz.tingeai.argon.R.string.biometric_required))
         return
     }
     runImmediate()

@@ -202,6 +202,20 @@ class WalletViewModel : ViewModel() {
         }
     }
 
+    private var backgroundSinceMs: Long? = null
+
+    internal fun leaveForeground(nowMs: Long, screenOn: Boolean) {
+        backgroundSinceMs = nowMs
+        if (!screenOn) lockAppIfPinSet()
+    }
+
+    internal fun returnToForeground(nowMs: Long) {
+        val since = backgroundSinceMs ?: return
+        backgroundSinceMs = null
+        // Allow short round trips to the system recognizer or document picker.
+        if (nowMs - since !in 0L until 30_000L) lockAppIfPinSet()
+    }
+
     fun lockAppIfPinSet() {
         if (_uiState.value.isPinSet) {
             _uiState.update { it.copy(lockState = AppLockState.PIN_REQUIRED) }

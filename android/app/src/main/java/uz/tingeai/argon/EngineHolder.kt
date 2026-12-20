@@ -168,6 +168,17 @@ data class ReconcileConfirmedEvent(
 )
 
 object EngineHolder {
+    // The Rust speaker policy is session-scoped and defaults to enabled at startup.
+    @Volatile
+    internal var enforceSpeaker: Boolean = true
+        private set
+
+    @Synchronized
+    internal fun setSpeakerPolicy(core: ArgonCoreInterface, enabled: Boolean) {
+        core.speakerSetEnforceOwner(enabled)
+        enforceSpeaker = enabled
+    }
+
     private val bootstrap = CoreBootstrapCoordinator<ArgonCore>()
 
     private val _vaultEvents = MutableSharedFlow<Long>(

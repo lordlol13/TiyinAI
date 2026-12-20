@@ -1,11 +1,7 @@
 package uz.tingeai.argon.ui.screens
 
 import android.Manifest
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -65,13 +61,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.argon_core.ArgonCore
-import uniffi.argon_core.AuthProof
 import uniffi.argon_core.Card
 import uniffi.argon_core.ChatActionOutcome
 import uniffi.argon_core.ChatCardAction
 import uniffi.argon_core.ChatItem
 import uniffi.argon_core.CommandProposal
-import uniffi.argon_core.ConfirmTransferOutcome
 import uniffi.argon_core.HandoffInstruction
 import uniffi.argon_core.LlmRuntimeStats
 import uniffi.argon_core.LlmStatus
@@ -171,8 +165,9 @@ internal fun AssistantScreen(
     var proposal by remember { mutableStateOf<CommandProposal?>(null) }
     var infoBanner by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var speechOpen by remember { mutableStateOf(false) }
     var voiceConfirmTarget by remember { mutableStateOf<PendingTransaction?>(null) }
-    var voiceConfirmDraft by remember { mutableStateOf("") }
+    var voiceReview by remember { mutableStateOf<PendingTransaction?>(null) }
 
     // Push-to-talk owner voice check state (F8)
     var isRecordingSpeakerCheck by remember { mutableStateOf(false) }
@@ -236,8 +231,8 @@ internal fun AssistantScreen(
                     AudioCapture(maxDurationSeconds = 5).capturePushToTalkInMemory(
                         shouldContinueRecording = { pttActiveFlag.get() },
                         onAudioReady = { pcm ->
-                            val emb = SpeakerEmbedder.extractEmbeddingInMemory(pcm)
-                            resultDecision = core.speakerVerify(emb, SpeakerEmbedder.DEFAULT_MODEL_ID)
+                            val sample = SpeakerEmbedder.requireNeuralSample(pcm, context)
+                            resultDecision = core.speakerVerify(sample.embedding, sample.modelId)
                         }
                     )
                     resultDecision
@@ -274,33 +269,12 @@ internal fun AssistantScreen(
     fun handleVoiceConfirmationPhrase(pending: PendingTransaction, spoken: String) {
         scope.launch {
             try {
-                val nowTs = System.currentTimeMillis() / 1000L
                 val decision = withContext(Dispatchers.IO) {
                     core.evaluateVoiceConfirmationPhraseRu(spoken)
                 }
+                if ((proposal as? CommandProposal.PaymentProposed)?.pendingTx != pending) return@launch
                 when (decision) {
-                    VoiceConfirmationDecision.CONFIRMED -> {
-                        val outcome = withContext(Dispatchers.IO) {
-                            core.confirmTransfer(
-                                pendingTxId = pending.id,
-                                targetBank = null,
-                                authProof = AuthProof.VoiceConfirmed(signedPayloadHash = pending.payloadHash),
-                                nowMs = System.currentTimeMillis()
-                            )
-                        }
-                        proposal = null
-                        errorMessage = null
-                        when (outcome) {
-                            is ConfirmTransferOutcome.DemoExecuted -> {
-                                infoBanner = "Голосом подтверждено: ${Money.formatTiyinToUzs(outcome.receipt.amountTiyin)} -> ${pending.recipientDisplay}"
-                                onStateUpdated()
-                            }
-                            is ConfirmTransferOutcome.SmartHandoff -> {
-                                onSmartHandoff?.invoke(outcome.instruction)
-                                onStateUpdated()
-                            }
-                        }
-                    }
+                    VoiceConfirmationDecision.CONFIRMED -> voiceReview = pending
                     VoiceConfirmationDecision.CANCELLED -> {
                         withContext(Dispatchers.IO) {
                             core.cancelPendingTx(pending.id)
@@ -320,37 +294,27 @@ internal fun AssistantScreen(
         }
     }
 
-    val voiceCommandLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val heard = matches?.firstOrNull()?.trim().orEmpty()
-            if (heard.isNotEmpty()) {
-                inputSource = AssistantInputSource.COMMAND
-                inputText = heard
-                lastInputWasVoice = true
-                runAnalyze(
-                    overrideText = heard,
-                    forceCommandSource = true,
-                    fromVoiceRecognition = true
-                )
-            }
-        }
-    }
-
-    val voiceConfirmLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val target = voiceConfirmTarget ?: return@rememberLauncherForActivityResult
-        if (res.resultCode == Activity.RESULT_OK) {
-            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val heard = matches?.firstOrNull()?.trim().orEmpty()
-            if (heard.isNotEmpty()) {
+    if (speechOpen) {
+        SpeechInputDialog(
+            core = core,
+            onDismiss = {
+                speechOpen = false
                 voiceConfirmTarget = null
-                handleVoiceConfirmationPhrase(target, heard)
+            },
+            onText = { heard ->
+                val target = voiceConfirmTarget
+                speechOpen = false
+                voiceConfirmTarget = null
+                if (target != null) {
+                    handleVoiceConfirmationPhrase(target, heard)
+                } else {
+                    inputSource = AssistantInputSource.COMMAND
+                    inputText = heard
+                    lastInputWasVoice = true
+                    runAnalyze(overrideText = heard, forceCommandSource = true, fromVoiceRecognition = true)
+                }
             }
-        }
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -699,17 +663,8 @@ internal fun AssistantScreen(
             OutlinedButton(
                 enabled = !isRunningInference && activeCard != null,
                 onClick = {
-                    val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Узум, скинь папе 50 000 сум")
-                    }
-                    try {
-                        voiceCommandLauncher.launch(speechIntent)
-                    } catch (_: ActivityNotFoundException) {
-                        errorMessage = "Системный голосовой ввод недоступен на этом устройстве — введите текст или выберите сценарий."
-                    }
+                    voiceConfirmTarget = null
+                    speechOpen = true
                 },
                 shape = RoundedCornerShape(100.dp),
                 modifier = Modifier
@@ -789,18 +744,7 @@ internal fun AssistantScreen(
                             val tx = (proposal as? CommandProposal.PaymentProposed)?.pendingTx
                             if (tx != null && !tx.requiresBiometric) {
                                 voiceConfirmTarget = tx
-                                voiceConfirmDraft = ""
-                                val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-                                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажите «Да, оплатить» или «Отмена»")
-                                }
-                                try {
-                                    voiceConfirmLauncher.launch(speechIntent)
-                                } catch (_: ActivityNotFoundException) {
-                                    // Fallback dialog already opened
-                                }
+                                speechOpen = true
                             }
                         }
                         "cancel_payment" -> {
@@ -1123,43 +1067,31 @@ internal fun AssistantScreen(
         Spacer(modifier = Modifier.height(24.dp))
     }
 
-    voiceConfirmTarget?.let { target ->
+    voiceReview?.let { target ->
         AlertDialog(
-            onDismissRequest = { voiceConfirmTarget = null },
-            title = { Text(stringResource(R.string.assistant_voice_confirm_title)) },
-            text = {
-                Column {
-                    Text(
-                        "Перевод ${Money.formatTiyinToUzs(target.amountTiyin)} -> ${target.recipientDisplay}.\n" +
-                            "Введите или продиктуйте фразу подтверждения (например: «Да, оплатить»):",
-                        fontSize = 13.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = voiceConfirmDraft,
-                        onValueChange = { voiceConfirmDraft = it },
-                        label = { Text("Фраза на русском") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
+            onDismissRequest = { voiceReview = null },
+            title = { Text(stringResource(R.string.voice_review)) },
+            text = { Text("${target.recipientDisplay} • ${Money.formatTiyinToUzs(target.amountTiyin)}") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        val phrase = voiceConfirmDraft.trim()
-                        voiceConfirmTarget = null
-                        if (phrase.isNotEmpty()) {
-                            handleVoiceConfirmationPhrase(target, phrase)
-                        }
+                TextButton(onClick = {
+                    voiceReview = null
+                    if ((proposal as? CommandProposal.PaymentProposed)?.pendingTx == target) {
+                        launchBiometricConfirmAndExecute(
+                            activity, scope, core, target,
+                            onSmartHandoff = onSmartHandoff,
+                            onSuccess = { msg ->
+                                proposal = null
+                                infoBanner = msg
+                                errorMessage = null
+                                onStateUpdated()
+                            },
+                            onError = { errorMessage = it }
+                        )
                     }
-                ) {
-                    Text("Подтвердить")
-                }
+                }) { Text(stringResource(R.string.voice_review_confirm)) }
             },
             dismissButton = {
-                TextButton(onClick = { voiceConfirmTarget = null }) {
-                    Text(stringResource(R.string.btn_cancel))
-                }
+                TextButton(onClick = { voiceReview = null }) { Text(stringResource(R.string.btn_back)) }
             }
         )
     }

@@ -42,12 +42,10 @@ class OemAndNotificationUnitTests {
 
         val pkg = "uz.tingeai.argon"
         val batterySpecs = OemBackgroundHelper.buildBatteryOptimizationSpecs(pkg)
-        assertEquals(3, batterySpecs.size)
-        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, batterySpecs[0].action)
-        assertEquals("package:$pkg", batterySpecs[0].dataUri)
-        assertEquals(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, batterySpecs[1].action)
-        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, batterySpecs[2].action)
-        assertEquals("package:$pkg", batterySpecs[2].dataUri)
+        assertEquals(2, batterySpecs.size)
+        assertEquals(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, batterySpecs[0].action)
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, batterySpecs[1].action)
+        assertEquals("package:$pkg", batterySpecs[1].dataUri)
 
         for (vendor in OemVendor.entries) {
             val specs = OemBackgroundHelper.buildOemAutostartSpecs(vendor, pkg)

@@ -542,7 +542,9 @@ object LocalModelManager {
                             saveVerifiedModelCache(prefs, entry, destFile, actual)
                         }
                         if (modelFilename.endsWith(".tar.bz2", ignoreCase = true)) {
-                            extractTarBz2ArchiveSafely(destFile, File(modelsDir, entry.id))
+                            check(extractTarBz2ArchiveSafely(destFile, File(modelsDir, entry.id))) {
+                                "Не удалось установить модель речи"
+                            }
                         }
                         val ready = ModelDownloadState.Ready(destFile, actual)
                         onProgress(ready)
@@ -740,7 +742,9 @@ object LocalModelManager {
                 }
 
                 if (modelFilename.endsWith(".tar.bz2", ignoreCase = true)) {
-                    extractTarBz2ArchiveSafely(destFile, File(modelsDir, entry.id))
+                    check(extractTarBz2ArchiveSafely(destFile, File(modelsDir, entry.id))) {
+                        "Не удалось установить модель речи"
+                    }
                 }
 
                 val nowSec = System.currentTimeMillis() / 1000L

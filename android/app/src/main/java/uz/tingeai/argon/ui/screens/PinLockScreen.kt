@@ -5,6 +5,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -244,13 +246,15 @@ internal fun PinLockScreen(
             )
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .widthIn(max = 360.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -387,7 +391,7 @@ internal fun PinLockScreen(
                             val keyEnabled = !isProcessing && (key == "BIO" || !isLockedOut)
                             Box(
                                 modifier = Modifier
-                                    .size(72.dp)
+                                    .size(60.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isSpecial) Color.White.copy(alpha = 0.10f)

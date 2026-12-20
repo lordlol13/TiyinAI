@@ -81,8 +81,7 @@
     <string name="assistant_input_label">Buyruq yoki xabar matni</string>
     <string name="assistant_recognize">Tahlil qilish</string>
     <string name="assistant_voice_btn">🎤 Ovoz</string>
-    <string name="assistant_stt_privacy_note">Oflayn ustuvorlikka ega tizim STT ishlatiladi; lokal Whisper/Sherpa-ONNX rejalashtirilgan</string>
-    <string name="assistant_voice_confirm_title">Ovozli tasdiqlash</string>
+    <string name="assistant_stt_privacy_note">Oflayn ishlash uchun «Ovoz» tugmasi orqali GigaAM modelini yuklang. Tizim orqali kiritish internetdan foydalanishi mumkin.</string>
     <string name="assistant_proactive_header">Proaktiv bildirishnomalar va hisoblar (%1$d)</string>
     <string name="assistant_refresh">Yangilash</string>
     <string name="assistant_recurring_header">Muntazam hisob eslatmalari (%1$d)</string>
@@ -108,7 +107,6 @@
     <string name="settings_add_card_btn">+ Karta</string>
     <string name="settings_speaker_title">Egasi ovozi (Speaker Verification F8)</string>
     <string name="settings_speaker_disclaimer">Begona buyruqlardan qulaylik filtri. To\'lovlarni tasdiqlashda biometriya va PIN o\'rnini HECH QACHON bosmaydi.</string>
-    <string name="settings_speaker_heuristic_badge">Demo uchun evristik lokal embedder; ONNX WeSpeaker CAM++ rejalashtirilgan</string>
     <string name="settings_notif_title">Bank bildirishnomalari monitoringi</string>
     <string name="settings_os_settings_btn">OT sozlamalari</string>
     <string name="settings_demo_sms_btn">Demo-SMS chek</string>
@@ -145,4 +143,22 @@
     <string name="pin_biometric_prompt_title">Tiyin ni ochish</string>
     <string name="pin_biometric_prompt_subtitle">Seyfga kirish uchun shaxsingizni tasdiqlang</string>
     <string name="pin_reset_input">Tozalash</string>
+    <string name="voice_review">O‘tkazmani tekshiring</string>
+    <string name="voice_review_confirm">O‘tkazmani tasdiqlash</string>
+    <string name="speaker_checking">Model tekshirilmoqda…</string>
+    <string name="speaker_download">WeSpeaker CAM++ yuklab olish (29 MB)</string>
+    <string name="speaker_active">Ovozni tekshirish modeli: %1$s</string>
+    <string name="voice_unavailable">Nutqni aniqlash ishlamayapti. To‘lov tugmasini bosing.</string>
+    <string name="biometric_required">Bu summa uchun biometrik imzo kerak. Qurilma sozlamalarini tekshiring.</string>
+    <string name="stt_failed">Nutq modelini yuklab bo‘lmadi. Wi-Fi ulanishini tekshiring.</string>
+    <string name="stt_permission">Yozish uchun mikrofonga ruxsat bering.</string>
+    <string name="stt_retry">Nutq aniqlanmadi. Qayta yozib ko‘ring.</string>
+    <string name="stt_listening">Rus tilida gapiring. Yozuv 8 soniyagacha davom etadi.</string>
+    <string name="stt_loading">Nutq modeli tayyorlanmoqda…</string>
+    <string name="stt_notice">GigaAM ruscha nutqni telefonda taniydi. Tizim orqali kiritish audioni provayderga yuborishi mumkin.</string>
+    <string name="stt_system">Tizim orqali kiritish</string>
+    <string name="stt_record">Qurilmada yozish</string>
+    <string name="stt_download">GigaAM yuklab olish (163 MB)</string>
+    <string name="stt_owner_notice">Egani tekshirish yoqilgan. Har bir yozuv qurilmada tekshiriladi va taniladi.</string>
+    <string name="stt_not_owner">Ovoz profilga mos kelmadi. Qayta yozing yoki sozlamalarda profilni yangilang.</string>
 </resources>

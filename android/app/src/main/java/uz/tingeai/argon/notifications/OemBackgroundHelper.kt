@@ -89,10 +89,6 @@ object OemBackgroundHelper {
     internal fun buildBatteryOptimizationSpecs(packageName: String): List<OemIntentSpec> {
         val pkgUri = "package:$packageName"
         return listOf(
-            OemIntentSpec(
-                action = Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                dataUri = pkgUri
-            ),
             OemIntentSpec(action = Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
             OemIntentSpec(
                 action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

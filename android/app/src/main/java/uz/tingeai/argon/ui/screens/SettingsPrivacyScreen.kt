@@ -133,7 +133,17 @@ internal fun SettingsPrivacyScreen(
     var enrollSamplesCollected by remember { mutableIntStateOf(0) }
     var enrollSamplesRequired by remember { mutableIntStateOf(5) }
     var isRecordingEnroll by remember { mutableStateOf(false) }
-    var enforceOwnerVoice by remember { mutableStateOf(speakerProfile != null) }
+    var neuralReady by remember { mutableStateOf(SpeakerEmbedder.isNeuralOnnxReady()) }
+    var loadingSpeaker by remember { mutableStateOf(true) }
+    LaunchedEffect(context) {
+        try {
+            neuralReady = withContext(Dispatchers.IO) { SpeakerEmbedder.initializeNeuralExtractor(context) }
+        } finally {
+            loadingSpeaker = false
+        }
+    }
+    var enforceOwnerVoice by remember(speakerProfile) { mutableStateOf(EngineHolder.enforceSpeaker) }
+    var changingVoicePolicy by remember { mutableStateOf(false) }
     var speakerStatusText by remember { mutableStateOf<String?>(null) }
     val pttFlag = remember { AtomicBoolean(false) }
 
@@ -196,8 +206,8 @@ internal fun SettingsPrivacyScreen(
                     AudioCapture(maxDurationSeconds = 4).capturePushToTalkInMemory(
                         shouldContinueRecording = { pttFlag.get() },
                         onAudioReady = { pcm ->
-                            val emb = SpeakerEmbedder.extractEmbeddingInMemory(pcm)
-                            stateOut = core.speakerEnrollAddSample(emb, SpeakerEmbedder.DEFAULT_MODEL_ID, nowSec)
+                            val sample = SpeakerEmbedder.requireNeuralSample(pcm, context)
+                            stateOut = core.speakerEnrollAddSample(sample.embedding, sample.modelId, nowSec)
                         }
                     )
                     stateOut ?: throw IllegalStateException("Речь не зафиксирована (говорите ближе к микрофону)")
@@ -536,21 +546,31 @@ internal fun SettingsPrivacyScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(stringResource(R.string.settings_speaker_title), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            if (!SpeakerEmbedder.IS_NEURAL_ONNX_MODEL) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFFEF3C7))
-                        .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_speaker_heuristic_badge),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF92400E)
-                    )
+            if (neuralReady) {
+                Text(stringResource(R.string.speaker_active, SpeakerEmbedder.activeModelId()))
+            } else {
+                Button(enabled = !loadingSpeaker, onClick = {
+                    loadingSpeaker = true
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val entry = LocalModelManager.findCatalogEntriesByKind(context, "SPEAKER_EMBEDDING").first()
+                                LocalModelManager.downloadAndVerifyModel(context, core, entry) {}.getOrThrow()
+                                check(SpeakerEmbedder.initializeNeuralExtractor(context)) {
+                                    "Не удалось запустить модель проверки голоса"
+                                }
+                            }
+                            neuralReady = true
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            onError(e.message ?: "Не удалось загрузить модель")
+                        } finally {
+                            loadingSpeaker = false
+                        }
+                    }
+                }) {
+                    Text(stringResource(if (loadingSpeaker) R.string.speaker_checking else R.string.speaker_download))
                 }
             }
             Text(
@@ -572,18 +592,22 @@ internal fun SettingsPrivacyScreen(
                     Text("Проверять владельца при голосовых командах", fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Switch(
                         checked = enforceOwnerVoice,
+                        enabled = !changingVoicePolicy,
                         onCheckedChange = { checked ->
-                            enforceOwnerVoice = checked
+                            changingVoicePolicy = true
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) {
-                                        core.speakerSetEnforceOwner(checked)
+                                        EngineHolder.setSpeakerPolicy(core, checked)
                                     }
+                                    enforceOwnerVoice = checked
                                     onStateUpdated()
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
                                     onError(e.message ?: "Ошибка переключения фильтра")
+                                } finally {
+                                    changingVoicePolicy = false
                                 }
                             }
                         }
@@ -597,6 +621,7 @@ internal fun SettingsPrivacyScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
+                    enabled = neuralReady && !loadingSpeaker,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF151515)),
                     onClick = {
                         if (isRecordingEnroll) {

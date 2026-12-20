@@ -154,6 +154,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        if (providers.gradleProperty("speechSmoke").isPresent) {
+            testInstrumentationRunner = "uz.tingeai.argon.SpeechSmoke"
+        }
 
         ndk {
             abiFilters += listOf("arm64-v8a")

@@ -120,6 +120,15 @@ class MainActivity : FragmentActivity() {
                 val uiState by viewModel.uiState.collectAsState()
                 val core = viewModel.coreOrNull()
                 var useNativeFallback by remember { mutableStateOf(false) }
+                androidx.compose.runtime.DisposableEffect(uiState.isPinSet, uiState.lockState) {
+                    val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    if (uiState.isPinSet || uiState.lockState == AppLockState.PIN_SETUP_PROMPT) {
+                        window.addFlags(secure)
+                    } else {
+                        window.clearFlags(secure)
+                    }
+                    onDispose { }
+                }
 
                 if (!uiState.isInitialized || core == null) {
                     StartupSplashLoadingScreen(
@@ -177,7 +186,16 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        viewModel.returnToForeground(android.os.SystemClock.elapsedRealtime())
+        super.onStart()
+    }
+
     override fun onStop() {
+        if (!isChangingConfigurations) {
+            val power = getSystemService(android.os.PowerManager::class.java)
+            viewModel.leaveForeground(android.os.SystemClock.elapsedRealtime(), power?.isInteractive == true)
+        }
         super.onStop()
         onBackgroundStop()
     }

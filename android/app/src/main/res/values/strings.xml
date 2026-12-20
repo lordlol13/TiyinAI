@@ -81,8 +81,7 @@
     <string name="assistant_input_label">Команда или текст сообщения</string>
     <string name="assistant_recognize">Распознать</string>
     <string name="assistant_voice_btn">🎤 Голос</string>
-    <string name="assistant_stt_privacy_note">Используется системный STT с приоритетом офлайн-распознавания; локальный Whisper/Sherpa-ONNX запланирован</string>
-    <string name="assistant_voice_confirm_title">Голосовое подтверждение</string>
+    <string name="assistant_stt_privacy_note">Для работы без интернета выберите «Голос» и загрузите GigaAM. Системный ввод может использовать сеть.</string>
     <string name="assistant_proactive_header">Проактивные уведомления и счета (%1$d)</string>
     <string name="assistant_refresh">Обновить</string>
     <string name="assistant_recurring_header">Регулярные напоминания о счетах (%1$d)</string>
@@ -108,7 +107,6 @@
     <string name="settings_add_card_btn">+ Карта</string>
     <string name="settings_speaker_title">Голос владельца (Speaker Verification F8)</string>
     <string name="settings_speaker_disclaimer">Фильтр удобства против посторонних команд рядом с телефоном. НИКОГДА не заменяет биометрию и PIN при подтверждении платежей.</string>
-    <string name="settings_speaker_heuristic_badge">Эвристический локальный эмбеддер для демо; ONNX WeSpeaker CAM++ запланирован</string>
     <string name="settings_notif_title">Мониторинг банковских уведомлений</string>
     <string name="settings_os_settings_btn">Настройки ОС</string>
     <string name="settings_demo_sms_btn">Демо-SMS чек</string>
@@ -145,4 +143,22 @@
     <string name="pin_biometric_prompt_title">Разблокировка Tiyin</string>
     <string name="pin_biometric_prompt_subtitle">Подтвердите личность для входа в сейф</string>
     <string name="pin_reset_input">Сбросить</string>
+    <string name="voice_review">Проверьте перевод</string>
+    <string name="voice_review_confirm">Подтвердить перевод</string>
+    <string name="speaker_checking">Проверка модели…</string>
+    <string name="speaker_download">Скачать WeSpeaker CAM++ (29 МБ)</string>
+    <string name="speaker_active">Модель проверки голоса: %1$s</string>
+    <string name="voice_unavailable">Распознавание речи недоступно. Используйте кнопку оплаты.</string>
+    <string name="biometric_required">Для этой суммы нужна биометрическая подпись. Проверьте настройки устройства.</string>
+    <string name="stt_failed">Не удалось загрузить модель речи. Проверьте подключение к Wi-Fi.</string>
+    <string name="stt_permission">Разрешите доступ к микрофону для записи.</string>
+    <string name="stt_retry">Речь не распознана. Повторите запись.</string>
+    <string name="stt_listening">Говорите по-русски. Запись до 8 секунд.</string>
+    <string name="stt_loading">Подготовка модели речи…</string>
+    <string name="stt_notice">GigaAM распознаёт русскую речь на телефоне. Системный ввод может отправить аудио провайдеру.</string>
+    <string name="stt_system">Использовать системный ввод</string>
+    <string name="stt_record">Записать на устройстве</string>
+    <string name="stt_download">Скачать GigaAM (163 МБ)</string>
+    <string name="stt_owner_notice">Включена проверка владельца. Каждая запись проверяется и распознаётся на устройстве.</string>
+    <string name="stt_not_owner">Голос не совпадает с профилем. Повторите запись или обновите профиль в настройках.</string>
 </resources>
