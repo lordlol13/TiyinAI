@@ -14,6 +14,7 @@ import { createSpring, snapSpring, stepSpring } from '../utils/springPhysics';
 import { COIN_RADIUS, createTiyinCoin3D } from './TiyinCoin3D';
 import type { CardHandoffPose } from './WalletBackdropScene3D';
 import type { HeroCoinScreenAnchor } from './VoiceWaveVisualizerCanvas';
+import { t } from '../i18n/index.ts';
 
 export type DevicePlatform = 'ios' | 'android';
 export type SplashStage = 'flip' | 'header-ready' | 'done';
@@ -2458,7 +2459,7 @@ export const DockedCardScene3D = memo(
       <div
         ref={mountRef}
         data-testid="docked-card-canvas"
-        aria-label="Интерактивная 3D банковская карта и монета 1 тийин"
+        aria-label={t('scene3d.dockedAriaLabel')}
         role="img"
         className="pointer-events-none absolute inset-0 z-30 h-full w-full"
       />

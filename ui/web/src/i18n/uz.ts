@@ -27,4 +27,7 @@ export const uz: TranslationDict = {
 
   // DeviceShell
   'shell.ariaLabel': 'Tiyin Hamyon',
+
+  // DockedCardScene3D
+  'scene3d.dockedAriaLabel': 'Interaktiv 3D bank kartasi va 1 tiyin tangasi',
 };

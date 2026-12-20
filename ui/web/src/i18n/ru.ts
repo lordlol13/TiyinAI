@@ -24,6 +24,9 @@ export const ru = {
 
   // DeviceShell
   'shell.ariaLabel': 'Tiyin Кошелёк',
+
+  // DockedCardScene3D
+  'scene3d.dockedAriaLabel': 'Интерактивная 3D банковская карта и монета 1 тийин',
 } as const;
 
 export type TranslationKey = keyof typeof ru;
