@@ -88,6 +88,6 @@ cargo run --no-default-features --bin argon_wallet_server
 Перед сборкой релизного APK или проведением демо убедитесь, что проходят все проверки:
 - [ ] **Windows:** `powershell -ExecutionPolicy Bypass -File scripts/checks.ps1` (все 7 шагов: Rust tests MVP + experimental, Clippy `-D warnings`, `llm_bench`, `argon_wallet_server --check`, Web UI `node --check ui/*.js` + zero-XSS DOM sinks, static invariants `I-01`..`I-12` + config sync).
 - [ ] **macOS / Linux:** `./scripts/checks.sh` (те же 7 шагов).
-- [ ] **Android:** `gradlew.bat :app:testDebugUnitTest :app:lintDebug` (в `android/`, 0 ошибок, проходят все 6 наборов unit-тестов включая `A2UiAndGesturesTest`).
-- [ ] **Release APK (ProGuard/R8):** `gradlew.bat :app:assembleRelease` и smoke-тест установки на `arm64-v8a` устройстве.
+- [ ] **Android:** `./gradlew :app:testDebugUnitTest :app:lintDebug` на macOS/Linux или `gradlew.bat :app:testDebugUnitTest :app:lintDebug` на Windows (в `android/` через встроенный Gradle 8.11.1 wrapper с **JDK 17** через `JAVA_HOME`, 0 ошибок, проходят все наборы unit-тестов включая `A2UiAndGesturesTest`).
+- [ ] **Release APK (ProGuard/R8):** `./gradlew :app:assembleRelease` (или `gradlew.bat :app:assembleRelease`) и smoke-тест установки на `arm64-v8a` устройстве (при пересборке `.so` требуется NDK `27.2.12479018` в `ANDROID_NDK_HOME`).
 - [ ] **Приватность:** подтвердить отсутствие `READ_SMS`/`READ_CONTACTS`, `allowBackup="false"`, `COARENA_SHARE_WALLET_CONTEXT` по умолчанию OFF и наличие плашки «Демо-режим» в демо-сборках.
