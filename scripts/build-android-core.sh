@@ -104,6 +104,15 @@ if command -v cargo-ndk >/dev/null 2>&1 && [[ -n "$NDK_DIR" ]]; then
       fi
     fi
   done
+  if [[ -f "android/app/src/main/jniLibs/arm64-v8a/libargon_core.so" ]] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    STAMP_PATH="android/app/src/main/jniLibs/arm64-v8a/libargon_core.so.source-sha256"
+    if command -v shasum >/dev/null 2>&1; then
+      git ls-tree -r HEAD crates/argon-core/src crates/argon-core/Cargo.toml Cargo.lock | shasum -a 256 | awk '{print $1}' > "$STAMP_PATH"
+    elif command -v sha256sum >/dev/null 2>&1; then
+      git ls-tree -r HEAD crates/argon-core/src crates/argon-core/Cargo.toml Cargo.lock | sha256sum | awk '{print $1}' > "$STAMP_PATH"
+    fi
+    echo "    Updated $STAMP_PATH"
+  fi
   echo "    Built Android JNI libraries in android/app/src/main/jniLibs"
 else
   echo "    NOTE: cargo-ndk / ANDROID_NDK_HOME not configured; skipping .so cross-compile (host bindings generated)."

@@ -1,8 +1,9 @@
-import { UZUM_TEX_HEIGHT, UZUM_TEX_WIDTH, UzumStaticMaps } from './uzumCardTextures';
+import { UZUM_TEX_HEIGHT, UZUM_TEX_WIDTH } from './uzumCardTextures.ts';
+import type { UzumStaticMaps } from './uzumCardTextures.ts';
 import {
   drawCanonicalMastercardLogo,
   drawCanonicalMastercardMask,
-} from './networkLogoVectors';
+} from './networkLogoVectors.ts';
 
 let cachedAvoMaps: UzumStaticMaps | null = null;
 let cachedAvoGrain: HTMLCanvasElement | null = null;

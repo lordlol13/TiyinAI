@@ -248,99 +248,56 @@ class OemAndNotificationUnitTests {
 
     @Test
     fun shareReceiverActivityRoutesTextPlainFromSmsTelegramClickPaymeUzumWithoutLlmLoad() {
-        val llmLoadCalls = AtomicInteger(0)
-        val ingestedTexts = mutableListOf<String>()
-        val vaultUpdates = AtomicInteger(0)
-
-        fun buildFakeCore(outcomeFactory: (String) -> IngestOutcome): ArgonCoreInterface {
-            return Proxy.newProxyInstance(
-                ArgonCoreInterface::class.java.classLoader,
-                arrayOf(ArgonCoreInterface::class.java)
-            ) { _, method, args ->
-                when (method.name) {
-                    "llmLoad" -> {
-                        llmLoadCalls.incrementAndGet()
-                        throw AssertionError("llmLoad must not be called by ShareReceiverActivity")
-                    }
-                    "ingestSharedText" -> {
-                        val txt = args[0] as String
-                        ingestedTexts.add(txt)
-                        outcomeFactory(txt)
-                    }
-                    else -> throw UnsupportedOperationException("Unexpected call: ${method.name}")
-                }
-            } as ArgonCoreInterface
-        }
-
-        // 1. HUMO SMS shared from Messages
+        // 1. HUMO SMS shared from Messages -> always forwarded as draft
         val smsDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "text/plain; charset=utf-8",
-            sharedTextRaw = "HUMO *3315: oplata 95 000 UZS, EVOS, 12:30",
-            referrerHost = "com.google.android.apps.messaging",
-            nowSec = 1_735_000_100L,
-            coreProvider = {
-                buildFakeCore {
-                    IngestOutcome.RecordedExpense("tx_share_1", 9_500_000L, "DINING")
-                }
-            },
-            onVaultUpdated = { vaultUpdates.incrementAndGet() }
+            sharedTextRaw = "  HUMO *3315: oplata 95 000 UZS, EVOS, 12:30  ",
+            referrerHost = "com.google.android.apps.messaging"
         )
-        assertNull(smsDecision.forwardText)
-        assertEquals("Операция добавлена в финансовый дневник", smsDecision.toastMsg)
+        assertEquals("HUMO *3315: oplata 95 000 UZS, EVOS, 12:30", smsDecision.forwardText)
+        assertNull(smsDecision.toastMsg)
         assertEquals("SMS", smsDecision.channel)
 
-        // 2. Payme bill shared from Telegram
+        // 2. Payme bill shared from Telegram -> forwarded as draft
         val tgDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "text/plain",
             sharedTextRaw = "Payme: Счёт за интернет Uztelecom 120 000 сум",
-            referrerHost = "org.telegram.messenger",
-            nowSec = 1_735_000_200L,
-            coreProvider = {
-                buildFakeCore {
-                    IngestOutcome.DetectedIncomingBill(
-                        chatItemId = "chat_uztelecom",
-                        merchant = "Uztelecom",
-                        amountTiyin = 12_000_000L
-                    )
-                }
-            },
-            onVaultUpdated = { vaultUpdates.incrementAndGet() }
+            referrerHost = "org.telegram.messenger"
         )
         assertEquals("Payme: Счёт за интернет Uztelecom 120 000 сум", tgDecision.forwardText)
-        assertEquals("Обнаружен счёт на оплату", tgDecision.toastMsg)
+        assertNull(tgDecision.toastMsg)
         assertEquals("Telegram", tgDecision.channel)
 
-        // 3. Click receipt shared from WhatsApp -> DuplicateIgnored
+        // 3. Click receipt shared from WhatsApp -> forwarded as draft (never directly ingested)
         val waDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "text/plain",
             sharedTextRaw = "CLICK: Oplata 50 000 sum, Ucell",
-            referrerHost = "com.whatsapp",
-            nowSec = 1_735_000_300L,
-            coreProvider = { buildFakeCore { IngestOutcome.DuplicateIgnored } },
-            onVaultUpdated = { vaultUpdates.incrementAndGet() }
+            referrerHost = "com.whatsapp"
         )
-        assertNull(waDecision.forwardText)
-        assertEquals("Эта операция уже учтена", waDecision.toastMsg)
+        assertEquals("CLICK: Oplata 50 000 sum, Ucell", waDecision.forwardText)
+        assertNull(waDecision.toastMsg)
         assertEquals("WhatsApp", waDecision.channel)
 
-        // 4. Non-text/plain or empty input ignored safely without hitting core
+        // 4. Non-text/plain or empty input ignored safely
         val badMimeDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "image/png",
             sharedTextRaw = "binary",
-            referrerHost = null,
-            nowSec = 1_735_000_400L,
-            coreProvider = { throw AssertionError("Should not invoke core on non-text/plain") },
-            onVaultUpdated = { vaultUpdates.incrementAndGet() }
+            referrerHost = null
         )
         assertNull(badMimeDecision.forwardText)
         assertNull(badMimeDecision.toastMsg)
 
-        assertEquals(0, llmLoadCalls.get())
-        assertEquals(3, ingestedTexts.size)
-        assertEquals(3, vaultUpdates.get())
+        val emptyDecision = ShareReceiverActivity.handleShareFields(
+            action = Intent.ACTION_SEND,
+            mimeType = "text/plain",
+            sharedTextRaw = "   ",
+            referrerHost = null
+        )
+        assertNull(emptyDecision.forwardText)
+        assertNull(emptyDecision.toastMsg)
     }
 }

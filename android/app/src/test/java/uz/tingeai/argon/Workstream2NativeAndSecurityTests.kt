@@ -651,7 +651,7 @@ class Workstream2NativeAndSecurityTests {
     }
 
     @Test
-    fun shareReceiverActivityUsesCoreOnlyAndCompletesAfterOnDestroy() {
+    fun shareReceiverActivityForwardsDraftToMainActivityWithoutDirectIngest() {
         val mainDir = listOf(
             File("src/main"),
             File("app/src/main"),
@@ -659,72 +659,33 @@ class Workstream2NativeAndSecurityTests {
         ).first { File(it, "AndroidManifest.xml").isFile }
         val shareSrc = File(mainDir, "java/uz/tingeai/argon/notifications/ShareReceiverActivity.kt")
             .readText(Charsets.UTF_8)
-        assertTrue("ShareReceiverActivity must use EngineHolder.getCoreOnly", shareSrc.contains("EngineHolder.getCoreOnly("))
+        assertFalse("ShareReceiverActivity must not call ingestSharedText", shareSrc.contains("ingestSharedText("))
         assertFalse("ShareReceiverActivity must not call EngineHolder.get(", shareSrc.contains("EngineHolder.get("))
+        assertFalse("ShareReceiverActivity must not call EngineHolder.getCoreOnly(", shareSrc.contains("EngineHolder.getCoreOnly("))
 
         val app: Application = RuntimeEnvironment.getApplication()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val completed = CountDownLatch(1)
-
-        val fakeCore = Proxy.newProxyInstance(
-            ArgonCoreInterface::class.java.classLoader,
-            arrayOf(ArgonCoreInterface::class.java)
-        ) { _, method, _ ->
-            when (method.name) {
-                "ingestSharedText" -> {
-                    entered.countDown()
-                    release.await(5, TimeUnit.SECONDS)
-                    completed.countDown()
-                    IngestOutcome.DetectedIncomingBill(
-                        chatItemId = "bill_1",
-                        merchant = "Uztelecom",
-                        amountTiyin = 12_000_000L
-                    )
-                }
-                else -> throw UnsupportedOperationException("Unexpected call: ${method.name}")
-            }
-        } as ArgonCoreInterface
-
-        ShareReceiverActivity.testCoreProviderOverride = { fakeCore }
-        try {
-            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, "Payme: Счёт за интернет Uztelecom 120 000 сум")
-            }
-            val controller = Robolectric.buildActivity(ShareReceiverActivity::class.java, sendIntent)
-                .create()
-                .start()
-                .resume()
-
-            assertTrue("Share ingest should start on background scope", entered.await(5, TimeUnit.SECONDS))
-            // Destroy Activity while IO work is still running: work must NOT be cancelled!
-            controller.destroy()
-            release.countDown()
-            assertTrue("Share ingest must finish even after Activity.onDestroy()", completed.await(5, TimeUnit.SECONDS))
-
-            // Drain main looper after Dispatchers.IO posts back to Dispatchers.Main
-            var launched: Intent? = null
-            val deadline = System.currentTimeMillis() + 5_000L
-            while (launched == null && System.currentTimeMillis() < deadline) {
-                shadowOf(app.mainLooper).idle()
-                launched = shadowOf(app).nextStartedActivity
-                if (launched == null) Thread.sleep(15L)
-            }
-            assertNotNull("MainActivity must be launched with forwarded bill text", launched)
-            assertEquals(MainActivity::class.java.name, launched!!.component?.className)
-            assertEquals(
-                "Payme: Счёт за интернет Uztelecom 120 000 сум",
-                launched.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_MESSAGE_TEXT)
-            )
-            assertTrue(
-                "Fallback launch after Activity destroy must include FLAG_ACTIVITY_NEW_TASK",
-                (launched.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0
-            )
-        } finally {
-            release.countDown()
-            ShareReceiverActivity.testCoreProviderOverride = null
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Payme: Счёт за интернет Uztelecom 120 000 сум")
         }
+        val controller = Robolectric.buildActivity(ShareReceiverActivity::class.java, sendIntent)
+            .create()
+            .start()
+            .resume()
+
+        shadowOf(app.mainLooper).idle()
+        val launched = shadowOf(app).nextStartedActivity
+        assertNotNull("MainActivity must be launched with forwarded draft text", launched)
+        assertEquals(MainActivity::class.java.name, launched!!.component?.className)
+        assertEquals(
+            "Payme: Счёт за интернет Uztelecom 120 000 сум",
+            launched.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_MESSAGE_TEXT)
+        )
+        assertEquals(
+            "SMS",
+            launched.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_SOURCE_CHANNEL)
+        )
+        assertTrue("ShareReceiverActivity must finish immediately", controller.get().isFinishing)
     }
 
     @Test

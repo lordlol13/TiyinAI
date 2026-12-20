@@ -1,4 +1,5 @@
-import { UZUM_TEX_HEIGHT, UZUM_TEX_WIDTH, UzumStaticMaps } from './uzumCardTextures';
+import { UZUM_TEX_HEIGHT, UZUM_TEX_WIDTH } from './uzumCardTextures.ts';
+import type { UzumStaticMaps } from './uzumCardTextures.ts';
 
 let cachedTbcStripesMaps: UzumStaticMaps | null = null;
 let cachedTbcGrain: HTMLCanvasElement | null = null;

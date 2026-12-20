@@ -1,4 +1,4 @@
-import { drawCanonicalVisaLogo } from './networkLogoVectors';
+import { drawCanonicalVisaLogo } from './networkLogoVectors.ts';
 
 export const UZUM_TEX_WIDTH = 2048;
 export const UZUM_TEX_HEIGHT = 1292;

@@ -70,8 +70,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## 3. Android: генерация UniFFI-биндингов, `.so`, unit-тесты, lint и Release APK
 
+Требования для Android-сборки:
+- **JDK 17** (AGP 8.7.2 нацелен на Java 17; на macOS используйте `export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`).
+- **Gradle 8.11.1** через встроенный wrapper (`android/gradlew` / `android/gradlew.bat` с проверкой `distributionSha256Sum`).
+- **Android SDK (`platforms;android-35`, `build-tools;35.0.0`)** и **NDK `27.2.12479018`** (`export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"`), а также `rustup target add aarch64-linux-android` и `cargo-ndk`.
+
 ### macOS / Linux
 ```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+
 # Сборка хост-библиотеки, генерация UniFFI Kotlin-биндингов и кросс-компиляция .so (по умолчанию arm64-v8a;
 # для добавления x86_64 эмулятора: ARGON_ANDROID_ABIS="arm64-v8a x86_64" ./scripts/build-android-core.sh)
 ./scripts/build-android-core.sh

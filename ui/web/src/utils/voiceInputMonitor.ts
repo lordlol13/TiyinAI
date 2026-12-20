@@ -23,7 +23,7 @@ export interface VoiceMonitorSession {
   stop: () => void;
 }
 
-function sampleSimulatedSpeechFrame(
+export function sampleSimulatedSpeechFrame(
   elapsedSec: number,
   levelMode: VoiceTestLevelMode,
   out: VoiceAudioFrame,

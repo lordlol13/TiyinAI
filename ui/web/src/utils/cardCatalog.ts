@@ -5,14 +5,14 @@ import {
   FRONT_ATLAS_CELLS,
   FRONT_ATLAS_COLS,
   getOrBuildUzumStaticMaps,
-  UzumStaticMaps,
   VALID_THRU_HEIGHT,
   VALID_THRU_WIDTH,
-} from './uzumCardTextures';
-import { getOrBuildTezStaticMaps } from './tezCardTextures';
-import { getOrBuildMonixStaticMaps } from './monixCardTextures';
-import { getOrBuildTbcStripesStaticMaps } from './tbcStripesCardTextures';
-import { getOrBuildAvoStaticMaps } from './avoCardTextures';
+} from './uzumCardTextures.ts';
+import type { UzumStaticMaps } from './uzumCardTextures.ts';
+import { getOrBuildTezStaticMaps } from './tezCardTextures.ts';
+import { getOrBuildMonixStaticMaps } from './monixCardTextures.ts';
+import { getOrBuildTbcStripesStaticMaps } from './tbcStripesCardTextures.ts';
+import { getOrBuildAvoStaticMaps } from './avoCardTextures.ts';
 
 export type CardBrandId = 'uzum' | 'tez' | 'monix' | 'tbc' | 'avo';
 export type FrontDigitTheme = 'light-purple' | 'light-neutral' | 'dark-petrol' | 'dark-charcoal';
