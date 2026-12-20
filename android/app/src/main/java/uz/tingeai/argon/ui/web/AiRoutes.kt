@@ -8,9 +8,11 @@ import uniffi.argon_core.ClarificationReason
 import uniffi.argon_core.CommandProposal
 import uniffi.argon_core.LlmStatus
 import uniffi.argon_core.TxOrigin
+import uz.tingeai.argon.llm.CloudPrivacyMasker
 import uz.tingeai.argon.llm.LocalModelManager
 import uz.tingeai.argon.llm.ModelCatalogEntry
 import uz.tingeai.argon.llm.ModelInstallCoordinator
+import uz.tingeai.argon.security.CloudApiKeyStore
 import uz.tingeai.argon.util.Money
 import uz.tingeai.argon.vision.BillOcrEngine
 import uz.tingeai.argon.voice.OfflineSpeechRecognizer
@@ -252,11 +254,12 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
 
         val editor = ctx.cloudPrefs.edit()
         if (hasKey) {
-            if (rawKey.isEmpty()) {
-                editor.remove("cloud_api_key")
-            } else {
-                editor.putString("cloud_api_key", rawKey)
-            }
+            CloudApiKeyStore.writeApiKey(ctx.activity, ctx.cloudPrefs, rawKey)
+        }
+        if (body.has("consent_enabled")) {
+            editor.putBoolean("cloud_consent_enabled", body.optBoolean("consent_enabled", false))
+        } else if (body.has("cloud_consent_enabled")) {
+            editor.putBoolean("cloud_consent_enabled", body.optBoolean("cloud_consent_enabled", false))
         }
         if (body.has("base_url")) {
             if (rawBase.isEmpty()) {
@@ -347,7 +350,10 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         )
         val networkState = LocalModelManager.detectNetworkMeteredState(ctx.activity).name
 
-        val cloudKey = ctx.cloudPrefs.getString("cloud_api_key", "")?.trim().orEmpty()
+        val cloudKey = runCatching {
+            CloudApiKeyStore.readApiKey(ctx.activity, ctx.cloudPrefs)
+        }.getOrDefault("")
+        val cloudConsentEnabled = ctx.cloudPrefs.getBoolean("cloud_consent_enabled", false)
         val cloudBaseUrl = ctx.cloudPrefs.getString("cloud_base_url", "https://coarena.ai/api/v1")
             ?.trim().orEmpty().ifEmpty { "https://coarena.ai/api/v1" }
         val cloudModel = ctx.cloudPrefs.getString("cloud_model", "gemini-3-8-flash")
@@ -385,6 +391,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("storage_required_bytes", preflight.requiredBytes)
             .put("storage_sufficient", preflight.sufficient)
             .put("cloud_configured", cloudKey.isNotEmpty())
+            .put("cloud_consent_enabled", cloudConsentEnabled)
             .put("cloud_base_url", cloudBaseUrl)
             .put("cloud_model", cloudModel)
             .put("cloud_key_masked", TiyinWebAssets.maskApiKey(cloudKey))
@@ -422,8 +429,13 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     }
 
     private fun tryCloudConversationReply(commandRu: String): Pair<String, String>? {
-        val apiKey = ctx.cloudPrefs.getString("cloud_api_key", "")?.trim().orEmpty()
+        if (!ctx.cloudPrefs.getBoolean("cloud_consent_enabled", false)) return null
+        val apiKey = runCatching {
+            CloudApiKeyStore.readApiKey(ctx.activity, ctx.cloudPrefs)
+        }.getOrDefault("")
         if (apiKey.isEmpty()) return null
+        val maskedCommand = CloudPrivacyMasker.maskForCloud(commandRu)
+        if (maskedCommand.isEmpty()) return null
         val baseUrl = ctx.cloudPrefs.getString("cloud_base_url", "https://coarena.ai/api/v1")
             ?.trim()?.trimEnd('/').orEmpty().ifEmpty { "https://coarena.ai/api/v1" }
         val model = ctx.cloudPrefs.getString("cloud_model", "gemini-3-8-flash")
@@ -458,7 +470,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                         .put(
                             JSONObject()
                                 .put("role", "user")
-                                .put("content", commandRu),
+                                .put("content", maskedCommand),
                         ),
                 )
                 .toString()
