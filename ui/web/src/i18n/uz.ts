@@ -37,4 +37,8 @@ export const uz: TranslationDict = {
   'kbd.hide': 'Klaviaturani yashirish',
   'kbd.digit': 'Raqam {digit}',
   'kbd.delete': 'O‘chirish',
+
+  // HoldToConfirmButton
+  'hold.completed': 'Bajarildi',
+  'hold.hint': 'Ushlab turing...',
 };

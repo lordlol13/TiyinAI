@@ -34,6 +34,10 @@ export const ru = {
   'kbd.hide': 'Скрыть клавиатуру',
   'kbd.digit': 'Цифра {digit}',
   'kbd.delete': 'Удалить',
+
+  // HoldToConfirmButton
+  'hold.completed': 'Выполнено',
+  'hold.hint': 'Удерживайте...',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

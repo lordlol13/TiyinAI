@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
+import { t } from '../../i18n/index.ts';
 
 export interface HoldToConfirmButtonProps {
   label: string;
@@ -37,7 +38,7 @@ const SPARK_OFFSETS: ReadonlyArray<{ x: number; y: number; size: number; delay: 
 export function HoldToConfirmButton({
   label,
   holdHint,
-  completedLabel = 'Выполнено',
+  completedLabel,
   disabled = false,
   onConfirm,
   className = '',
@@ -239,12 +240,12 @@ export function HoldToConfirmButton({
           {phase === 'done' ? (
             <span className="spring-check-pop inline-flex items-center gap-1.5 font-semibold text-[#111114]">
               <Check className="h-[17px] w-[17px]" strokeWidth={2.7} />
-              <span>{completedLabel}</span>
+              <span>{completedLabel ?? t('hold.completed')}</span>
             </span>
           ) : (
             <>
               <span className={isPressed ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.25)]' : ''}>
-                {phase === 'holding' ? (holdHint ?? 'Удерживайте...') : label}
+                {phase === 'holding' ? (holdHint ?? t('hold.hint')) : label}
               </span>
             </>
           )}
