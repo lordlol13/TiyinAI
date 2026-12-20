@@ -1811,7 +1811,7 @@ mod tests {
         }
         for _ in 0..2 {
             let storage = EncryptedStorage::open(&path_str, key).unwrap();
-            assert_eq!(storage.user_version().unwrap(), 2);
+            assert_eq!(storage.user_version().unwrap(), crate::storage::CURRENT_SCHEMA_VERSION);
             let has_column: bool = storage
                 .conn()
                 .query_row(

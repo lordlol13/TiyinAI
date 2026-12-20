@@ -7,12 +7,15 @@ const MIGRATION_V1_SQL: &str = include_str!("migrations/v1.sql");
 /// Migrations after v1, in order. Each runs in its own transaction together with the
 /// `user_version` bump, so a crash leaves the database at the previous version, never half-migrated.
 /// Append new entries; never edit or reorder applied ones.
-const NUMBERED_MIGRATIONS: &[(u32, &str)] = &[(2, include_str!("migrations/v2.sql"))];
+const NUMBERED_MIGRATIONS: &[(u32, &str)] = &[
+    (2, include_str!("migrations/v2.sql")),
+    (3, include_str!("migrations/v3.sql")),
+];
 
 #[cfg(feature = "experimental")]
 const SCHEMA_EXPERIMENTAL_SQL: &str = include_str!("schema_experimental.sql");
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 const ENSURE_V1_INDEXES_SQL: &str = "
     CREATE INDEX IF NOT EXISTS idx_transactions_outflow_occurred
@@ -71,10 +74,31 @@ fn apply_numbered_migrations(conn: &mut Connection) -> Result<(), CoreError> {
         if version <= current {
             continue;
         }
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", version)?;
-        tx.commit()?;
+        // PRAGMA foreign_keys = OFF must be set outside an active transaction in SQLite.
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        let res = (|| -> Result<(), CoreError> {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            let fk_violations: Vec<String> = {
+                let mut stmt = tx.prepare("PRAGMA foreign_key_check;")?;
+                let rows = stmt
+                    .query_map([], |r| r.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows
+            };
+            if !fk_violations.is_empty() {
+                return Err(CoreError::StorageError {
+                    reason: format!(
+                        "Foreign key check failed during v{version} migration: {fk_violations:?}"
+                    ),
+                });
+            }
+            tx.pragma_update(None, "user_version", version)?;
+            tx.commit()?;
+            Ok(())
+        })();
+        let _ = conn.pragma_update(None, "foreign_keys", "ON");
+        res?;
     }
     Ok(())
 }
