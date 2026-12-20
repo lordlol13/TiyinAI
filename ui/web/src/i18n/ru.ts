@@ -122,6 +122,17 @@ export const ru = {
   'voice.listening': 'Tiyin слушает…',
   'voice.promptRu': 'Говорите команду на русском…',
   'voice.releaseHint': 'Отпустите монету, чтобы подготовить команду',
+
+  // TiyinMainApp
+  'main.error.connect': 'Не удалось подключиться к ArgonCore',
+  'main.loading.core': 'Загрузка защищённого ядра…',
+  'main.error.title': 'Ошибка подключения',
+  'main.empty.title': 'Кошелёк пуст',
+  'main.empty.subtitle': 'Добавьте банковскую карту для работы с Tiyin',
+  'main.empty.addCard': 'Добавить карту',
+  'main.nav.aria': 'Основная навигация Tiyin',
+  'main.nav.wallet': 'Кошелёк',
+  'main.nav.tiyinTitle': 'Нажмите для чата или удерживайте для голоса',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

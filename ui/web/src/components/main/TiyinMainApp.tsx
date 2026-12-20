@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PieChart, RefreshCw, Wallet } from 'lucide-react';
+import { t, useLocale } from '../../i18n/index.ts';
 import type { DevicePlatform } from '../DockedCardScene3D';
 import {
   addContactApi,
@@ -55,6 +56,7 @@ export function TiyinMainApp({
   onOpenAddCard,
   onReplayOnboarding,
 }: TiyinMainAppProps) {
+  useLocale();
   const [screen, setScreen] = useState<MainAppScreen>('wallet');
   const [screenVisitKeys, setScreenVisitKeys] = useState<Record<MainAppScreen, number>>({
     wallet: 1,
@@ -160,7 +162,7 @@ export function TiyinMainApp({
         setAnalytics(analyticsRes);
       }
     } catch (err) {
-      setWalletError(err instanceof Error ? err.message : 'Не удалось подключиться к ArgonCore');
+      setWalletError(err instanceof Error ? err.message : t('main.error.connect'));
     } finally {
       setWalletLoading(false);
     }
@@ -475,13 +477,13 @@ export function TiyinMainApp({
       {active && walletLoading && cards.length === 0 ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
           <RealTiyinCoinImg size={52} spinning />
-          <p className="text-[13.5px] font-medium text-[#71717A]">Загрузка защищённого ядра…</p>
+          <p className="text-[13.5px] font-medium text-[#71717A]">{t('main.loading.core')}</p>
         </div>
       ) : active && walletError && cards.length === 0 ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
           <RealTiyinCoinImg size={52} />
           <div>
-            <p className="text-[16px] font-semibold text-[#111114]">Ошибка подключения</p>
+            <p className="text-[16px] font-semibold text-[#111114]">{t('main.error.title')}</p>
             <p className="mt-1 text-[13px] text-[#71717A]">{walletError}</p>
           </div>
           <button
@@ -490,16 +492,16 @@ export function TiyinMainApp({
             className="inline-flex h-[42px] items-center gap-2 rounded-full bg-[#111114] px-5 text-[13.5px] font-medium text-white cursor-pointer"
           >
             <RefreshCw className="h-4 w-4" />
-            <span>Повторить</span>
+            <span>{t('common.retry')}</span>
           </button>
         </div>
       ) : active && cards.length === 0 ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
           <RealTiyinCoinImg size={56} />
           <div>
-            <p className="text-[17px] font-semibold text-[#111114]">Кошелёк пуст</p>
+            <p className="text-[17px] font-semibold text-[#111114]">{t('main.empty.title')}</p>
             <p className="mt-1 text-[13px] text-[#71717A]">
-              Добавьте банковскую карту для работы с Tiyin
+              {t('main.empty.subtitle')}
             </p>
           </div>
           <button
@@ -507,7 +509,7 @@ export function TiyinMainApp({
             onClick={onOpenAddCard}
             className="h-[44px] rounded-full bg-[#111114] px-6 text-[14px] font-medium text-white cursor-pointer"
           >
-            Добавить карту
+            {t('main.empty.addCard')}
           </button>
         </div>
       ) : active ? (
@@ -675,7 +677,7 @@ export function TiyinMainApp({
               className="pointer-events-none h-24 bg-gradient-to-t from-[#FAFAFC] via-[#FAFAFC]/95 to-transparent"
             />
             <nav
-              aria-label="Основная навигация Tiyin"
+              aria-label={t('main.nav.aria')}
               data-testid="main-bottom-nav"
               className="pointer-events-none absolute inset-x-0 bottom-5 z-[47] flex justify-center px-5"
             >
@@ -713,7 +715,7 @@ export function TiyinMainApp({
                   }`}
                 >
                   <Wallet className="h-[15px] w-[15px]" strokeWidth={2} />
-                  <span>Кошелёк</span>
+                  <span>{t('main.nav.wallet')}</span>
                 </button>
 
                 <button
@@ -722,7 +724,7 @@ export function TiyinMainApp({
                   }}
                   type="button"
                   data-testid="nav-tab-tiyin"
-                  title="Нажмите для чата или удерживайте для голоса"
+                  title={t('main.nav.tiyinTitle')}
                   onPointerDown={handleCoinPointerDown}
                   onPointerUp={handleCoinPointerUp}
                   onPointerCancel={handleCoinPointerCancel}
@@ -755,7 +757,7 @@ export function TiyinMainApp({
                   }`}
                 >
                   <PieChart className="h-[14.5px] w-[14.5px]" strokeWidth={2} />
-                  <span>Аналитика</span>
+                  <span>{t('analytics.title')}</span>
                 </button>
               </div>
             </nav>

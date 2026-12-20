@@ -125,4 +125,15 @@ export const uz: TranslationDict = {
   'voice.listening': 'Tiyin tinglamoqda…',
   'voice.promptRu': 'Buyruqni rus tilida ayting…',
   'voice.releaseHint': 'Buyruqni tayyorlash uchun tangani qo‘yib yuboring',
+
+  // TiyinMainApp
+  'main.error.connect': 'ArgonCore ga ulanib bo‘lmadi',
+  'main.loading.core': 'Himoyalangan yadro yuklanmoqda…',
+  'main.error.title': 'Ulanish xatosi',
+  'main.empty.title': 'Hamyon bo‘sh',
+  'main.empty.subtitle': 'Tiyin bilan ishlash uchun bank kartasini qo‘shing',
+  'main.empty.addCard': 'Karta qo‘shish',
+  'main.nav.aria': 'Tiyin asosiy navigatsiyasi',
+  'main.nav.wallet': 'Hamyon',
+  'main.nav.tiyinTitle': 'Chat uchun bosing yoki ovoz uchun ushlab turing',
 };
