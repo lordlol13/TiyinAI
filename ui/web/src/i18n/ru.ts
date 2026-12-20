@@ -73,6 +73,23 @@ export const ru = {
   'spend.centerTotal': 'UZS всего',
   'spend.allSpend': 'Все траты',
   'spend.askTiyin': 'Разбор Tiyin',
+
+  // LocalSetupStep4
+  'setup.pin.create': 'Задайте код-пароль',
+  'setup.pin.confirm': 'Повторите код-пароль',
+  'setup.pin.stepAria': 'Шаг {step} из 2',
+  'setup.pin.mismatch': 'Коды не совпали',
+  'setup.pin.fingerprintAria': 'Подтвердить отпечатком пальца',
+  'setup.pin.deleteDigitAria': 'Удалить цифру',
+  'setup.pin.faceIdAria': 'Подтвердить с помощью Face ID',
+  'setup.perms.title': 'Доступы',
+  'setup.perms.subtitle': 'Чтобы автоматически видеть переводы',
+  'setup.perms.notifTitle': 'Уведомления банков',
+  'setup.perms.notifSubtitle': 'Чтение SMS и пушей Uzum, Payme, Click',
+  'setup.perms.bgTitle': 'Работа в фоне',
+  'setup.perms.bgSubtitle': 'Чтобы система не останавливала синхронизацию',
+  'setup.perms.start': 'Начать работу',
+  'setup.done.title': 'Tiyin готов',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

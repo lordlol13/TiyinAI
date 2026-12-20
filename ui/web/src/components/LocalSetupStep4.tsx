@@ -6,6 +6,7 @@ import {
   setCaptureAllAppsApi,
 } from '../api/argonClient';
 import { leatherFoley } from '../utils/leatherFoleyAudio';
+import { t } from '../i18n/index.ts';
 import type { DevicePlatform } from './DockedCardScene3D';
 
 export interface LocalSetupStep4Props {
@@ -402,7 +403,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                     : 'opacity-0 -translate-y-1.5 pointer-events-none'
                 }`}
               >
-                Задайте код-пароль
+                {t('setup.pin.create')}
               </h1>
               <h1
                 data-testid="setup-pin-confirm-title"
@@ -413,14 +414,14 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                     : 'opacity-0 translate-y-1.5 pointer-events-none'
                 }`}
               >
-                Повторите код-пароль
+                {t('setup.pin.confirm')}
               </h1>
             </div>
 
             {/* 2 Subtle Stage Indicator Dashes (Stage 1 ✓ Gold -> Stage 2 Active) */}
             <div
               data-testid="setup-pin-stage-indicator"
-              aria-label={`Шаг ${pinStage} из 2`}
+              aria-label={t('setup.pin.stepAria', { step: pinStage })}
               className="mt-2 flex items-center justify-center gap-1.5"
             >
               <span
@@ -446,7 +447,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                     : 'opacity-0 -translate-y-1 pointer-events-none'
                 }`}
               >
-                Коды не совпали
+                {t('setup.pin.mismatch')}
               </p>
             </div>
           </div>
@@ -473,7 +474,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 data-testid="setup-fingerprint-btn"
                 tabIndex={isBeat4A ? 0 : -1}
                 onClick={() => handleBiometricPress('fingerprint')}
-                aria-label="Подтвердить отпечатком пальца"
+                aria-label={t('setup.pin.fingerprintAria')}
                 className={`mx-auto flex h-[clamp(52px,7.2dvh,64px)] w-[clamp(52px,7.2dvh,64px)] items-center justify-center rounded-full bg-transparent transition-all duration-150 hover:bg-[#F4F4F5]/75 active:scale-[0.94] active:bg-[#F4F4F5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/40 ${
                   activeBioPulse === 'fingerprint'
                     ? 'bio-gold-shimmer text-[#D4AF37]'
@@ -537,7 +538,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 data-testid="setup-pin-backspace"
                 tabIndex={isBeat4A ? 0 : -1}
                 onClick={handleBackspacePress}
-                aria-label="Удалить цифру"
+                aria-label={t('setup.pin.deleteDigitAria')}
                 className={`mx-auto flex h-[clamp(52px,7.2dvh,64px)] w-[clamp(52px,7.2dvh,64px)] items-center justify-center rounded-full bg-transparent transition-all duration-150 hover:bg-[#F4F4F5]/75 active:scale-[0.94] active:bg-[#F4F4F5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#111114]/20 ${
                   activePinLength > 0 ? 'text-[#111114]' : 'text-[#A1A1AA]'
                 }`}
@@ -566,7 +567,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 data-testid="setup-faceid-btn"
                 tabIndex={isBeat4A ? 0 : -1}
                 onClick={() => handleBiometricPress('faceid')}
-                aria-label="Подтвердить с помощью Face ID"
+                aria-label={t('setup.pin.faceIdAria')}
                 className={`inline-flex h-[34px] items-center gap-2 rounded-full bg-[#F4F4F5]/90 px-4 text-[12.5px] font-medium tracking-[-0.01em] transition-all duration-150 hover:bg-[#ECECEF] active:scale-[0.96] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/40 ${
                   activeBioPulse === 'faceid'
                     ? 'bio-gold-shimmer text-[#D4AF37] bg-[#FDF8E8]'
@@ -617,10 +618,10 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 data-testid="setup-permissions-title"
                 className="text-[22px] leading-[28px] font-semibold tracking-[-0.02em] text-[#111114]"
               >
-                Доступы
+                {t('setup.perms.title')}
               </h1>
               <p className="mt-1 text-[13px] leading-[18px] font-normal text-[#71717A]">
-                Чтобы автоматически видеть переводы
+                {t('setup.perms.subtitle')}
               </p>
             </div>
 
@@ -630,16 +631,16 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               <div className="flex items-center justify-between gap-4 py-4">
                 <div className="min-w-0">
                   <p className="text-[15px] leading-[20px] font-medium tracking-[-0.01em] text-[#111114]">
-                    Уведомления банков
+                    {t('setup.perms.notifTitle')}
                   </p>
                   <p className="mt-0.5 text-[12.5px] leading-[17px] text-[#71717A]">
-                    Чтение SMS и пушей Uzum, Payme, Click
+                    {t('setup.perms.notifSubtitle')}
                   </p>
                 </div>
                 <NativeToggle
                   checked={notificationsEnabled}
                   isIos={isIos}
-                  label="Уведомления банков"
+                  label={t('setup.perms.notifTitle')}
                   onChange={(next) => {
                     leatherFoley.unlock();
                     onNotificationsEnabledChange(next);
@@ -660,16 +661,16 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               <div className="flex items-center justify-between gap-4 py-4">
                 <div className="min-w-0">
                   <p className="text-[15px] leading-[20px] font-medium tracking-[-0.01em] text-[#111114]">
-                    Работа в фоне
+                    {t('setup.perms.bgTitle')}
                   </p>
                   <p className="mt-0.5 text-[12.5px] leading-[17px] text-[#71717A]">
-                    Чтобы система не останавливала синхронизацию
+                    {t('setup.perms.bgSubtitle')}
                   </p>
                 </div>
                 <NativeToggle
                   checked={backgroundEnabled}
                   isIos={isIos}
-                  label="Работа в фоне"
+                  label={t('setup.perms.bgTitle')}
                   onChange={(next) => {
                     leatherFoley.unlock();
                     onBackgroundEnabledChange(next);
@@ -692,7 +693,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               onClick={onFinishOnboarding}
               className="h-[50px] w-full rounded-full bg-[#111114] text-[15px] font-medium tracking-[-0.01em] text-white transition-all hover:bg-zinc-800 active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >
-              Начать работу
+              {t('setup.perms.start')}
             </button>
           </div>
         </div>
@@ -712,7 +713,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           data-testid="onboarding-complete-title"
           className="text-[22px] leading-[28px] font-semibold tracking-[-0.02em] text-[#111114]"
         >
-          Tiyin готов
+          {t('setup.done.title')}
         </h1>
 
         <button
@@ -722,7 +723,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           onClick={onReplayOnboarding}
           className="mt-6 h-[44px] rounded-full bg-[#111114] px-7 text-[14px] font-medium tracking-[-0.01em] text-white transition-all hover:bg-zinc-800 active:scale-[0.97] whitespace-nowrap cursor-pointer"
         >
-          Повторить
+          {t('common.retry')}
         </button>
       </div>
     </>

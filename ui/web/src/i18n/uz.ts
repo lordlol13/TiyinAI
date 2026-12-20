@@ -76,4 +76,21 @@ export const uz: TranslationDict = {
   'spend.centerTotal': 'UZS jami',
   'spend.allSpend': 'Barcha xarajatlar',
   'spend.askTiyin': 'Tiyin tahlili',
+
+  // LocalSetupStep4
+  'setup.pin.create': 'Kod-parolni o‘rnating',
+  'setup.pin.confirm': 'Kod-parolni takrorlang',
+  'setup.pin.stepAria': '2 dan {step}-qadam',
+  'setup.pin.mismatch': 'Kodlar mos kelmadi',
+  'setup.pin.fingerprintAria': 'Barmoq izi bilan tasdiqlash',
+  'setup.pin.deleteDigitAria': 'Raqamni o‘chirish',
+  'setup.pin.faceIdAria': 'Face ID orqali tasdiqlash',
+  'setup.perms.title': 'Ruxsatlar',
+  'setup.perms.subtitle': 'O‘tkazmalarni avtomatik ko‘rish uchun',
+  'setup.perms.notifTitle': 'Bank bildirishnomalari',
+  'setup.perms.notifSubtitle': 'Uzum, Payme, Click SMS va push-xabarlarini o‘qish',
+  'setup.perms.bgTitle': 'Fonda ishlash',
+  'setup.perms.bgSubtitle': 'Tizim sinxronizatsiyani to‘xtatmasligi uchun',
+  'setup.perms.start': 'Ishni boshlash',
+  'setup.done.title': 'Tiyin tayyor',
 };
