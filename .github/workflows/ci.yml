@@ -43,6 +43,9 @@ jobs:
       - name: Smoke-check desktop wallet server seeding & ECDSA init
         run: cargo run --no-default-features --bin argon_wallet_server -- --check
 
+      - name: Verify native library source-hash stamp
+        run: bash scripts/check_core_source_hash.sh
+
       - name: Static security invariants (I-01..I-12) & config sync
         shell: bash
         run: |
