@@ -442,7 +442,7 @@ object LocalModelManager {
 
     suspend fun downloadAndVerifyLlm(
         context: Context,
-        core: ArgonCore,
+        core: ArgonCoreInterface,
         onProgress: (ModelDownloadState) -> Unit
     ): Result<File> = downloadAndVerifyLlm(
         context = context,
@@ -920,10 +920,10 @@ object LocalModelManager {
         throw IllegalStateException("Не удалось установить HTTP-соединение для загрузки модели")
     }
 
-    suspend fun loadModelIfPresent(context: Context, core: ArgonCore): Result<LlmInfo> =
+    suspend fun loadModelIfPresent(context: Context, core: ArgonCoreInterface): Result<LlmInfo> =
         loadModelIfPresentInternal(context, core)
 
-    suspend fun loadModelById(context: Context, core: ArgonCore, modelId: String): Result<LlmInfo> {
+    suspend fun loadModelById(context: Context, core: ArgonCoreInterface, modelId: String): Result<LlmInfo> {
         val entry = findCatalogEntryById(context, modelId)
             ?: return Result.failure(IllegalStateException("Модель $modelId не найдена в каталоге"))
         return loadModelIfPresentInternal(context, core, catalogOverride = entry)

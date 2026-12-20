@@ -87,7 +87,7 @@ object ConfirmationSigner {
      * Регистрирует публичный ключ ECDSA P-256 (DER SPKI) в `argon-core`.
      * В продакшене НЕ глотает ошибки AndroidKeyStore — бросает [IllegalStateException].
      */
-    fun ensureRegisteredWithCore(core: ArgonCore) {
+    fun ensureRegisteredWithCore(core: ArgonCoreInterface) {
         ensureRegisteredWithCoreInternal(core)
     }
 
@@ -110,7 +110,7 @@ object ConfirmationSigner {
     /**
      * Регистрирует публичный ключ биометрически связанного ключа [BIO_CONFIRM_KEY_ALIAS] в `argon-core`.
      */
-    fun ensureBiometricKeyRegisteredWithCore(core: ArgonCore) {
+    fun ensureBiometricKeyRegisteredWithCore(core: ArgonCoreInterface) {
         ensureBiometricKeyRegisteredWithCoreInternal(core)
     }
 
@@ -143,7 +143,7 @@ object ConfirmationSigner {
         return prepareBiometricSignatureInternal(EngineHolder.currentOrNull())
     }
 
-    fun prepareBiometricSignature(core: ArgonCore?): Signature? {
+    fun prepareBiometricSignature(core: ArgonCoreInterface?): Signature? {
         return prepareBiometricSignatureInternal(core ?: EngineHolder.currentOrNull())
     }
 

@@ -36,7 +36,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import uniffi.argon_core.ArgonCore
+import uniffi.argon_core.ArgonCoreInterface
 import uniffi.argon_core.AuthProof
 import uniffi.argon_core.Card
 import uniffi.argon_core.CardNetwork
@@ -298,7 +298,7 @@ internal object TiyinWebAssets {
  * Vite/React UI directly to [ArgonCore] and [ConfirmationSigner]/[BiometricPrompt].
  */
 internal class TiyinWebBridge(
-    private val core: ArgonCore,
+    private val core: ArgonCoreInterface,
     private val activity: FragmentActivity,
     private val webView: WebView,
     private val scope: CoroutineScope,
@@ -445,7 +445,7 @@ internal class TiyinWebBridge(
         }
     }
 
-    private suspend fun dispatchSafely(
+    internal suspend fun dispatchSafely(
         method: String,
         rawPath: String,
         bodyJson: String,

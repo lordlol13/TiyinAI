@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uniffi.argon_core.ArgonCore
+import uniffi.argon_core.ArgonCoreInterface
 import uniffi.argon_core.LlmStatus
 import uniffi.argon_core.TxOrigin
 import uz.tingeai.argon.vision.BillOcrEngine
@@ -74,7 +74,7 @@ object ModelInstallCoordinator {
 
     fun startSingleDownload(
         context: Context,
-        core: ArgonCore,
+        core: ArgonCoreInterface,
         modelId: String?,
         allowMetered: Boolean,
     ): ModelInstallSnapshot {
@@ -95,7 +95,7 @@ object ModelInstallCoordinator {
 
     fun startBundleDownload(
         context: Context,
-        core: ArgonCore,
+        core: ArgonCoreInterface,
         modelIds: List<String>,
         allowMetered: Boolean,
     ): ModelInstallSnapshot {
@@ -139,7 +139,7 @@ object ModelInstallCoordinator {
 
     private suspend fun runQueue(
         appCtx: Context,
-        core: ArgonCore,
+        core: ArgonCoreInterface,
         entries: List<ModelCatalogEntry>,
         allowMetered: Boolean,
     ) {
@@ -281,7 +281,7 @@ object ModelInstallCoordinator {
 
     suspend fun initializeSubsystemForEntry(
         context: Context,
-        core: ArgonCore,
+        core: ArgonCoreInterface,
         entry: ModelCatalogEntry,
     ): Boolean {
         val appCtx = context.applicationContext
@@ -295,7 +295,7 @@ object ModelInstallCoordinator {
         }
     }
 
-    suspend fun initializeAllInstalledSubsystems(context: Context, core: ArgonCore) {
+    suspend fun initializeAllInstalledSubsystems(context: Context, core: ArgonCoreInterface) {
         val appCtx = context.applicationContext
         withContext(Dispatchers.IO) {
             runCatching { OfflineSpeechRecognizer.initialize(appCtx) }
@@ -309,7 +309,7 @@ object ModelInstallCoordinator {
 
     suspend fun runSelfTest(
         context: Context,
-        core: ArgonCore,
+        core: ArgonCoreInterface,
         kind: String,
     ): ModelSelfTestResult = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
