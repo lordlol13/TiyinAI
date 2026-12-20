@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { ChevronRight } from 'lucide-react';
+import { t } from '../../i18n/index.ts';
 import { formatUzs, WalletTransaction } from '../../types/mainApp';
 
 type SpendingPeriod = 'month' | 'quarter';
@@ -18,35 +19,41 @@ export interface SpendingCategoriesChartProps {
   onAskTiyinSpending: () => void;
 }
 
-const CATEGORY_META: readonly Omit<SpendingCategoryDatum, 'amountUzs'>[] = [
+const CATEGORY_META_KEYS: readonly {
+  id: SpendingCategoryDatum['id'];
+  nameKey: Parameters<typeof t>[0];
+  hintKey?: Parameters<typeof t>[0];
+  hintLiteral?: string;
+  color: string;
+}[] = [
   {
     id: 'groceries',
-    name: 'Продукты',
-    hint: 'Korzinka, Makro',
+    nameKey: 'spend.cat.groceries',
+    hintLiteral: 'Korzinka, Makro',
     color: '#7C3AED',
   },
   {
     id: 'dining',
-    name: 'Кафе и еда',
-    hint: 'Evos, рестораны',
+    nameKey: 'spend.cat.dining',
+    hintKey: 'spend.cat.diningHint',
     color: '#D4AF37',
   },
   {
     id: 'transport',
-    name: 'Транспорт',
-    hint: 'Яндекс Go, такси',
+    nameKey: 'spend.cat.transport',
+    hintKey: 'spend.cat.transportHint',
     color: '#0EA5E9',
   },
   {
     id: 'telecom',
-    name: 'Связь и дом',
-    hint: 'Uztelecom, ЖКХ',
+    nameKey: 'spend.cat.telecom',
+    hintKey: 'spend.cat.telecomHint',
     color: '#10B981',
   },
   {
     id: 'transfers',
-    name: 'Переводы',
-    hint: 'Контакты и оплаты',
+    nameKey: 'spend.cat.transfers',
+    hintKey: 'spend.cat.transfersHint',
     color: '#F97316',
   },
 ];
@@ -79,9 +86,9 @@ function classifyTransactionCategory(tx: WalletTransaction): SpendingCategoryDat
 function formatCompactMillions(amountUzs: number): string {
   if (amountUzs >= 1_000_000) {
     const mln = amountUzs / 1_000_000;
-    return `${mln.toFixed(mln >= 10 ? 1 : 2).replace('.', ',')} млн`;
+    return `${mln.toFixed(mln >= 10 ? 1 : 2).replace('.', ',')} ${t('spend.unit.mln')}`;
   }
-  return `${Math.round(amountUzs / 1000)} тыс`;
+  return `${Math.round(amountUzs / 1000)} ${t('spend.unit.ths')}`;
 }
 
 interface CustomTooltipProps {
@@ -145,8 +152,11 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
       totals[cat] += Math.abs(tx.amountUzs);
     }
 
-    return CATEGORY_META.map((meta) => ({
-      ...meta,
+    return CATEGORY_META_KEYS.map((meta) => ({
+      id: meta.id,
+      name: t(meta.nameKey),
+      hint: meta.hintKey ? t(meta.hintKey) : (meta.hintLiteral ?? ''),
+      color: meta.color,
       amountUzs: totals[meta.id],
     })).filter((item) => item.amountUzs > 0);
   }, [period, transactions]);
@@ -174,7 +184,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
   return (
     <section
       data-testid="wallet-spending-chart-card"
-      aria-label="Распределение трат по категориям"
+      aria-label={t('spend.ariaLabel')}
       style={{ animationDelay: '175ms' }}
       className="stagger-item-in mt-3 rounded-[22px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
     >
@@ -182,17 +192,17 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-[14.5px] leading-[18px] font-semibold tracking-[-0.02em] text-[#111114]">
-            Распределение трат
+            {t('spend.title')}
           </h3>
           <p className="mt-0.5 text-[11.5px] leading-[14px] text-[#71717A]">
-            {period === 'month' ? 'За 30 дней' : 'За 90 дней'} ·{' '}
-            {data.length > 0 ? `${data.length} катег.` : 'нет трат'}
+            {period === 'month' ? t('spend.days30') : t('spend.days90')} ·{' '}
+            {data.length > 0 ? t('spend.catCount', { count: data.length }) : t('spend.noSpendLower')}
           </p>
         </div>
 
         <div
           role="tablist"
-          aria-label="Период анализа трат"
+          aria-label={t('spend.periodAriaLabel')}
           className="inline-flex items-center rounded-[10px] bg-[#F4F4F6] p-0.5"
         >
           <button
@@ -207,7 +217,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
                 : 'text-[#71717A] hover:text-[#111114]'
             }`}
           >
-            Месяц
+            {t('spend.period.month')}
           </button>
           <button
             type="button"
@@ -221,7 +231,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
                 : 'text-[#71717A] hover:text-[#111114]'
             }`}
           >
-            Квартал
+            {t('spend.period.quarter')}
           </button>
         </div>
       </div>
@@ -229,9 +239,9 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
       {/* Main Split: Interactive Recharts Donut + Clickable Category Breakdown */}
       {data.length === 0 ? (
         <div className="mt-4 flex flex-col items-center justify-center py-6 text-center">
-          <p className="text-[13.5px] font-medium text-[#111114]">Трат за период нет</p>
+          <p className="text-[13.5px] font-medium text-[#111114]">{t('spend.empty.title')}</p>
           <p className="mt-1 text-[12px] text-[#71717A]">
-            Совершите перевод или оплату, чтобы увидеть структуру расходов
+            {t('spend.empty.subtitle')}
           </p>
         </div>
       ) : (
@@ -311,7 +321,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
                   data-testid="spending-center-label"
                   className="mt-1 text-[10px] leading-none font-medium text-[#71717A]"
                 >
-                  UZS всего
+                  {t('spend.centerTotal')}
                 </span>
               </>
             )}
@@ -383,7 +393,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
                 {formatUzs(totalUzs)}
               </span>
               <span className="truncate text-[11px] text-[#71717A]">
-                · {period === 'month' ? 'за 30 дней' : 'за 90 дней'}
+                · {period === 'month' ? t('spend.days30Lower') : t('spend.days90Lower')}
               </span>
             </div>
           )}
@@ -396,7 +406,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
             onClick={() => setSelectedId(null)}
             className="shrink-0 text-[11.5px] font-medium text-[#71717A] transition-colors hover:text-[#111114] whitespace-nowrap cursor-pointer"
           >
-            Все траты
+            {t('spend.allSpend')}
           </button>
         ) : (
           <button
@@ -405,7 +415,7 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
             onClick={onAskTiyinSpending}
             className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-medium text-[#A67814] transition-colors hover:text-[#855E0B] whitespace-nowrap cursor-pointer"
           >
-            <span>Разбор Tiyin</span>
+            <span>{t('spend.askTiyin')}</span>
             <ChevronRight className="h-3 w-3" strokeWidth={2.2} />
           </button>
         )}
