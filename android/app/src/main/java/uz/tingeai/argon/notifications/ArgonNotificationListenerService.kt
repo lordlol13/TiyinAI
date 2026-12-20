@@ -42,11 +42,12 @@ object NotificationCaptureStore {
     private const val MAX_RECORDS = 25
 
     private val records = Collections.synchronizedList(ArrayList<CapturedNotificationRecord>())
-    private val recentCreditHashes = Collections.synchronizedSet(LinkedHashSet<String>())
 
     fun isCaptureAllAppsEnabled(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NOTIF, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_CAPTURE_ALL_APPS, true)
+        // Off unless the user explicitly opted in: with it on, any app's notification that looks
+        // financial is parsed outside the verified bank allowlist.
+        return prefs.getBoolean(KEY_CAPTURE_ALL_APPS, false)
     }
 
     fun setCaptureAllAppsEnabled(context: Context, enabled: Boolean) {
@@ -69,24 +70,9 @@ object NotificationCaptureStore {
         }
     }
 
-    internal fun markCreditSeenIfNew(rawHash: String): Boolean {
-        synchronized(recentCreditHashes) {
-            if (!recentCreditHashes.add(rawHash)) return false
-            while (recentCreditHashes.size > 100) {
-                val it = recentCreditHashes.iterator()
-                if (it.hasNext()) {
-                    it.next()
-                    it.remove()
-                }
-            }
-            return true
-        }
-    }
-
     @VisibleForTesting
     internal fun clearForTest() {
         synchronized(records) { records.clear() }
-        synchronized(recentCreditHashes) { recentCreditHashes.clear() }
     }
 }
 
@@ -283,6 +269,25 @@ class ArgonNotificationListenerService : NotificationListenerService() {
             return if (cleanTitle != null) listOf(cleanTitle) else emptyList()
         }
 
+        /**
+         * Durable dedup key for a credit captured outside the bank allowlist. The Android
+         * notification key stays the same when a notification is updated or re-posted, so repeats
+         * of the same line collapse; a different message gets a different key or text. Without a
+         * key (manual test ingest) the exact post time is used instead.
+         */
+        internal fun computeIncomingCreditDedupHash(
+            sourcePackage: String,
+            notificationKey: String?,
+            bodyText: String,
+            postedTimeMs: Long
+        ): String {
+            val normalizedBody = bodyText.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+            val identity = notificationKey?.takeIf { it.isNotBlank() } ?: "t:$postedTimeMs"
+            val canonical = "credit|$sourcePackage|$identity|$normalizedBody"
+            val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+            return "credit:" + digest.joinToString("") { "%02x".format(it) }
+        }
+
         internal fun computeRawHashSha256(
             sourcePackage: String,
             title: String?,
@@ -418,7 +423,8 @@ class ArgonNotificationListenerService : NotificationListenerService() {
             onVaultUpdated = onVaultUpdated,
             postedTimeMs = notification.postTime,
             onReconcileConfirmed = onReconcileConfirmed,
-            captureAllApps = captureAllApps
+            captureAllApps = captureAllApps,
+            notificationKey = notification.key
         )
     }
 
@@ -433,7 +439,8 @@ class ArgonNotificationListenerService : NotificationListenerService() {
         onVaultUpdated: () -> Unit,
         postedTimeMs: Long = postedEpochSec * 1000L,
         onReconcileConfirmed: (ReconcileResult.Confirmed) -> Unit = {},
-        captureAllApps: Boolean = false
+        captureAllApps: Boolean = false,
+        notificationKey: String? = null
     ): Boolean {
         val pkg = sourcePackage ?: return false
         val bodyTexts = extractNotificationTexts(
@@ -549,8 +556,13 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                         if (captureAllApps) {
                             val creditUzs = extractIncomingCreditAmountUzs(bodyText)
                             if (creditUzs != null) {
-                                val dedupHash = computeRawHashSha256(pkg, cleanTitle, bodyText, postedEpochSec / 60L)
-                                if (NotificationCaptureStore.markCreditSeenIfNew(dedupHash)) {
+                                val dedupHash = computeIncomingCreditDedupHash(
+                                    sourcePackage = pkg,
+                                    notificationKey = notificationKey,
+                                    bodyText = bodyText,
+                                    postedTimeMs = postedTimeMs
+                                )
+                                run {
                                     val cards = runCatching { core.listUserCards() }.getOrDefault(emptyList())
                                     val hintLast4 = extractCardLast4Hint(bodyText)
                                     val targetCard = (if (hintLast4 != null) cards.firstOrNull { it.cardLast4 == hintLast4 } else null)
@@ -558,12 +570,15 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                                         ?: cards.firstOrNull()
                                     if (targetCard != null) {
                                         val senderLabel = resolveBankName(pkg, cleanTitle, bodyText)
+                                        // Rust records each dedup key once (persistent, survives restarts);
+                                        // null means this credit was already captured.
                                         val receipt = runCatching {
-                                            core.recordIncomingTransfer(
+                                            core.recordIncomingTransferDedup(
                                                 cardId = targetCard.id,
                                                 senderDisplay = senderLabel,
                                                 amountTiyin = creditUzs * 100L,
-                                                nowTs = postedEpochSec
+                                                nowTs = postedEpochSec,
+                                                rawHash = dedupHash
                                             )
                                         }.getOrNull()
                                         if (receipt != null) {

@@ -749,6 +749,27 @@ impl ArgonCore {
         )
     }
 
+    /// Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
+    /// Returns `None` when this credit was already recorded.
+    pub fn record_incoming_transfer_dedup(
+        &self,
+        card_id: String,
+        sender_display: String,
+        amount_tiyin: i64,
+        now_ts: i64,
+        raw_hash: String,
+    ) -> Result<Option<TransactionReceipt>, CoreError> {
+        let mut guard = self.db()?;
+        tx_pipeline::record_incoming_transfer_dedup(
+            guard.conn_mut(),
+            &card_id,
+            &sender_display,
+            amount_tiyin,
+            now_ts,
+            &raw_hash,
+        )
+    }
+
     pub fn get_monthly_spend_by_category(
         &self,
         now_ts: i64,

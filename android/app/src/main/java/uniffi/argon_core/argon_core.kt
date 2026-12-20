@@ -875,6 +875,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer(
     ): Int
+    external fun uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer_dedup(
+    ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_register_biometric_confirmation_pubkey_hex(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_register_confirmation_public_key(
@@ -1056,6 +1058,8 @@ internal object UniffiLib {
     external fun uniffi_argon_core_fn_method_argoncore_reconcile_incoming_notification(`ptr`: Long,`bank`: RustBuffer.ByValue,`amountUzs`: Long,`timestampMs`: Long,`rawHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_record_incoming_transfer(`ptr`: Long,`cardId`: RustBuffer.ByValue,`senderDisplay`: RustBuffer.ByValue,`amountTiyin`: Long,`nowTs`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_argon_core_fn_method_argoncore_record_incoming_transfer_dedup(`ptr`: Long,`cardId`: RustBuffer.ByValue,`senderDisplay`: RustBuffer.ByValue,`amountTiyin`: Long,`nowTs`: Long,`rawHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_register_biometric_confirmation_pubkey_hex(`ptr`: Long,`pubkeyDerHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1385,6 +1389,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer() and 0xFFFF) != 64871) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer_dedup() and 0xFFFF) != 50626) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_register_biometric_confirmation_pubkey_hex() and 0xFFFF) != 55323) {
@@ -2101,6 +2108,12 @@ public interface ArgonCoreInterface {
     fun `reconcileIncomingNotification`(`bank`: kotlin.String, `amountUzs`: kotlin.Long, `timestampMs`: kotlin.Long, `rawHash`: kotlin.String): ReconcileResult
     
     fun `recordIncomingTransfer`(`cardId`: kotlin.String, `senderDisplay`: kotlin.String, `amountTiyin`: kotlin.Long, `nowTs`: kotlin.Long): TransactionReceipt
+    
+    /**
+     * Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
+     * Returns `None` when this credit was already recorded.
+     */
+    fun `recordIncomingTransferDedup`(`cardId`: kotlin.String, `senderDisplay`: kotlin.String, `amountTiyin`: kotlin.Long, `nowTs`: kotlin.Long, `rawHash`: kotlin.String): TransactionReceipt?
     
     fun `registerBiometricConfirmationPubkeyHex`(`pubkeyDerHex`: kotlin.String)
     
@@ -3208,6 +3221,29 @@ open class ArgonCore: Disposable, AutoCloseable, ArgonCoreInterface
         FfiConverterString.lower(`senderDisplay`),
         FfiConverterLong.lower(`amountTiyin`),
         FfiConverterLong.lower(`nowTs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
+     * Returns `None` when this credit was already recorded.
+     */
+    @Throws(CoreException::class)override fun `recordIncomingTransferDedup`(`cardId`: kotlin.String, `senderDisplay`: kotlin.String, `amountTiyin`: kotlin.Long, `nowTs`: kotlin.Long, `rawHash`: kotlin.String): TransactionReceipt? {
+            return FfiConverterOptionalTypeTransactionReceipt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_record_incoming_transfer_dedup(
+        it,
+        
+        FfiConverterString.lower(`cardId`),
+        FfiConverterString.lower(`senderDisplay`),
+        FfiConverterLong.lower(`amountTiyin`),
+        FfiConverterLong.lower(`nowTs`),
+        FfiConverterString.lower(`rawHash`),_status)
 }
     }
     )
@@ -7014,6 +7050,38 @@ public object FfiConverterOptionalTypeSpeakerProfileInfo: FfiConverterRustBuffer
         } else {
             buf.put(1)
             FfiConverterTypeSpeakerProfileInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTransactionReceipt: FfiConverterRustBuffer<TransactionReceipt?> {
+    override fun read(buf: ByteBuffer): TransactionReceipt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTransactionReceipt.read(buf)
+    }
+
+    override fun allocationSize(value: TransactionReceipt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTransactionReceipt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TransactionReceipt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTransactionReceipt.write(value, buf)
         }
     }
 }

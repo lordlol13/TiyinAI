@@ -1114,11 +1114,65 @@ pub fn record_incoming_transfer(
     amount_tiyin: i64,
     now_ts: i64,
 ) -> Result<TransactionReceipt, CoreError> {
+    // Without a dedup key the inner function always records, so `None` cannot occur.
+    record_incoming_transfer_inner(conn, card_id, sender_display, amount_tiyin, now_ts, None)?
+        .ok_or_else(|| CoreError::StorageError {
+            reason: "Входящий перевод не записан".to_string(),
+        })
+}
+
+/// Records an incoming credit captured from a notification at most once per `raw_hash`.
+/// Returns `Ok(None)` when a credit with the same `raw_hash` was already recorded, so re-posted or
+/// updated notifications cannot inflate the balance. The duplicate check and the insert run in one
+/// `IMMEDIATE` transaction, so concurrent callers cannot both pass the check.
+pub fn record_incoming_transfer_dedup(
+    conn: &mut Connection,
+    card_id: &str,
+    sender_display: &str,
+    amount_tiyin: i64,
+    now_ts: i64,
+    raw_hash: &str,
+) -> Result<Option<TransactionReceipt>, CoreError> {
+    let raw_hash = raw_hash.trim();
+    if raw_hash.is_empty() {
+        return Err(CoreError::StorageError {
+            reason: "Пустой ключ дедупликации входящего перевода".to_string(),
+        });
+    }
+    record_incoming_transfer_inner(
+        conn,
+        card_id,
+        sender_display,
+        amount_tiyin,
+        now_ts,
+        Some(raw_hash),
+    )
+}
+
+fn record_incoming_transfer_inner(
+    conn: &mut Connection,
+    card_id: &str,
+    sender_display: &str,
+    amount_tiyin: i64,
+    now_ts: i64,
+    raw_hash: Option<&str>,
+) -> Result<Option<TransactionReceipt>, CoreError> {
     if amount_tiyin <= 0 {
         return Err(CoreError::InvalidAmount);
     }
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+    if let Some(hash) = raw_hash {
+        let already_recorded: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM transactions WHERE raw_hash = ?1 AND direction = 'INFLOW')",
+            params![hash],
+            |r| r.get(0),
+        )?;
+        if already_recorded {
+            return Ok(None);
+        }
+    }
 
     let (current_balance, card_last4): (i64, String) = tx
         .query_row(
@@ -1145,14 +1199,15 @@ pub fn record_incoming_transfer(
     tx.execute(
         "INSERT INTO transactions (
             id, card_id, card_last4, direction, amount_tiyin, currency,
-            category, merchant_or_recipient, raw_source_masked, status, occurred_at
-        ) VALUES (?1, ?2, ?3, 'INFLOW', ?4, 'UZS', 'TRANSFER', ?5, ?6, 'COMPLETED', ?7)",
+            category, merchant_or_recipient, raw_hash, raw_source_masked, status, occurred_at
+        ) VALUES (?1, ?2, ?3, 'INFLOW', ?4, 'UZS', 'TRANSFER', ?5, ?6, ?7, 'COMPLETED', ?8)",
         params![
             ledger_tx_id,
             card_id,
             card_last4,
             amount_tiyin,
             masked_sender,
+            raw_hash,
             format!("incoming:{ledger_tx_id}"),
             now_ts
         ],
@@ -1160,13 +1215,13 @@ pub fn record_incoming_transfer(
 
     tx.commit()?;
 
-    Ok(TransactionReceipt {
+    Ok(Some(TransactionReceipt {
         transaction_id: ledger_tx_id.clone(),
         pending_tx_id: ledger_tx_id,
         amount_tiyin,
         new_balance_tiyin: new_balance,
         executed_at: now_ts,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -1519,5 +1574,56 @@ mod tests {
             now_ts + 3,
         );
         assert!(matches!(err, Err(CoreError::BiometricRequired)));
+    }
+
+    #[test]
+    fn captured_incoming_credit_is_recorded_once_per_raw_hash() {
+        let cfg = test_configs();
+        let mut storage =
+            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        let now_ts = 1_735_000_000i64;
+        let card = crate::card::add_user_card(
+            storage.conn(),
+            &cfg.bins,
+            "8600 4900 0000 0000",
+            10_000_000,
+            true,
+            now_ts,
+        )
+        .unwrap();
+
+        let first = record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts, "notif:abc",
+        )
+        .unwrap()
+        .expect("first capture is recorded");
+        assert_eq!(first.new_balance_tiyin, 15_000_000);
+
+        // The same notification re-posted (update, listener rebind, process restart) is ignored.
+        let again = record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts + 90, "notif:abc",
+        )
+        .unwrap();
+        assert!(again.is_none());
+        assert_eq!(crate::card::get_total_balance_tiyin(storage.conn()).unwrap(), 15_000_000);
+
+        // A different notification with the same amount is a separate credit.
+        let other = record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts + 120, "notif:def",
+        )
+        .unwrap()
+        .expect("distinct notification is recorded");
+        assert_eq!(other.new_balance_tiyin, 20_000_000);
+
+        assert!(record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts, "  ",
+        )
+        .is_err());
+
+        // Manual top-ups without a dedup key keep working and never collide.
+        let manual =
+            record_incoming_transfer(storage.conn_mut(), &card.id, "Пополнение", 1_000_000, now_ts)
+                .unwrap();
+        assert_eq!(manual.new_balance_tiyin, 21_000_000);
     }
 }
