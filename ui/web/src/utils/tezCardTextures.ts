@@ -1,5 +1,6 @@
-import { UZUM_TEX_HEIGHT, UZUM_TEX_WIDTH, UzumStaticMaps } from './uzumCardTextures';
-import { drawCanonicalVisaLogo } from './networkLogoVectors';
+import { UZUM_TEX_HEIGHT, UZUM_TEX_WIDTH } from './uzumCardTextures.ts';
+import type { UzumStaticMaps } from './uzumCardTextures.ts';
+import { drawCanonicalVisaLogo } from './networkLogoVectors.ts';
 
 let cachedTezMaps: UzumStaticMaps | null = null;
 let cachedTezGrain: HTMLCanvasElement | null = null;
