@@ -850,12 +850,12 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
     engine.speaker_delete_profile().unwrap();
     assert!(engine.speaker_profile_info().is_none());
 
-    // I-10: wipe_all_data очищает все данные, сохраняя schema_version == 1
+    // I-10: wipe_all_data очищает все данные, сохраняя текущую schema_version
     engine.wipe_all_data().unwrap();
     assert!(engine.list_user_cards().unwrap().is_empty());
     assert!(engine.list_contacts().unwrap().is_empty());
     assert!(engine.list_recent_transactions(50).unwrap().is_empty());
-    assert_eq!(engine.core_info().schema_version, 1);
+    assert_eq!(engine.core_info().schema_version, argon_core::storage::CURRENT_SCHEMA_VERSION);
 }
 
 #[test]

@@ -250,4 +250,22 @@ class TiyinWebBridgeTest {
         assertEquals(first, reposted)
         assertTrue(first != nextMessage)
     }
+
+    @Test
+    fun retriedTransferAttemptNeverConfirmsTwice() {
+        val action = TiyinWebAssets::retriedTransferAction
+        assertEquals(TiyinWebAssets.RetriedTransferAction.CONFIRM, action("AWAITING_CONFIRMATION"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.REPORT_EXECUTED, action("EXECUTED"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.REPORT_HANDOFF, action("PENDING_HANDOFF"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.IN_PROGRESS, action("IN_FLIGHT"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.CLOSED, action("CANCELLED"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.CLOSED, action("EXPIRED"))
+    }
+
+    @Test
+    fun manualTransferSourceTextAlwaysContainsTheAmount() {
+        assertEquals("Перевод 50000 сум", TiyinWebAssets.manualTransferSourceText(5_000_000L, ""))
+        assertEquals("Перевод 50000 сум (за обед)", TiyinWebAssets.manualTransferSourceText(5_000_000L, "  за обед "))
+        assertEquals("Перевод 1234.05 сум", TiyinWebAssets.manualTransferSourceText(123_405L, ""))
+    }
 }

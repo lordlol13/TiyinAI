@@ -212,6 +212,102 @@ fn row_to_pending_tx(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingTransacti
     })
 }
 
+/// Idempotent variant of [`create_transfer_proposal_by_contact_id`] for one user attempt.
+///
+/// The first call with a given `client_request_id` creates the pending transfer; any later call with
+/// the same key and the same card, recipient and amount returns that same row in whatever status it
+/// has reached (awaiting confirmation, executed, handed off, cancelled, expired), so a retry after a
+/// timeout can never create a second transfer. The same key with different parameters is rejected.
+#[allow(clippy::too_many_arguments)]
+pub fn create_transfer_proposal_by_contact_id_idempotent(
+    conn: &Connection,
+    limits: &EngineLimitsConfig,
+    source_card_id: &str,
+    contact_id: &str,
+    amount_tiyin: i64,
+    raw_source_text: &str,
+    origin: TxOrigin,
+    now_ts: i64,
+    client_request_id: &str,
+) -> Result<PendingTransaction, CoreError> {
+    let key = client_request_id.trim();
+    if key.is_empty() || key.len() > 128 {
+        return Err(CoreError::IdempotencyKeyConflict {
+            client_request_id: key.chars().take(32).collect(),
+        });
+    }
+
+    // Lookup and insert share one transaction; ArgonCore also serialises all calls on its DB mutex.
+    let tx = conn.unchecked_transaction()?;
+    let existing = tx
+        .query_row(
+            concat!(
+                "SELECT ",
+                pending_tx_select_cols!(),
+                " FROM pending_transactions WHERE client_request_id = ?1"
+            ),
+            params![key],
+            row_to_pending_tx,
+        )
+        .optional()?;
+    if let Some(row) = existing {
+        let same_request = row.source_card_id == source_card_id
+            && row.recipient_contact_id.as_deref() == Some(contact_id)
+            && row.amount_tiyin == amount_tiyin;
+        if !same_request {
+            return Err(CoreError::IdempotencyKeyConflict {
+                client_request_id: key.to_string(),
+            });
+        }
+        return Ok(row);
+    }
+
+    let created = create_transfer_proposal_by_contact_id(
+        &tx,
+        limits,
+        source_card_id,
+        contact_id,
+        amount_tiyin,
+        raw_source_text,
+        origin,
+        now_ts,
+    )?;
+    tx.execute(
+        "UPDATE pending_transactions SET client_request_id = ?1 WHERE id = ?2",
+        params![key, created.id],
+    )?;
+    tx.commit()?;
+    Ok(created)
+}
+
+/// Rebuilds the receipt of an executed transfer from its ledger row (`pending_tx:<id>`), so a retried
+/// request can report the original result. `new_balance_tiyin` is the card's current balance.
+pub fn get_executed_receipt(
+    conn: &Connection,
+    pending_tx_id: &str,
+) -> Result<Option<TransactionReceipt>, CoreError> {
+    conn.query_row(
+        "SELECT t.id, t.amount_tiyin, t.occurred_at, c.balance_tiyin
+         FROM transactions t
+         JOIN pending_transactions p ON p.id = ?1 AND p.status = 'EXECUTED'
+         JOIN cards c ON c.id = p.source_card_id
+         WHERE t.raw_source_masked = 'pending_tx:' || ?1 AND t.direction = 'OUTFLOW'
+         LIMIT 1",
+        params![pending_tx_id],
+        |r| {
+            Ok(TransactionReceipt {
+                transaction_id: r.get(0)?,
+                pending_tx_id: pending_tx_id.to_string(),
+                amount_tiyin: r.get(1)?,
+                new_balance_tiyin: r.get(3)?,
+                executed_at: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(CoreError::from)
+}
+
 fn query_pending_tx_by_id(
     conn: &Connection,
     pending_tx_id: &str,
@@ -1625,5 +1721,109 @@ mod tests {
             record_incoming_transfer(storage.conn_mut(), &card.id, "Пополнение", 1_000_000, now_ts)
                 .unwrap();
         assert_eq!(manual.new_balance_tiyin, 21_000_000);
+    }
+
+    #[test]
+    fn retried_transfer_attempt_reuses_the_pending_row_and_reports_the_original_receipt() {
+        let cfg = test_configs();
+        let mut storage =
+            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        assert_eq!(storage.user_version().unwrap(), crate::storage::CURRENT_SCHEMA_VERSION);
+        let now_ts = 1_735_000_000i64;
+        let card = crate::card::add_user_card(
+            storage.conn(), &cfg.bins, "8600 4900 0000 0000", 100_000_000, true, now_ts,
+        )
+        .unwrap();
+        let contact = crate::contacts::add_contact_with_aliases(
+            storage.conn(), &cfg.bins, "Мама", "8600 1200 0000 0003", "tok_mama",
+            &["маме".to_string()], now_ts,
+        )
+        .unwrap();
+        let secret = [0x61u8; 32];
+        register_confirmation_public_key(storage.conn(), &derive_spki_for_secret(&secret).unwrap())
+            .unwrap();
+
+        let attempt = |storage: &EncryptedStorage, amount: i64, ts: i64| {
+            create_transfer_proposal_by_contact_id_idempotent(
+                storage.conn(), &cfg.limits, &card.id, &contact.id, amount, "Перевод 50 000 сум",
+                TxOrigin::Text, ts, "attempt-1",
+            )
+        };
+        let first = attempt(&storage, 5_000_000, now_ts).unwrap();
+        // The UI timed out and retried: same pending row, nothing new created.
+        let retry = attempt(&storage, 5_000_000, now_ts + 30).unwrap();
+        assert_eq!(first.id, retry.id);
+        let pending_rows: i64 = storage
+            .conn()
+            .query_row("SELECT COUNT(*) FROM pending_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pending_rows, 1);
+        assert!(get_executed_receipt(storage.conn(), &first.id).unwrap().is_none());
+
+        // Same key with a different amount is refused rather than silently creating a transfer.
+        assert!(matches!(
+            attempt(&storage, 6_000_000, now_ts + 31),
+            Err(CoreError::IdempotencyKeyConflict { .. })
+        ));
+
+        let sig = sign_p256_sha256_der(&secret, first.payload_hash.as_bytes()).unwrap();
+        let rail = crate::rails::MockLedgerRail::new(0);
+        let receipt = confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &first.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: first.payload_hash.clone(),
+                keystore_signature_hex: hex::encode(sig),
+            },
+            now_ts + 40,
+        )
+        .unwrap();
+
+        // A retry after execution returns the executed row and its original receipt.
+        let after = attempt(&storage, 5_000_000, now_ts + 60).unwrap();
+        assert_eq!(after.id, first.id);
+        assert_eq!(after.status, "EXECUTED");
+        let original = get_executed_receipt(storage.conn(), &first.id).unwrap().unwrap();
+        assert_eq!(original.transaction_id, receipt.transaction_id);
+        assert_eq!(original.amount_tiyin, 5_000_000);
+        assert_eq!(crate::card::get_total_balance_tiyin(storage.conn()).unwrap(), 95_000_000);
+    }
+
+    #[test]
+    fn migration_v2_upgrades_a_v1_database_once() {
+        let path = std::env::temp_dir().join(format!("argon_v2_{}.db", Uuid::new_v4()));
+        let path_str = path.to_str().unwrap().to_string();
+        let key = b"0123456789abcdef0123456789abcdef";
+        {
+            let storage = EncryptedStorage::open(&path_str, key).unwrap();
+            // Simulate a database left at v1 by an older build.
+            storage
+                .conn()
+                .execute_batch(
+                    "DROP INDEX idx_pending_tx_client_request_id;
+                     DROP INDEX idx_transactions_raw_hash;
+                     ALTER TABLE pending_transactions DROP COLUMN client_request_id;
+                     PRAGMA user_version = 1;",
+                )
+                .unwrap();
+        }
+        for _ in 0..2 {
+            let storage = EncryptedStorage::open(&path_str, key).unwrap();
+            assert_eq!(storage.user_version().unwrap(), 2);
+            let has_column: bool = storage
+                .conn()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending_transactions') WHERE name = 'client_request_id')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert!(has_column);
+        }
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{path_str}{suffix}"));
+        }
     }
 }

@@ -94,6 +94,30 @@ internal object TiyinWebAssets {
         if (locked) HTTP_LOCKED else null
 
     /**
+     * Source text for a transfer typed on the transfer screen. Rust cross-checks that the amount
+     * appears in the source text (`verify_amount_in_text`), so it must be included; the user's note
+     * is kept for context. Mirrors the desktop demo server.
+     */
+    fun manualTransferSourceText(amountTiyin: Long, note: String): String {
+        val whole = amountTiyin / 100
+        val frac = amountTiyin % 100
+        val amount = if (frac == 0L) "$whole" else "$whole.${frac.toString().padStart(2, '0')}"
+        val trimmed = note.trim()
+        return if (trimmed.isEmpty()) "Перевод $amount сум" else "Перевод $amount сум ($trimmed)"
+    }
+
+    /** What to do with a pending transfer returned for a (possibly retried) submission attempt. */
+    enum class RetriedTransferAction { CONFIRM, REPORT_EXECUTED, REPORT_HANDOFF, IN_PROGRESS, CLOSED }
+
+    fun retriedTransferAction(status: String): RetriedTransferAction = when (status) {
+        "AWAITING_CONFIRMATION" -> RetriedTransferAction.CONFIRM
+        "EXECUTED" -> RetriedTransferAction.REPORT_EXECUTED
+        "PENDING_HANDOFF" -> RetriedTransferAction.REPORT_HANDOFF
+        "IN_FLIGHT" -> RetriedTransferAction.IN_PROGRESS
+        else -> RetriedTransferAction.CLOSED
+    }
+
+    /**
      * Resolves a URL path under `assets/web/` and rejects traversal, backslashes,
      * encoded dot segments, and control characters.
      */
@@ -597,30 +621,63 @@ internal class TiyinWebBridge(
                 val sourceCardId = body.optString("source_card_id", "").trim()
                 val contactId = body.optString("contact_id", "").trim()
                 val amountTiyin = body.optLong("amount_tiyin", 0L)
-                val note = body.optString("note", "").trim().ifEmpty { "Перевод" }
+                val note = body.optString("note", "").trim()
+                // One key per user attempt, reused by the UI on retry (e.g. after a timeout while the
+                // biometric prompt was open), so a retry can never create a second transfer.
+                val clientRequestId = body.optString("client_request_id", "").trim()
                 if (sourceCardId.isEmpty() || contactId.isEmpty() || amountTiyin <= 0L) {
                     throw IllegalArgumentException("Карта списания, получатель и сумма обязательны")
                 }
+                val sourceText = TiyinWebAssets.manualTransferSourceText(amountTiyin, note)
                 val pending = withContext(Dispatchers.IO) {
-                    core.createTransferProposalByContactId(
-                        sourceCardId = sourceCardId,
-                        contactId = contactId,
-                        amountTiyin = amountTiyin,
-                        rawSourceText = note,
-                        origin = TxOrigin.TEXT,
-                        nowTs = nowSec,
-                    )
+                    if (clientRequestId.isNotEmpty()) {
+                        core.createTransferProposalByContactIdIdempotent(
+                            sourceCardId = sourceCardId,
+                            contactId = contactId,
+                            amountTiyin = amountTiyin,
+                            rawSourceText = sourceText,
+                            origin = TxOrigin.TEXT,
+                            nowTs = nowSec,
+                            clientRequestId = clientRequestId,
+                        )
+                    } else {
+                        core.createTransferProposalByContactId(
+                            sourceCardId = sourceCardId,
+                            contactId = contactId,
+                            amountTiyin = amountTiyin,
+                            rawSourceText = sourceText,
+                            origin = TxOrigin.TEXT,
+                            nowTs = nowSec,
+                        )
+                    }
                 }
-                val (receipt, handoff) = confirmPendingTx(pending, targetBank = null)
-                EngineHolder.notifyVaultUpdated()
+                val payload = JSONObject()
+                when (TiyinWebAssets.retriedTransferAction(pending.status)) {
+                    TiyinWebAssets.RetriedTransferAction.CONFIRM -> {
+                        val (receipt, handoff) = confirmPendingTx(pending, targetBank = null)
+                        EngineHolder.notifyVaultUpdated()
+                        if (receipt != null) {
+                            payload.put("receipt", receiptToJson(receipt))
+                        } else if (handoff != null) {
+                            payload.put("receipt", syntheticHandoffReceipt(pending, nowSec))
+                            payload.put("handoff_bank", handoff.targetBank)
+                        }
+                    }
+                    TiyinWebAssets.RetriedTransferAction.REPORT_EXECUTED -> {
+                        val original = withContext(Dispatchers.IO) { core.getExecutedReceipt(pending.id) }
+                            ?: throw IllegalStateException("Перевод уже выполнен. Проверьте историю операций.")
+                        payload.put("receipt", receiptToJson(original)).put("already_submitted", true)
+                    }
+                    TiyinWebAssets.RetriedTransferAction.REPORT_HANDOFF -> {
+                        payload.put("receipt", syntheticHandoffReceipt(pending, nowSec)).put("already_submitted", true)
+                    }
+                    TiyinWebAssets.RetriedTransferAction.IN_PROGRESS ->
+                        throw IllegalStateException("Перевод уже выполняется. Обновите экран через несколько секунд.")
+                    TiyinWebAssets.RetriedTransferAction.CLOSED ->
+                        throw IllegalStateException("Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
+                }
                 val stateJson = withContext(Dispatchers.IO) { buildWalletStateJson() }
-                val payload = JSONObject().put("state", stateJson)
-                if (receipt != null) {
-                    payload.put("receipt", receiptToJson(receipt))
-                } else if (handoff != null) {
-                    payload.put("receipt", syntheticHandoffReceipt(pending, nowSec))
-                    payload.put("handoff_bank", handoff.targetBank)
-                }
+                payload.put("state", stateJson)
                 200 to payload.toString()
             }
 
@@ -1146,6 +1203,19 @@ internal class TiyinWebBridge(
                 if (pendingTxId.isEmpty()) throw IllegalArgumentException("pending_tx_id обязателен")
                 val targetBank = context.optString("target_bank", "").trim().ifEmpty { null }
                 val pending = withContext(Dispatchers.IO) { core.getPendingTx(pendingTxId) }
+                if (pending.status == "EXECUTED") {
+                    // Double tap or retry on an already confirmed card: report the original result.
+                    val original = withContext(Dispatchers.IO) { core.getExecutedReceipt(pending.id) }
+                    if (original != null) {
+                        val stateJson = withContext(Dispatchers.IO) { buildWalletStateJson() }
+                        return JSONObject()
+                            .put("ok", true)
+                            .put("kind", "TRANSFER_EXECUTED")
+                            .put("summary_ru", "Перевод уже выполнен: ${Money.formatTiyinToUzs(original.amountTiyin)} → ${pending.recipientDisplay}")
+                            .put("receipt", receiptToJson(original))
+                            .put("state", stateJson)
+                    }
+                }
                 val (receipt, handoff) = confirmPendingTx(pending, targetBank = targetBank)
                 EngineHolder.notifyVaultUpdated()
                 val stateJson = withContext(Dispatchers.IO) { buildWalletStateJson() }

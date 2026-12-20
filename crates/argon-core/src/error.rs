@@ -76,6 +76,9 @@ pub enum CoreError {
 
     #[error("Локальная AI-модель не загружена")]
     ModelNotLoaded,
+
+    #[error("Ключ повтора уже использован для другого перевода: {client_request_id}")]
+    IdempotencyKeyConflict { client_request_id: String },
 }
 
 impl From<rusqlite::Error> for CoreError {

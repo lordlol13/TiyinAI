@@ -128,7 +128,7 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
 
     {
         let storage = EncryptedStorage::open(&db_str, key).unwrap();
-        assert_eq!(storage.user_version().unwrap(), 1);
+        assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
         let has_composite_idx: bool = storage
             .conn()
             .query_row(
@@ -148,7 +148,7 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
 
     {
         let storage = EncryptedStorage::open(&db_str, key).unwrap();
-        assert_eq!(storage.user_version().unwrap(), 1);
+        assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
         let has_composite_idx: bool = storage
             .conn()
             .query_row(
@@ -161,7 +161,7 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     }
 
     let core = new_test_core_at(&db_str);
-    assert_eq!(core.core_info().schema_version, 1);
+    assert_eq!(core.core_info().schema_version, argon_core::storage::CURRENT_SCHEMA_VERSION);
     let now_ts = 1_735_000_000i64;
     let card = core
         .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)

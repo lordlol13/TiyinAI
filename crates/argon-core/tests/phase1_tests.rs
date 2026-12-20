@@ -796,14 +796,14 @@ fn test_f0_10_schema_migration_user_version_v1() {
         )
         .unwrap();
         let info = core.core_info();
-        assert_eq!(info.schema_version, 1);
+        assert_eq!(info.schema_version, argon_core::storage::CURRENT_SCHEMA_VERSION);
         assert_eq!(info.experimental_enabled, cfg!(feature = "experimental"));
     }
 
     // Повторное открытие существующей БД идемпотентно и сохраняет user_version == 1
     {
         let storage = EncryptedStorage::open(&path_str, key).unwrap();
-        assert_eq!(storage.user_version().unwrap(), 1);
+        assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
     }
 
     let _ = std::fs::remove_file(&tmp_path);

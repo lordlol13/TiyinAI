@@ -502,6 +502,8 @@ struct TransferRequest {
     contact_id: String,
     amount_tiyin: i64,
     note: Option<String>,
+    #[serde(default)]
+    client_request_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1300,14 +1302,42 @@ fn handle_request(
                         }
                         _ => format!("Перевод {uzs_whole} сум"),
                     };
-                    match core.create_transfer_proposal_by_contact_id(
-                        req.source_card_id,
-                        req.contact_id,
-                        req.amount_tiyin,
-                        raw_text,
-                        TxOrigin::Text,
-                        now_ts,
-                    ) {
+                    let proposal = match req.client_request_id.filter(|k| !k.trim().is_empty()) {
+                        Some(key) => core.create_transfer_proposal_by_contact_id_idempotent(
+                            req.source_card_id,
+                            req.contact_id,
+                            req.amount_tiyin,
+                            raw_text,
+                            TxOrigin::Text,
+                            now_ts,
+                            key,
+                        ),
+                        None => core.create_transfer_proposal_by_contact_id(
+                            req.source_card_id,
+                            req.contact_id,
+                            req.amount_tiyin,
+                            raw_text,
+                            TxOrigin::Text,
+                            now_ts,
+                        ),
+                    };
+                    // A retried attempt that already executed reports its original receipt.
+                    let already_executed = match &proposal {
+                        Ok(p) if p.status == "EXECUTED" => core.get_executed_receipt(p.id.clone()).ok().flatten(),
+                        _ => None,
+                    };
+                    if let Some(receipt) = already_executed {
+                        return match build_wallet_state(core) {
+                            Ok(state) => respond_json(
+                                request,
+                                200,
+                                allowed_origin,
+                                &json!({ "receipt": receipt, "state": state, "already_submitted": true }),
+                            ),
+                            Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
+                        };
+                    }
+                    match proposal {
                         Ok(pending) => match confirm_with_demo_signature(
                             core,
                             signer,

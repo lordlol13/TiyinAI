@@ -457,7 +457,22 @@ export function isNativeAndroidBridge(): boolean {
   );
 }
 
+/**
+ * Rejection used when the native bridge did not answer in time. The native side may still finish
+ * the request (e.g. a transfer waiting on the biometric prompt), so callers that retry must reuse
+ * their idempotency key.
+ */
+export class NativeTimeoutError extends Error {
+  constructor() {
+    super('Превышено время ожидания ответа ArgonCore');
+    this.name = 'NativeTimeoutError';
+  }
+}
+
 const LONG_NATIVE_TIMEOUT_PATHS = new Set([
+  // Transfers wait on the system biometric / screen-lock prompt.
+  '/api/transfer',
+  '/api/a2ui/action',
   '/api/ai/load',
   '/api/models/load',
   '/api/models/test',
@@ -482,7 +497,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         pendingNativeCalls.delete(reqId);
-        reject(new Error('Превышено время ожидания ответа ArgonCore'));
+        reject(new NativeTimeoutError());
       }, timeoutMs);
       pendingNativeCalls.set(reqId, {
         resolve: resolve as (val: unknown) => void,
@@ -578,6 +593,8 @@ export function executeTransferApi(payload: {
   contact_id: string;
   amount_tiyin: number;
   note?: string;
+  /** One id per user attempt; reuse it when retrying so the transfer is never created twice. */
+  client_request_id?: string;
 }): Promise<{
   receipt: {
     transaction_id: string;

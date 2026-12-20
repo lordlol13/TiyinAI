@@ -33,7 +33,7 @@ fn test_parser_rejects_i64_saturating_huge_numbers() {
 #[test]
 fn test_sqlite_indexes_and_busy_timeout_configured() {
     let storage = EncryptedStorage::open(":memory:", &[0x44u8; 32]).unwrap();
-    assert_eq!(storage.user_version().unwrap(), 1);
+    assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
 
     let busy_timeout: i64 = storage
         .conn()
@@ -842,7 +842,7 @@ fn test_v1_indexes_created_and_existing_db_backfilled_idempotently() {
 
     {
         let storage = EncryptedStorage::open(&path_str, key).unwrap();
-        assert_eq!(storage.user_version().unwrap(), 1);
+        assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
         // Simulate an older v1 DB missing the extended indexes
         storage
             .conn()
@@ -855,7 +855,7 @@ fn test_v1_indexes_created_and_existing_db_backfilled_idempotently() {
 
     {
         let storage = EncryptedStorage::open(&path_str, key).unwrap();
-        assert_eq!(storage.user_version().unwrap(), 1);
+        assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
         for idx_name in [
             "idx_transactions_outflow_occurred",
             "idx_transactions_occurred_desc",
