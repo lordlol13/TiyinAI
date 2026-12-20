@@ -118,4 +118,11 @@ export const uz: TranslationDict = {
   'history.group.today': 'Bugun',
   'history.group.yesterday': 'Kecha',
   'history.group.earlier': 'Avval',
+
+  // VoiceCoinOverlay
+  'voice.error.unrecognized': 'Nutqni aniqlab bo‘lmadi',
+  'voice.error.mic': 'Mikrofon xatosi',
+  'voice.listening': 'Tiyin tinglamoqda…',
+  'voice.promptRu': 'Buyruqni rus tilida ayting…',
+  'voice.releaseHint': 'Buyruqni tayyorlash uchun tangani qo‘yib yuboring',
 };

@@ -115,6 +115,13 @@ export const ru = {
   'history.group.today': 'Сегодня',
   'history.group.yesterday': 'Вчера',
   'history.group.earlier': 'Ранее',
+
+  // VoiceCoinOverlay
+  'voice.error.unrecognized': 'Не удалось распознать речь',
+  'voice.error.mic': 'Ошибка микрофона',
+  'voice.listening': 'Tiyin слушает…',
+  'voice.promptRu': 'Говорите команду на русском…',
+  'voice.releaseHint': 'Отпустите монету, чтобы подготовить команду',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

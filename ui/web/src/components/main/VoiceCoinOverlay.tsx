@@ -5,6 +5,7 @@ import {
   stopNativeVoiceApi,
 } from '../../api/argonClient';
 import { RealTiyinCoinImg } from './BankCardArtwork';
+import { t } from '../../i18n/index.ts';
 
 export interface VoiceCoinOverlayProps {
   open: boolean;
@@ -93,7 +94,7 @@ export function VoiceCoinOverlay({
         if (cancelled) return;
         const clean = text.trim();
         if (eventType === 'error') {
-          setVoiceErrorHint(clean || 'Не удалось распознать речь');
+          setVoiceErrorHint(clean || t('voice.error.unrecognized'));
           return;
         }
         if (clean) {
@@ -111,7 +112,7 @@ export function VoiceCoinOverlay({
         })
         .catch((err) => {
           if (!cancelled) {
-            setVoiceErrorHint(err instanceof Error ? err.message : 'Ошибка микрофона');
+            setVoiceErrorHint(err instanceof Error ? err.message : t('voice.error.mic'));
           }
         });
 
@@ -231,7 +232,7 @@ export function VoiceCoinOverlay({
         </div>
 
         <p className="mt-2 text-[12px] font-medium tracking-[0.01em] text-[#F3DC8B]">
-          Tiyin слушает…
+          {t('voice.listening')}
         </p>
 
         <p
@@ -244,7 +245,7 @@ export function VoiceCoinOverlay({
             <span className="text-[15px] leading-[22px] text-[#FCA5A5]">{voiceErrorHint}</span>
           ) : isNative && open ? (
             <span className="text-[17px] leading-[24px] text-white/85">
-              Говорите команду на русском…
+              {t('voice.promptRu')}
             </span>
           ) : open ? (
             FALLBACK_WORDS.slice(0, fallbackVisibleWords).map((word, idx) => (
@@ -266,7 +267,7 @@ export function VoiceCoinOverlay({
           onClick={() => void handleConfirmRelease()}
           className="mt-6 rounded-full bg-white/14 px-4 py-2 text-[12px] font-medium text-white/90 backdrop-blur-md transition-colors hover:bg-white/22 cursor-pointer"
         >
-          Отпустите монету, чтобы подготовить команду
+          {t('voice.releaseHint')}
         </button>
       </div>
     </div>
