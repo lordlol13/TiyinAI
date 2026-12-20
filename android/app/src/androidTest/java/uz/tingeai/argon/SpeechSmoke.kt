@@ -39,7 +39,7 @@ class SpeechSmoke : Instrumentation() {
     }
 
     private fun runCommands(verifyOwner: Boolean): String {
-        fun config(name: String) = targetContext.assets.open("config/test_$name.json")
+        fun config(name: String) = targetContext.assets.open("config/$name.json")
             .bufferedReader().use { it.readText() }
         val dir = File(targetContext.filesDir, "TEST_DATA_speech")
         check(OfflineSpeechRecognizer.initialize(targetContext))

@@ -1025,6 +1025,40 @@ pub fn propose_command_tier1_only_ru(
     }
 }
 
+// Only the original command (including a supplied message header) can identify
+// the recipient. Model output alone is not evidence for selecting a contact.
+fn recipient_supported_by_input(
+    conn: &Connection,
+    raw: &str,
+    proposed: &str,
+) -> Result<bool, CoreError> {
+    use crate::contacts::{normalize_ru_alias, resolve_recipient_by_alias};
+    let recipient = match resolve_recipient_by_alias(conn, proposed) {
+        Ok(contact) => contact,
+        // Preserve the existing contact picker. It cannot create a pending transfer.
+        Err(CoreError::DisambiguationRequired { .. }) => return Ok(true),
+        Err(CoreError::RecipientNotFound { .. }) => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    let words = normalize_ru_alias(raw);
+    let words: Vec<_> = words.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty()).collect();
+    let mut stmt = conn.prepare("SELECT alias_normalized, contact_id FROM contact_aliases")?;
+    let mut rows = stmt.query([])?;
+    let mut mentions = std::collections::HashMap::<String, Vec<String>>::new();
+    while let Some(row) = rows.next()? {
+        let alias: String = row.get(0)?;
+        let parts: Vec<_> = alias.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty()).collect();
+        if !parts.is_empty() && words.windows(parts.len()).any(|w| w == parts) {
+            mentions.entry(alias).or_default().push(row.get(1)?);
+        }
+    }
+    // A shared alias ("brother") needs a second, specific mention ("Rustam").
+    Ok(mentions.values().any(|ids| ids.len() == 1)
+        && mentions.values().all(|ids| ids.contains(&recipient.contact_id)))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_intent_to_proposal_ru(
     conn: &Connection,
@@ -1036,6 +1070,16 @@ pub fn resolve_intent_to_proposal_ru(
     intent: ParsedCommandIntent,
     tier: ParseTier,
 ) -> Result<CommandProposal, CoreError> {
+    if let (ParseTier::Tier1 { .. }, ParsedCommandIntent::Transfer { recipient_alias_ru, .. }) =
+        (&tier, &intent)
+    {
+        if !recipient_supported_by_input(conn, raw_command_ru, recipient_alias_ru)? {
+            return Ok(CommandProposal::NeedsClarification {
+                reason: ClarificationReason::MissingParameter,
+                question_ru: "Кому перевести деньги? Укажите одного получателя.".to_string(),
+            });
+        }
+    }
     match intent {
         ParsedCommandIntent::Transfer {
             recipient_alias_ru,
@@ -1252,6 +1296,39 @@ mod tests {
     use super::*;
     use crate::storage::EncryptedStorage;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn model_cannot_supply_a_missing_or_conflicting_contact() {
+        let cfg = AppConfigs::from_json_strs(
+            include_str!("../../../config/card_bins.json"),
+            include_str!("../../../config/notification_rules.json"),
+            include_str!("../../../config/engine_limits.json"),
+        ).unwrap();
+        let db = EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        let conn = db.conn();
+        let now = 1_730_000_000;
+        let card = crate::card::add_user_card(conn, &cfg.bins, "8600 4900 0000 0000", 100_000_000, true, now).unwrap();
+        for (name, pan) in [("Папа", "8600 4900 0000 0000"), ("Мама", "4242 4242 4242 4242")] {
+            crate::contacts::add_contact_with_aliases(
+                conn, &cfg.bins, name, pan, name, &[name.to_string()], now,
+            ).unwrap();
+        }
+        let propose = |text: &str| propose_command_tier1_only_ru(
+            conn, &cfg, &card.id, text, TxOrigin::Voice, now, "test",
+            &|_| Ok((r#"{"intent":"TRANSFER","recipient":"папе","amount_span":"5 000"}"#.into(), 5)),
+        ).unwrap();
+        for text in [
+            "Переведи 5 000 сум",
+            "Переведи маме 5 000 сум",
+            "Переведи маме или папе 5 000 сум",
+            "Переведи суперпапе 5 000 сум",
+        ] {
+            assert!(matches!(propose(text), CommandProposal::NeedsClarification { .. }));
+        }
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM pending_transactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0);
+        assert!(matches!(propose("Переведи папуле 5 000 сум"), CommandProposal::PaymentProposed { .. }));
+    }
 
     #[test]
     fn prompt_injection_short_circuits_before_invoking_tier1_llm() {

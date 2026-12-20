@@ -18,19 +18,19 @@ The Android wallet is a prototype. Use test data. The desktop wallet uses an in-
 
 | Local check | Result |
 | --- | --- |
-| Rust workspace, no default features | 166 passed, 0 failed |
-| Rust workspace, experimental without default features | 170 passed, 0 failed |
+| Rust workspace, no default features | 168 passed, 0 failed |
+| Rust workspace, experimental without default features | 172 passed, 0 failed |
 | Clippy with warnings denied | Passed for both configurations |
-| Android debug unit tests | 106 passed, 0 failed, 0 skipped (JDK 17) |
+| Android debug unit tests | 106 passed, 0 failed, 0 skipped (JDK 21) |
 | Android debug lint | 0 errors, 15 warnings |
 | Web unit tests (`npm test`) | 26 passed |
 | Web React flow tests (`npm run test:ui`) | 4 passed |
 | Web typecheck (`npm run lint`) | Passed |
-| Native library | Source stamp verified (`scripts/check_core_source_hash.sh`). All 168 FFI symbols the Kotlin bindings call are exported by the `.so`. Bindings regenerated from source are identical to the committed file |
-| Bundled ARM64 core SHA-256 | `6925a370a717bc5499e7a896c8b57170c82b414a8af8d5d49d513ce0dad1d559` |
-| Release APK | **Not rebuilt** since `67ed4ef` (37,056,742 bytes then). Rebuild with `./gradlew :app:assembleRelease` |
+| Native library | Verified Kotlin native entry points against the rebuilt ARM64 shared library. |
+| Bundled ARM64 core SHA-256 | `67f8d8f1df65dc4045918359961c82d886ec1c8f28e226aa26c5c6f8c7538844` |
+| Release APK | 37,042,798 bytes, unsigned. Payload verification passed. |
 
-All rows above were run on branch `chore/infra-phase2` at 21 December 2026, except the APK. The emulator startup checks (PIN setup, seeded wallet, assistant, speech chooser; five force-stop/relaunch cycles keeping the demo balance) date from `f3e2762` and have not been repeated since. They were startup checks only.
+The integration run used the GitHub develop snapshot d92a5a1 plus the restored recipient guard and benchmark. The live Qwen3 integration test and desktop wallet smoke check passed. The Windows web build produced different CSS rounding, so the original matching GitHub and Android bundles were retained. The emulator startup checks (PIN setup, seeded wallet, assistant, speech chooser; five force-stop/relaunch cycles keeping the demo balance) date from `f3e2762` and have not been repeated since. They were startup checks only.
 
 From the repository root with the Rust build environment active, run the following commands.
 
