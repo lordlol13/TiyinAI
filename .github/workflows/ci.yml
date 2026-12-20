@@ -125,6 +125,48 @@ jobs:
           fi
           echo "Web UI zero-XSS sink check passed."
 
+  web-spa:
+    name: Web SPA (ui/web lint, test, build & bundle sync)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/web/package-lock.json
+
+      - name: Snapshot committed ui/dist before build
+        run: |
+          rm -rf /tmp/committed-ui-dist
+          cp -R ui/dist /tmp/committed-ui-dist
+
+      - name: Install ui/web dependencies
+        working-directory: ui/web
+        run: npm ci
+
+      - name: Typecheck ui/web
+        working-directory: ui/web
+        run: npm run lint
+
+      - name: Run ui/web unit tests
+        working-directory: ui/web
+        run: npm test
+
+      - name: Build ui/web bundle
+        working-directory: ui/web
+        run: npm run build
+
+      - name: Verify built bundle matches committed ui/dist and Android assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -r /tmp/committed-ui-dist ui/dist
+          diff -r ui/dist android/app/src/main/assets/web
+
   android-unit-lint:
     name: Android Unit Tests & Lint
     runs-on: ubuntu-latest
