@@ -18,10 +18,10 @@ The Android wallet is a prototype. Use test data. The desktop wallet uses an in-
 | Rust workspace, no default features | 119 passed (branch `fix/security-hardening`) |
 | Rust workspace, experimental without default features | 123 passed |
 | Clippy with warnings denied | Passed for both configurations |
-| Android debug unit tests | **Stale:** 65 passed at `f3e2762`; not re-run since (no Gradle/NDK on the machine that made later changes) |
-| Android debug lint | **Stale:** 0 errors, 8 warnings at `f3e2762` |
-| Release APK | **Stale:** 36,200,202 bytes at `f3e2762`. The Kotlin bindings now reference FFI functions this `.so` lacks; rebuild it before building an APK |
-| Bundled ARM64 core SHA-256 | **Stale:** `c34f1e52a01eefcfbe87c6ef65e25df8a5d2ac971e70590cf4eec4f4b89163d5` (pre-`9e89874` source) |
+| Android debug unit tests | 95 passed (0 failed, 0 skipped) on `fix/security-hardening` after restoring missing `SpeakerEmbedder.requireNeuralSample` and `OfflineSpeechRecognizer.transcribeCommand` |
+| Android debug lint | 0 errors, 11 warnings |
+| Release APK | 37,056,742 bytes (`app-release-unsigned.apk`, checked with `scripts/check_android_apk.py`) |
+| Bundled ARM64 core SHA-256 | `fc1050932e243362eb5eea9494a81c46e849bb0deb54d2018529301b645a5614` (rebuilt from `fix/security-hardening`) |
 
 The emulator reached PIN setup, the seeded wallet, the assistant and the speech chooser. After the APK update, all five force-stop/relaunch cycles restored the same demo balance. The checks polled for the wallet text and took 40, 73, 40, 28 and 21 seconds including ADB and UI inspection. Concurrent CPU workloads and ARM translation make these poor estimates of phone startup time. These were startup checks only.
 

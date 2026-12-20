@@ -149,6 +149,17 @@ object SpeakerEmbedder {
         neuralSlot.release()
     }
 
+    fun requireNeuralSample(
+        pcmFloatMono16k: FloatArray,
+        context: Context? = null
+    ): SpeakerEmbeddingResult {
+        val sample = extractEmbeddingWithMetadata(pcmFloatMono16k, context)
+        check(sample.isNeuralOnnx) {
+            "Нейросетевая модель проверки голоса (WeSpeaker CAM++) не готова или речь не обнаружена"
+        }
+        return sample
+    }
+
     /**
      * Извлекает эмбеддинг с использованием загруженной ONNX-модели CAM++ (если доступна) или
      * безопасным фолбэком на 256-мерный спектрально-кепстральный дескриптор.
