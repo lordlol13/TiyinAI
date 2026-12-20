@@ -60,6 +60,7 @@ import {
   unloadAiModelApi,
   verifySpeakerVoiceApi,
 } from '../../api/argonClient';
+import { t, useLocale } from '../../i18n/index.ts';
 import {
   formatUzs,
   MAIN_BANK_THEMES,
@@ -167,6 +168,7 @@ export function MainWalletHome({
   const [cloudSavedNotice, setCloudSavedNotice] = useState<string | null>(null);
   const [modelTestResults, setModelTestResults] = useState<ArgonModelSelfTestItem[] | null>(null);
   const [modelTestBusy, setModelTestBusy] = useState(false);
+  const [locale, setUiLocale] = useLocale();
   const [sysPerms, setSysPerms] = useState<ArgonSystemPermissions | null>(null);
   const [notifNotice, setNotifNotice] = useState<string | null>(null);
   const [notifBusy, setNotifBusy] = useState(false);
@@ -2203,6 +2205,33 @@ export function MainWalletHome({
                 </div>
               );
             })()}
+
+            {/* 2a. Interface Language */}
+            <div
+              data-testid="settings-language"
+              className="rounded-[18px] bg-white p-3.5 ring-1 ring-[#EAEAEF] flex items-center justify-between gap-2"
+            >
+              <p className="text-[14px] font-semibold text-[#111114]">
+                {t('settings.language.title')}
+              </p>
+              <div className="flex gap-1.5">
+                {(['ru', 'uz'] as const).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    data-testid={`settings-lang-${lang}`}
+                    onClick={() => setUiLocale(lang)}
+                    className={`h-[30px] rounded-full px-3 text-[11.5px] font-medium cursor-pointer ${
+                      locale === lang
+                        ? 'bg-[#111114] text-white'
+                        : 'bg-[#F4F4F6] text-[#52525B]'
+                    }`}
+                  >
+                    {t(lang === 'ru' ? 'settings.language.ru' : 'settings.language.uz')}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {/* 2b. SMS & Push Notifications Capture Across All Apps */}
             <div

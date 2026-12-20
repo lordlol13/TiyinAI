@@ -1,6 +1,9 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { initLocale } from './i18n/index.ts';
 import './index.css';
+
+initLocale();
 
 function notifyNativeError(message: string) {
   try {
