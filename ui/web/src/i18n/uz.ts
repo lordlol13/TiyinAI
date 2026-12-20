@@ -24,4 +24,7 @@ export const uz: TranslationDict = {
   'app.error.renderFailed': 'Ekranni ko‘rsatib bo‘lmadi',
   'app.error.openWallet': 'Hamyonni ochish',
   'app.loading.scene3d': '3D sahna yuklanmoqda…',
+
+  // DeviceShell
+  'shell.ariaLabel': 'Tiyin Hamyon',
 };

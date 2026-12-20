@@ -21,6 +21,9 @@ export const ru = {
   'app.error.renderFailed': 'Не удалось отобразить экран',
   'app.error.openWallet': 'Открыть кошелёк',
   'app.loading.scene3d': 'Загрузка 3D-сцены…',
+
+  // DeviceShell
+  'shell.ariaLabel': 'Tiyin Кошелёк',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

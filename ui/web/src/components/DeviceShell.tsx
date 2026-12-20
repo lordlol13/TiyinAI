@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { DevicePlatform } from './DockedCardScene3D';
 import { isNativeAndroidBridge } from '../api/argonClient';
+import { t } from '../i18n/index.ts';
 
 const IOS_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif';
@@ -38,7 +39,7 @@ export function DeviceShell({
   return (
     <div className="h-dvh w-screen overflow-hidden bg-[#F2F2F4] flex items-center justify-center sm:px-4 select-none">
       <section
-        aria-label="Tiyin Кошелёк"
+        aria-label={t('shell.ariaLabel')}
         data-testid="device-frame"
         data-platform={platform}
         {...dataAttributes}
