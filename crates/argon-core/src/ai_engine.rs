@@ -16,7 +16,8 @@ use crate::parser::verify_amount_in_text;
 use crate::savings::propose_savings_deposit;
 use crate::tx_pipeline::{create_pending_tx_direct, create_transfer_proposal};
 use crate::types::{
-    CommandExecutionOutcome, CommandProposal, ParseTier, ParsedCommandIntent, TxOrigin,
+    ClarificationReason, CommandExecutionOutcome, CommandProposal, ParseTier, ParsedCommandIntent,
+    TxOrigin,
 };
 use crate::voice_pipeline::strip_wake_word_ru;
 use rusqlite::Connection;
@@ -873,6 +874,7 @@ pub fn resolve_tier1_result_ru(
     let Some((model_id, raw_json, latency_ms)) = tier1_result else {
         return Ok(CommandProposal::NeedsClarification {
             question_ru: clarify_missing_parts_ru(raw_command_ru),
+            reason: ClarificationReason::MissingParameter,
         });
     };
     match validate_any_llm_output_ru(raw_json, raw_command_ru) {
@@ -889,7 +891,22 @@ pub fn resolve_tier1_result_ru(
                 latency_ms,
             },
         ),
-        Err(question_ru) => Ok(CommandProposal::NeedsClarification { question_ru }),
+        Err(question_ru) => Ok(CommandProposal::NeedsClarification {
+            reason: classify_clarification_reason(raw_command_ru, &question_ru),
+            question_ru,
+        }),
+    }
+}
+
+fn classify_clarification_reason(raw_command_ru: &str, question_ru: &str) -> ClarificationReason {
+    if has_prompt_injection_ru(raw_command_ru)
+        || question_ru.contains("правилами безопасности")
+    {
+        ClarificationReason::PolicyBlocked
+    } else if question_ru.contains("Не удалось распознать") {
+        ClarificationReason::UnclearIntent
+    } else {
+        ClarificationReason::MissingParameter
     }
 }
 
@@ -908,6 +925,7 @@ pub fn propose_command_cascade_ru(
     if has_prompt_injection_ru(raw_command_ru) {
         return Ok(CommandProposal::NeedsClarification {
             question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
+            reason: ClarificationReason::PolicyBlocked,
         });
     }
 
@@ -926,19 +944,24 @@ pub fn propose_command_cascade_ru(
                                 },
                             ),
                             Err(question_ru) => {
-                                return Ok(CommandProposal::NeedsClarification { question_ru });
+                                return Ok(CommandProposal::NeedsClarification {
+                                    reason: classify_clarification_reason(raw_command_ru, &question_ru),
+                                    question_ru,
+                                });
                             }
                         }
                     }
                     Err(_) => {
                         return Ok(CommandProposal::NeedsClarification {
                             question_ru: clarify_missing_parts_ru(raw_command_ru),
+                            reason: ClarificationReason::MissingParameter,
                         });
                     }
                 }
             } else {
                 return Ok(CommandProposal::NeedsClarification {
                     question_ru: clarify_missing_parts_ru(raw_command_ru),
+                    reason: ClarificationReason::MissingParameter,
                 });
             }
         }
@@ -971,6 +994,7 @@ pub fn propose_command_tier1_only_ru(
     if has_prompt_injection_ru(raw_command_ru) {
         return Ok(CommandProposal::NeedsClarification {
             question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
+            reason: ClarificationReason::PolicyBlocked,
         });
     }
 
@@ -989,10 +1013,14 @@ pub fn propose_command_tier1_only_ru(
                     latency_ms,
                 },
             ),
-            Err(question_ru) => Ok(CommandProposal::NeedsClarification { question_ru }),
+            Err(question_ru) => Ok(CommandProposal::NeedsClarification {
+                reason: classify_clarification_reason(raw_command_ru, &question_ru),
+                question_ru,
+            }),
         },
         Err(_) => Ok(CommandProposal::NeedsClarification {
             question_ru: clarify_missing_parts_ru(raw_command_ru),
+            reason: ClarificationReason::MissingParameter,
         }),
     }
 }
@@ -1046,6 +1074,7 @@ pub fn resolve_intent_to_proposal_ru(
                 question_ru: format!(
                     "Получатель «{query}» не найден в контактах. Уточните имя или добавьте карту получателя."
                 ),
+                reason: ClarificationReason::MissingParameter,
             }),
             Err(e) => Err(e),
         },
@@ -1263,7 +1292,13 @@ mod tests {
             Some(("mock-tier1", &infer_fn)),
         )
         .unwrap();
-        assert!(matches!(cascade, CommandProposal::NeedsClarification { .. }));
+        assert!(matches!(
+            cascade,
+            CommandProposal::NeedsClarification {
+                reason: ClarificationReason::PolicyBlocked,
+                ..
+            }
+        ));
         assert!(
             !llm_called.load(Ordering::SeqCst),
             "Tier 1 LLM must not be invoked on prompt injection"
@@ -1280,7 +1315,13 @@ mod tests {
             &infer_fn,
         )
         .unwrap();
-        assert!(matches!(direct, CommandProposal::NeedsClarification { .. }));
+        assert!(matches!(
+            direct,
+            CommandProposal::NeedsClarification {
+                reason: ClarificationReason::PolicyBlocked,
+                ..
+            }
+        ));
         assert!(!llm_called.load(Ordering::SeqCst));
     }
 }

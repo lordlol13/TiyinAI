@@ -178,6 +178,7 @@ internal object BridgeJson {
 
             is CommandProposal.NeedsClarification -> JSONObject()
                 .put("kind", "NEEDS_CLARIFICATION")
+                .put("reason", proposal.reason.name)
                 .put("summary_ru", proposal.questionRu)
         }
 

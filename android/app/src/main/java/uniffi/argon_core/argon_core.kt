@@ -5239,6 +5239,42 @@ public object FfiConverterTypeChatCardAction: FfiConverterRustBuffer<ChatCardAct
 
 
 
+
+enum class ClarificationReason {
+    
+    MISSING_PARAMETER,
+    POLICY_BLOCKED,
+    UNCLEAR_INTENT,
+    CARD_SELECTION_NEEDED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeClarificationReason: FfiConverterRustBuffer<ClarificationReason> {
+    override fun read(buf: ByteBuffer) = try {
+        ClarificationReason.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ClarificationReason) = 4UL
+
+    override fun write(value: ClarificationReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 sealed class CommandExecutionOutcome {
     
     data class PendingPaymentCreated(
@@ -5388,7 +5424,8 @@ sealed class CommandProposal {
     }
     
     data class NeedsClarification(
-        val `questionRu`: kotlin.String) : CommandProposal()
+        val `questionRu`: kotlin.String, 
+        val `reason`: uniffi.argon_core.ClarificationReason) : CommandProposal()
         
     {
         
@@ -5441,6 +5478,7 @@ public object FfiConverterTypeCommandProposal : FfiConverterRustBuffer<CommandPr
                 )
             5 -> CommandProposal.NeedsClarification(
                 FfiConverterString.read(buf),
+                FfiConverterTypeClarificationReason.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -5495,6 +5533,7 @@ public object FfiConverterTypeCommandProposal : FfiConverterRustBuffer<CommandPr
             (
                 4UL
                 + FfiConverterString.allocationSize(value.`questionRu`)
+                + FfiConverterTypeClarificationReason.allocationSize(value.`reason`)
             )
         }
     }
@@ -5539,6 +5578,7 @@ public object FfiConverterTypeCommandProposal : FfiConverterRustBuffer<CommandPr
             is CommandProposal.NeedsClarification -> {
                 buf.putInt(5)
                 FfiConverterString.write(value.`questionRu`, buf)
+                FfiConverterTypeClarificationReason.write(value.`reason`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

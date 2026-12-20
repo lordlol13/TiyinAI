@@ -428,7 +428,16 @@ pub enum CommandProposal {
     },
     NeedsClarification {
         question_ru: String,
+        reason: ClarificationReason,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum ClarificationReason {
+    MissingParameter,
+    PolicyBlocked,
+    UnclearIntent,
+    CardSelectionNeeded,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Enum)]

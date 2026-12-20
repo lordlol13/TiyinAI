@@ -43,7 +43,8 @@ use crate::speaker::SpeakerEnrollmentBuffer;
 use crate::storage::{EncryptedStorage, CURRENT_SCHEMA_VERSION};
 use crate::types::{
     AuthProof, Card, CardInspectionResult, CategorySpendSummary, ChatActionOutcome, ChatCardAction,
-    ChatItem, CommandExecutionOutcome, CommandProposal, ConfirmTransferOutcome, ContactRecord,
+    ChatItem, ClarificationReason, CommandExecutionOutcome, CommandProposal, ConfirmTransferOutcome,
+    ContactRecord,
     CoreInfo, ExternalPaymentHandoffPayload, HandoffInstruction, IngestOutcome, LlmInfo, LlmParams,
     LlmRuntimeStats, LlmStatus, ModelKind, ModelRecord, NetworkEvent, ParseTier,
     ParsedCommandIntent, PaymentRailKind, PendingTransaction, RailMode, ReconcileResult,
@@ -876,6 +877,7 @@ impl ArgonCore {
         if llm::has_prompt_injection_ru(&raw_command_ru) {
             return Ok(CommandProposal::NeedsClarification {
                 question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
+                reason: ClarificationReason::PolicyBlocked,
             });
         }
 
@@ -926,6 +928,7 @@ impl ArgonCore {
         if llm::has_prompt_injection_ru(&raw_command_ru) {
             return Ok(CommandProposal::NeedsClarification {
                 question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
+                reason: ClarificationReason::PolicyBlocked,
             });
         }
 
@@ -959,6 +962,7 @@ impl ArgonCore {
         if llm::has_prompt_injection_ru(&message_text) {
             return Ok(CommandProposal::NeedsClarification {
                 question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
+                reason: ClarificationReason::PolicyBlocked,
             });
         }
 

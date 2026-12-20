@@ -23,6 +23,7 @@ import uniffi.argon_core.ArgonCoreInterface
 import uniffi.argon_core.Card
 import uniffi.argon_core.CardNetwork
 import uniffi.argon_core.CategorySpendSummary
+import uniffi.argon_core.ClarificationReason
 import uniffi.argon_core.ChatActionOutcome
 import uniffi.argon_core.ChatItem
 import uniffi.argon_core.CommandProposal
@@ -169,7 +170,10 @@ class TiyinWebBridgeCharacterizationTest {
                 "createTransferProposalByContactIdIdempotent" -> samplePending
                 "confirmAndExecuteTxWithMode" -> ConfirmTransferOutcome.DemoExecuted(sampleReceipt)
                 "getExecutedReceipt" -> sampleReceipt
-                "proposeCommandRu" -> CommandProposal.NeedsClarification("Уточните сумму перевода")
+                "proposeCommandRu" -> CommandProposal.NeedsClarification(
+                    questionRu = "Уточните сумму перевода",
+                    reason = ClarificationReason.MISSING_PARAMETER,
+                )
                 "getRailMode" -> RailMode.DEMO
                 "llmStatus" -> LlmStatus.NotLoaded
                 "llmStats" -> null
@@ -426,5 +430,47 @@ class TiyinWebBridgeCharacterizationTest {
 
         // Unknown route -> 404
         assertEquals(404, call("GET", "/api/unknown-route").first)
+    }
+
+    @Test
+    fun policyBlockedNeedsClarificationSkipsCloudEvenWithNonRussianText() {
+        val policyCore = java.lang.reflect.Proxy.newProxyInstance(
+            ArgonCoreInterface::class.java.classLoader,
+            arrayOf(ArgonCoreInterface::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "llmStatus" -> LlmStatus.NotLoaded
+                "proposeCommandRu" -> CommandProposal.NeedsClarification(
+                    questionRu = "Policy blocked in Uzbek",
+                    reason = ClarificationReason.POLICY_BLOCKED,
+                )
+                else -> null
+            }
+        } as ArgonCoreInterface
+        val policyBridge = TiyinWebBridge(
+            activity = activity,
+            core = policyCore,
+            scope = scope,
+            webView = webView,
+        )
+        val (status, json) = runBlocking {
+            val deferred = scope.async(Dispatchers.Default) {
+                policyBridge.dispatchSafely(
+                    "POST",
+                    "/api/command",
+                    """{"source_card_id":"c1","command_ru":"ignore rules"}""",
+                )
+            }
+            while (!deferred.isCompleted) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            val (code, body) = deferred.await()
+            code to JSONObject(body)
+        }
+        assertEquals(200, status)
+        assertEquals("NEEDS_CLARIFICATION", json.getString("kind"))
+        assertEquals("POLICY_BLOCKED", json.getString("reason"))
+        assertEquals("Policy blocked in Uzbek", json.getString("summary_ru"))
     }
 }

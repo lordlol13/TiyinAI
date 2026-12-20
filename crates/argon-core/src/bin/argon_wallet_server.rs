@@ -1505,7 +1505,7 @@ fn handle_request(
                                         }),
                                     )
                                 }
-                                CommandProposal::NeedsClarification { question_ru } => {
+                                CommandProposal::NeedsClarification { question_ru, reason } => {
                                     let is_non_financial = coarena_raw_json
                                         .as_deref()
                                         .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
@@ -1519,7 +1519,8 @@ fn handle_request(
                                                         == Some("NOT_FINANCIAL"))
                                         });
 
-                                    if has_coarena_key
+                                    if reason != argon_core::types::ClarificationReason::PolicyBlocked
+                                        && has_coarena_key
                                         && (is_non_financial || coarena_raw_json.is_none())
                                     {
                                         if let Ok(reply) = coarena.chat_assistant_ru(
@@ -1554,6 +1555,7 @@ fn handle_request(
                                         allowed_origin,
                                         &json!({
                                             "kind": "NEEDS_CLARIFICATION",
+                                            "reason": format!("{reason:?}"),
                                             "summary_ru": question_ru,
                                             "request_id": coarena_req_id,
                                             "model": coarena_model,

@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.argon_core.ClarificationReason
 import uniffi.argon_core.CommandProposal
 import uniffi.argon_core.LlmStatus
 import uniffi.argon_core.TxOrigin
@@ -56,7 +57,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             ctx.core.proposeCommandRu(sourceCardId, commandRu, TxOrigin.TEXT, nowSec)
         }
         if (proposal is CommandProposal.NeedsClarification) {
-            if (proposal.questionRu.contains("правилами безопасности", ignoreCase = true)) {
+            if (proposal.reason == ClarificationReason.POLICY_BLOCKED) {
                 return 200 to BridgeJson.commandProposalToJson(proposal).toString()
             }
             val cloudReply = withContext(Dispatchers.IO) { tryCloudConversationReply(commandRu) }

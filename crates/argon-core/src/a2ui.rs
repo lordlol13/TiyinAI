@@ -627,7 +627,7 @@ pub fn build_command_proposal_surface(
 
             build_surface_triplet(surface_id, components, "/proposal", data_contents)
         }
-        CommandProposal::NeedsClarification { question_ru } => {
+        CommandProposal::NeedsClarification { question_ru, .. } => {
             let mut components = vec![
                 comp_card("root", "card_col", Some("warning")),
                 comp_text_literal("title", "Уточните детали", "h3"),
@@ -974,6 +974,7 @@ mod tests {
 
         let clarify = CommandProposal::NeedsClarification {
             question_ru: "Уточните сумму".to_string(),
+            reason: crate::types::ClarificationReason::MissingParameter,
         };
         let clarify_msgs = build_command_proposal_surface("s_clarify", &clarify, None, None);
         assert_eq!(clarify_msgs.len(), 3);

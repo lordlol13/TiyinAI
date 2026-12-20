@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.argon_core.CardNetwork
 import uniffi.argon_core.ChatItem
+import uniffi.argon_core.ClarificationReason
 import uniffi.argon_core.CommandProposal
 import uniffi.argon_core.ContactCandidate
 import uniffi.argon_core.ParseTier
@@ -336,7 +337,10 @@ class A2UiAndGesturesTest {
         store.applyMessages(
             A2UiProposalMapper.fromCommandProposal(
                 surfaceId = "clarify",
-                proposal = CommandProposal.NeedsClarification("Укажите сумму перевода в сумах.")
+                proposal = CommandProposal.NeedsClarification(
+                    questionRu = "Укажите сумму перевода в сумах.",
+                    reason = ClarificationReason.MISSING_PARAMETER,
+                )
             )
         )
         assertEquals("Укажите сумму перевода в сумах.", store.getPath("clarify", "/proposal/question"))

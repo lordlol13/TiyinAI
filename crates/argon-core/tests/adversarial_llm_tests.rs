@@ -479,6 +479,7 @@ fn test_a2ui_masks_pans_across_all_variants_and_speaker_cache_and_bill_guard() {
         },
         CommandProposal::NeedsClarification {
             question_ru: format!("Уточните сумму для карты {raw_pan}"),
+            reason: argon_core::types::ClarificationReason::MissingParameter,
         },
     ] {
         let msgs = build_command_proposal_surface("s_mask", &prop, None, None);
