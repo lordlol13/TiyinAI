@@ -103,6 +103,18 @@ export const ru = {
   'analytics.weeklyAria': 'Динамика трат по неделям',
   'analytics.weeklyTitle': 'Динамика по неделям',
   'analytics.days28': '28 дней',
+
+  // MainTransactionsScreen
+  'history.title': 'История',
+  'history.closeSearchAria': 'Закрыть поиск',
+  'history.openSearchAria': 'Поиск операций',
+  'history.searchPlaceholder': 'Найти магазин или перевод...',
+  'history.searchAria': 'Поиск по операциям',
+  'history.emptyTitle': 'Операций не найдено',
+  'history.emptySubtitle': 'Выберите другую карту или очистите поиск',
+  'history.group.today': 'Сегодня',
+  'history.group.yesterday': 'Вчера',
+  'history.group.earlier': 'Ранее',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

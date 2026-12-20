@@ -106,4 +106,16 @@ export const uz: TranslationDict = {
   'analytics.weeklyAria': 'Haftalik xarajatlar dinamikasi',
   'analytics.weeklyTitle': 'Haftalar bo‘yicha dinamika',
   'analytics.days28': '28 kun',
+
+  // MainTransactionsScreen
+  'history.title': 'Tarix',
+  'history.closeSearchAria': 'Qidiruvni yopish',
+  'history.openSearchAria': 'Amallarni qidirish',
+  'history.searchPlaceholder': 'Do‘kon yoki o‘tkazmani topish...',
+  'history.searchAria': 'Amallar bo‘yicha qidiruv',
+  'history.emptyTitle': 'Amallar topilmadi',
+  'history.emptySubtitle': 'Boshqa kartani tanlang yoki qidiruvni tozalang',
+  'history.group.today': 'Bugun',
+  'history.group.yesterday': 'Kecha',
+  'history.group.earlier': 'Avval',
 };

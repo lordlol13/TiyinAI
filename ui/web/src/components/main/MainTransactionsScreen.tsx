@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, Search, X } from 'lucide-react';
+import { t } from '../../i18n/index.ts';
 import type { DevicePlatform } from '../DockedCardScene3D';
 import {
   formatUzs,
@@ -88,10 +89,16 @@ export function MainTransactionsScreen({
 
     const groups: Array<{ label: string; items: WalletTransaction[] }> = [];
     const order: Array<WalletTransaction['group']> = ['Сегодня', 'Вчера', 'Ранее'];
-    for (const label of order) {
-      const items = filtered.filter((tx) => tx.group === label);
+    const groupLabelKey = (g: WalletTransaction['group']) =>
+      g === 'Сегодня'
+        ? t('history.group.today')
+        : g === 'Вчера'
+          ? t('history.group.yesterday')
+          : t('history.group.earlier');
+    for (const rawGroup of order) {
+      const items = filtered.filter((tx) => tx.group === rawGroup);
       if (items.length > 0) {
-        groups.push({ label, items });
+        groups.push({ label: groupLabelKey(rawGroup), items });
       }
     }
     return groups;
@@ -118,7 +125,7 @@ export function MainTransactionsScreen({
         <button
           type="button"
           data-testid="history-back-btn"
-          aria-label="Назад"
+          aria-label={t('common.back')}
           onClick={onBack}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -126,13 +133,13 @@ export function MainTransactionsScreen({
         </button>
 
         <h1 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-          История
+          {t('history.title')}
         </h1>
 
         <button
           type="button"
           data-testid="history-search-toggle"
-          aria-label={searchOpen ? 'Закрыть поиск' : 'Поиск операций'}
+          aria-label={searchOpen ? t('history.closeSearchAria') : t('history.openSearchAria')}
           onClick={() => {
             setSearchOpen((prev) => {
               if (prev) setQuery('');
@@ -159,8 +166,8 @@ export function MainTransactionsScreen({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Найти магазин или перевод..."
-              aria-label="Поиск по операциям"
+              placeholder={t('history.searchPlaceholder')}
+              aria-label={t('history.searchAria')}
               className="w-full bg-transparent text-[13px] text-[#111114] placeholder:text-[#9CA3AF] outline-none"
             />
           </div>
@@ -178,7 +185,7 @@ export function MainTransactionsScreen({
           <RealBankCardThumb bankId={selectedCardObj.bankId} size="pill" />
           <span className="tabular-nums">
             {selectedCardFilter === 'all'
-              ? 'Все карты'
+              ? t('analytics.allCards')
               : `${selectedCardObj.label} · ${selectedCardObj.last4}`}
           </span>
           <PaymentNetworkSvg network={selectedCardObj.network} className="opacity-80" />
@@ -193,9 +200,9 @@ export function MainTransactionsScreen({
       >
         {groupedTransactions.length === 0 ? (
           <div className="mt-12 text-center">
-            <p className="text-[14px] font-medium text-[#111114]">Операций не найдено</p>
+            <p className="text-[14px] font-medium text-[#111114]">{t('history.emptyTitle')}</p>
             <p className="mt-1 text-[12.5px] text-[#71717A]">
-              Выберите другую карту или очистите поиск
+              {t('history.emptySubtitle')}
             </p>
           </div>
         ) : (
