@@ -3,6 +3,7 @@ import { isNativeAndroidBridge } from './api/argonClient';
 import { RealTiyinCoinImg } from './components/main/BankCardArtwork';
 import { TiyinMainApp } from './components/main/TiyinMainApp';
 import { detectDevicePlatform, DeviceShell } from './components/DeviceShell';
+import { t } from './i18n/index.ts';
 
 const ONBOARDING_DONE_KEY = 'tiyin_onboarding_done';
 
@@ -19,7 +20,7 @@ class UiErrorBoundary extends Component<
   state = { errorMessage: null as string | null };
 
   static getDerivedStateFromError(err: Error) {
-    return { errorMessage: err?.message || 'Ошибка интерфейса' };
+    return { errorMessage: err?.message || t('app.error.interface') };
   }
 
   componentDidCatch(error: Error, _info: ErrorInfo) {
@@ -34,7 +35,7 @@ class UiErrorBoundary extends Component<
     if (this.state.errorMessage) {
       return (
         <div className="flex h-dvh w-screen flex-col items-center justify-center bg-[#FAFAFC] px-6 text-center">
-          <p className="text-[17px] font-semibold text-[#111114]">Не удалось отобразить экран</p>
+          <p className="text-[17px] font-semibold text-[#111114]">{t('app.error.renderFailed')}</p>
           <p className="mt-2 max-w-[300px] text-[12.5px] text-[#71717A]">{this.state.errorMessage}</p>
           <button
             type="button"
@@ -44,7 +45,7 @@ class UiErrorBoundary extends Component<
             }}
             className="mt-5 h-[44px] rounded-full bg-[#111114] px-6 text-[13.5px] font-medium text-white cursor-pointer"
           >
-            Открыть кошелёк
+            {t('app.error.openWallet')}
           </button>
         </div>
       );
@@ -107,7 +108,7 @@ export default function App() {
               <DeviceShell platform={platform} backgroundClassName="bg-[#FFFFFF]">
                 <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
                   <RealTiyinCoinImg size={52} spinning />
-                  <p className="text-[13px] font-medium text-[#71717A]">Загрузка 3D-сцены…</p>
+                  <p className="text-[13px] font-medium text-[#71717A]">{t('app.loading.scene3d')}</p>
                 </div>
               </DeviceShell>
             }

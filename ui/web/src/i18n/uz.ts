@@ -18,4 +18,10 @@ export const uz: TranslationDict = {
   'common.sum': 'so‘m',
   'common.done': 'Tayyor',
   'common.error.generic': 'Xatolik yuz berdi',
+
+  // App
+  'app.error.interface': 'Interfeys xatosi',
+  'app.error.renderFailed': 'Ekranni ko‘rsatib bo‘lmadi',
+  'app.error.openWallet': 'Hamyonni ochish',
+  'app.loading.scene3d': '3D sahna yuklanmoqda…',
 };

@@ -15,6 +15,12 @@ export const ru = {
   'common.sum': 'сум',
   'common.done': 'Готово',
   'common.error.generic': 'Произошла ошибка',
+
+  // App
+  'app.error.interface': 'Ошибка интерфейса',
+  'app.error.renderFailed': 'Не удалось отобразить экран',
+  'app.error.openWallet': 'Открыть кошелёк',
+  'app.loading.scene3d': 'Загрузка 3D-сцены…',
 } as const;
 
 export type TranslationKey = keyof typeof ru;
