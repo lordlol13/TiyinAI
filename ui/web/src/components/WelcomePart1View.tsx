@@ -32,6 +32,7 @@ import { IrisApertureBackdropCanvas } from './IrisApertureBackdropCanvas';
 import { LocalSetupStep4 } from './LocalSetupStep4';
 import { DeviceShell, detectDevicePlatform } from './DeviceShell';
 import { leatherFoley } from '../utils/leatherFoleyAudio';
+import { t } from '../i18n/index.ts';
 import {
   startVoiceMonitor,
   VoiceMonitorSession,
@@ -99,7 +100,7 @@ function formatBankShortName(card: FrozenCardPayload): string {
   if (card.bankId && BANK_SHORT_NAMES[card.bankId]) {
     return BANK_SHORT_NAMES[card.bankId];
   }
-  return card.label || 'Карта';
+  return card.label || t('welcome.cardDefault');
 }
 
 export interface WelcomePart1ViewProps {
@@ -1120,7 +1121,7 @@ export function WelcomePart1View({
         cvv: completedCvv,
         bankId: detected.bankId,
         network: detected.network,
-        label: detected.bankLabel ?? detected.networkLabel ?? 'Карта',
+        label: detected.bankLabel ?? detected.networkLabel ?? t('welcome.cardDefault'),
       };
 
       setIsCardSubmitting(true);
@@ -1171,7 +1172,7 @@ export function WelcomePart1View({
           setCardSyncError(null);
         })
         .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : 'Карта не прошла проверку ArgonCore';
+          const msg = err instanceof Error ? err.message : t('welcome.cardSyncError');
           setCardSyncError(msg);
           window.setTimeout(() => setCardSyncError(null), 4000);
         });
@@ -1397,10 +1398,10 @@ export function WelcomePart1View({
 
   const subtitleText =
     subtitlePhase === 'cvv'
-      ? 'Введите 3-значный код на обороте'
+      ? t('welcome.subtitle.cvv')
       : subtitlePhase === 'expiry'
-        ? 'Введите срок действия'
-        : 'Введите номер прямо на карте';
+        ? t('welcome.subtitle.expiry')
+        : t('welcome.subtitle.pan');
 
   const isIos = platform === 'ios';
   const isNativeAndroid = isNativeAndroidBridge();
@@ -1521,7 +1522,7 @@ export function WelcomePart1View({
             <button
               type="button"
               onClick={handleCoinTap}
-              aria-label="Перевернуть монету 1 тийин"
+              aria-label={t('welcome.flipCoinAria')}
               className={`absolute left-1/2 -translate-x-1/2 z-[40] h-12 w-12 rounded-full bg-transparent cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#C89E3A]/60 transition-[top] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isIos
                   ? keyboardOpenUi
@@ -1572,17 +1573,17 @@ export function WelcomePart1View({
               {inspectMode
                 ? pulledInspectCard
                   ? formatBankShortName(pulledInspectCard)
-                  : `Ваши карты · ${addedCards.length}`
+                  : t('welcome.yourCards', { count: addedCards.length })
                 : hasWalletCards
-                  ? 'Добавьте ещё карту'
-                  : 'Добавьте карту'}
+                  ? t('welcome.addAnotherCard')
+                  : t('welcome.addCard')}
             </h1>
             {(inspectMode || !hasWalletCards) && (
               <p className="mt-1 text-[12.5px] leading-[17px] font-medium tracking-[-0.01em] text-[#71717A] whitespace-nowrap">
                 {inspectMode
                   ? pulledInspectCard
-                    ? 'Нажмите на карту, чтобы перевернуть'
-                    : 'Нажмите на карту для просмотра'
+                    ? t('welcome.tapToFlip')
+                    : t('welcome.tapToInspect')
                   : subtitleText}
               </p>
             )}
@@ -1606,7 +1607,7 @@ export function WelcomePart1View({
                   showEmptyTrustCue ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
               >
-                Войти в кошелёк →
+                {t('welcome.enterWallet')}
               </button>
             )}
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] border border-[#E4E4E7] px-3 py-1.5 text-[11px] font-medium tracking-[-0.01em] text-[#71717A] whitespace-nowrap">
@@ -1634,7 +1635,7 @@ export function WelcomePart1View({
                   strokeLinecap="round"
                 />
               </svg>
-              <span>Данные хранятся только на устройстве</span>
+              <span>{t('welcome.onDeviceTrust')}</span>
             </div>
           </div>
 
@@ -1654,7 +1655,7 @@ export function WelcomePart1View({
             <button
               type="button"
               data-testid="wallet-tap-hitbox"
-              aria-label="Открыть просмотр карт в кошельке"
+              aria-label={t('welcome.openWalletAria')}
               onClick={enterInspectMode}
               className="absolute left-1/2 -translate-x-1/2 top-[20%] bottom-[41%] w-[54%] z-[34] rounded-[28px] bg-transparent cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#111114]/25"
             />
@@ -1669,7 +1670,7 @@ export function WelcomePart1View({
             }`}
           >
             <span className="text-[11px] font-medium tracking-[-0.01em] text-[#71717A] whitespace-nowrap">
-              Нажмите на кошелёк для управления
+              {t('welcome.tapWalletHint')}
             </span>
           </div>
 
@@ -1689,7 +1690,7 @@ export function WelcomePart1View({
                 showContinuePill ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
-              Продолжить · {Math.max(1, addedCards.length)}
+              {t('welcome.continueCount', { count: Math.max(1, addedCards.length) })}
             </button>
           </div>
 
@@ -1707,7 +1708,7 @@ export function WelcomePart1View({
                 dragPastDelete ? 'text-[#DC2626]' : 'text-[#71717A]'
               }`}
             >
-              {dragPastDelete ? 'Отпустите, чтобы удалить' : 'Свайпните карту, чтобы удалить'}
+              {dragPastDelete ? t('welcome.releaseToDelete') : t('welcome.swipeToDelete')}
             </span>
           </div>
 
@@ -1727,7 +1728,7 @@ export function WelcomePart1View({
                 showInspectDonePill ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
-              Готово
+              {t('common.done')}
             </button>
           </div>
 
@@ -1754,7 +1755,9 @@ export function WelcomePart1View({
                 showUndoPill ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
-              Вернуть · {undoDeleteState ? formatBankShortName(undoDeleteState.payload) : ''}
+              {t('welcome.undoDelete', {
+                name: undoDeleteState ? formatBankShortName(undoDeleteState.payload) : '',
+              })}
             </button>
           </div>
 
@@ -1778,7 +1781,7 @@ export function WelcomePart1View({
               spellCheck={false}
               data-lpignore="true"
               data-1p-ignore="true"
-              aria-label="Номер карты"
+              aria-label={t('kbd.field.number')}
               onFocus={() => {
                 setFlipped(false);
                 setActiveField('number');
@@ -1806,7 +1809,7 @@ export function WelcomePart1View({
               spellCheck={false}
               data-lpignore="true"
               data-1p-ignore="true"
-              aria-label="Срок действия"
+              aria-label={t('kbd.field.expiry')}
               onFocus={() => {
                 setFlipped(false);
                 setActiveField('expiry');
@@ -1843,7 +1846,7 @@ export function WelcomePart1View({
               spellCheck={false}
               data-lpignore="true"
               data-1p-ignore="true"
-              aria-label="CVV код"
+              aria-label={t('welcome.cvvAria')}
               tabIndex={isFlippedUi ? 0 : -1}
               onFocus={() => {
                 setFlipped(true);
@@ -1949,11 +1952,11 @@ export function WelcomePart1View({
                   data-testid="voice-step-title"
                   className="text-[17px] leading-[22px] font-semibold tracking-[-0.02em] text-[#111114]"
                 >
-                  {isVoiceEnrolled ? 'Голос сохранён' : 'Обучение голосу'}
+                  {isVoiceEnrolled ? t('welcome.voiceSaved') : t('welcome.voiceTraining')}
                 </h1>
 
                 <div
-                  aria-label={`Прогресс записи голоса: ${voiceCompletedCount} из 3`}
+                  aria-label={t('welcome.voiceProgressAria', { count: voiceCompletedCount })}
                   className="mt-2.5 flex items-center justify-center gap-1.5"
                 >
                   {VOICE_ENROLLMENT_PHRASES.map((_, idx) => {
@@ -2023,10 +2026,10 @@ export function WelcomePart1View({
                 onClick={handleHeroCoinClick}
                 aria-label={
                   isVoiceEnrolled
-                    ? 'Голос сохранён'
+                    ? t('welcome.voiceSaved')
                     : isVoiceListening
-                      ? 'Слушаю голос — отпустите, чтобы завершить'
-                      : 'Удерживайте монету и произнесите фразу'
+                      ? t('welcome.voiceListeningAria')
+                      : t('welcome.voiceHoldAria')
                 }
                 className="pointer-events-auto touch-none select-none absolute left-1/2 top-[44.5%] -translate-x-1/2 -translate-y-1/2 h-[176px] w-[176px] rounded-full bg-transparent cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#C89E3A]/50"
               />
@@ -2063,7 +2066,7 @@ export function WelcomePart1View({
                         strokeLinejoin="round"
                       />
                     </svg>
-                    <span>Записано</span>
+                    <span>{t('welcome.voiceRecorded')}</span>
                   </>
                 ) : (
                   <>
@@ -2081,7 +2084,7 @@ export function WelcomePart1View({
                         style={{ animationDelay: '320ms' }}
                       />
                     </span>
-                    <span>Анализ голоса…</span>
+                    <span>{t('welcome.voiceAnalyzing')}</span>
                   </>
                 )}
               </div>
@@ -2100,7 +2103,7 @@ export function WelcomePart1View({
                     : 'opacity-0 translate-y-3 pointer-events-none'
                 }`}
               >
-                Продолжить
+                {t('welcome.continue')}
               </button>
               {voiceStepActive && !isVoiceEnrolled && !isVoiceListening && (
                 <button
@@ -2109,7 +2112,7 @@ export function WelcomePart1View({
                   onClick={handleVoiceContinueNext}
                   className="pointer-events-auto text-[12.5px] font-medium text-[#71717A] transition-colors hover:text-[#111114] cursor-pointer"
                 >
-                  Пропустить настройку голоса
+                  {t('welcome.voiceSkip')}
                 </button>
               )}
             </div>
