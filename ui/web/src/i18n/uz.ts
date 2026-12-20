@@ -41,4 +41,10 @@ export const uz: TranslationDict = {
   // HoldToConfirmButton
   'hold.completed': 'Bajarildi',
   'hold.hint': 'Ushlab turing...',
+
+  // SpendingWaveSection
+  'wave.opsCount': '{count} ta amal',
+  'wave.noSpend': 'Xarajatlar yo‘q',
+  'wave.ariaLabel': 'Davr bo‘yicha xarajatlar',
+  'wave.cardSpend': 'Karta xarajatlari',
 };

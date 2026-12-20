@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { t } from '../../i18n/index.ts';
 import { formatUzs, type WalletTransaction } from '../../types/mainApp';
 import type { ProgressiveBankId } from '../../utils/blankCardTextures';
 import {
@@ -47,7 +48,7 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
       ...accent,
       points,
       monthlyTotalUzs,
-      normBadgeText: txCount > 0 ? `${txCount} операц.` : 'Нет трат',
+      normBadgeText: txCount > 0 ? t('wave.opsCount', { count: txCount }) : t('wave.noSpend'),
     }),
     [accent, monthlyTotalUzs, points, txCount],
   );
@@ -261,7 +262,7 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
       data-testid="wallet-spending-wave-section"
       data-wave-bank={bankId}
       data-wave-scrubbing={isScrubbing ? '1' : '0'}
-      aria-label="Траты за декабрь"
+      aria-label={t('wave.ariaLabel')}
       className="relative flex flex-1 min-h-0 flex-col justify-between pt-3.5"
     >
       {/* Live Metric Header: dynamically updates to scrubbed day & daily spend while dragging */}
@@ -271,7 +272,7 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
             data-testid="spending-wave-label"
             className="text-[12.5px] leading-[16px] font-medium tracking-[-0.01em] text-[#71717A] transition-colors duration-150"
           >
-            {activeDay ? activeDay.dayLabel : 'Траты по карте'}
+            {activeDay ? activeDay.dayLabel : t('wave.cardSpend')}
           </p>
           <p
             data-testid="spending-wave-amount"

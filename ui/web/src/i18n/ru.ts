@@ -38,6 +38,12 @@ export const ru = {
   // HoldToConfirmButton
   'hold.completed': 'Выполнено',
   'hold.hint': 'Удерживайте...',
+
+  // SpendingWaveSection
+  'wave.opsCount': '{count} операц.',
+  'wave.noSpend': 'Нет трат',
+  'wave.ariaLabel': 'Траты за период',
+  'wave.cardSpend': 'Траты по карте',
 } as const;
 
 export type TranslationKey = keyof typeof ru;
