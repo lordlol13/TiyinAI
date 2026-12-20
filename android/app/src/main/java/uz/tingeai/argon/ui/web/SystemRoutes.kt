@@ -11,6 +11,7 @@ import uz.tingeai.argon.EngineHolder
 import uz.tingeai.argon.notifications.ArgonNotificationListenerService
 import uz.tingeai.argon.notifications.NotificationCaptureStore
 import uz.tingeai.argon.notifications.OemBackgroundHelper
+import uz.tingeai.argon.security.AppLockManager
 
 internal class SystemRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
 
@@ -177,6 +178,7 @@ internal class SystemRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("camera_granted", camGranted)
             .put("oem_vendor", OemBackgroundHelper.detectOemVendor().name)
             .put("capture_all_apps", NotificationCaptureStore.isCaptureAllAppsEnabled(ctx.activity))
+            .put("pin_set", AppLockManager.isPinSet(ctx.activity))
             .put("recent_notifications", recentArr)
     }
 }

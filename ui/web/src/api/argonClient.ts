@@ -152,6 +152,7 @@ export interface ArgonSystemPermissions {
   camera_granted: boolean;
   oem_vendor: string;
   capture_all_apps: boolean;
+  pin_set?: boolean;
   recent_notifications: ArgonCapturedNotification[];
 }
 
@@ -821,6 +822,13 @@ export function setCaptureAllAppsApi(enabled: boolean): Promise<{ ok: boolean; p
   return apiRequest('/api/system/capture-all-apps', {
     method: 'POST',
     body: JSON.stringify({ enabled }),
+  });
+}
+
+export function requestPinSetupApi(): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>('/api/security/pin-setup', {
+    method: 'POST',
+    body: '{}',
   });
 }
 

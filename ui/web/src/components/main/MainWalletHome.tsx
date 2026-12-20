@@ -47,6 +47,7 @@ import {
   openBatterySettingsApi,
   openNotificationAccessApi,
   recordScannedReceiptApi,
+  requestPinSetupApi,
   saveCloudAiConfigApi,
   setCaptureAllAppsApi,
   startAiModelDownloadApi,
@@ -2277,6 +2278,16 @@ export function MainWalletHome({
                         >
                           Доступ к уведомлениям
                         </button>
+                        {sysPerms.pin_set === false && (
+                          <button
+                            type="button"
+                            data-testid="settings-set-pin-btn"
+                            onClick={() => void requestPinSetupApi().catch(() => {})}
+                            className="h-[32px] rounded-full bg-[#7000FF] px-3 text-[11.5px] font-medium text-white cursor-pointer"
+                          >
+                            Установить PIN
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
