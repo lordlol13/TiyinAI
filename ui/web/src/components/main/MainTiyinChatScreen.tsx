@@ -29,6 +29,7 @@ import {
 } from '../../types/mainApp';
 import { RealBankCardThumb, RealTiyinCoinImg } from './BankCardArtwork';
 import { HoldToConfirmButton } from './HoldToConfirmButton';
+import { t } from '../../i18n/index.ts';
 
 export type ChatQuickTrigger = 'daycare' | 'goals' | 'spending' | 'voice_papa' | null;
 
@@ -107,11 +108,11 @@ type ChatMessage =
     };
 
 const QUICK_PROMPTS = [
-  { id: 'send_papa', label: '«Скинь 50 000 сум папе»', raw: 'Скинь 50000 сум папе' },
-  { id: 'spend_month', label: '«Сколько я потратил за месяц?»', raw: 'Сколько я потратил за месяц?' },
+  { id: 'send_papa', labelKey: 'chat.quick.sendPapa' as const, raw: 'Скинь 50000 сум папе' },
+  { id: 'spend_month', labelKey: 'chat.quick.spendMonth' as const, raw: 'Сколько я потратил за месяц?' },
   {
     id: 'schedule_bill',
-    label: '«Напомни про интернет 15 числа»',
+    labelKey: 'chat.quick.scheduleBill' as const,
     raw: 'Напомни платить за интернет 150000 сум 15 числа',
   },
 ] as const;
@@ -140,9 +141,9 @@ function extractBillContextFromA2Ui(
   summaryRu: string,
 ): BillScheduleContext {
   const ctx: BillScheduleContext = {
-    title: 'Регулярный платёж',
+    title: t('chat.bill.defaultTitle'),
     category: 'OTHER',
-    recipient_display: 'Регулярный платёж',
+    recipient_display: t('chat.bill.defaultTitle'),
     recipient_token: 'bill_token:other',
     amount_tiyin: 0,
     due_day_of_month: 1,
@@ -339,7 +340,7 @@ export function MainTiyinChatScreen({
             id: nextId(),
             role: 'assistant',
             kind: 'text',
-            text: err instanceof Error ? err.message : 'Не удалось обработать команду',
+            text: err instanceof Error ? err.message : t('chat.error.command'),
             isError: true,
           },
         ]);
@@ -395,7 +396,7 @@ export function MainTiyinChatScreen({
                 role: 'assistant' as const,
                 kind: 'text' as const,
                 text: item.body_text,
-                badge: 'Напоминание',
+                badge: t('chat.badge.reminder'),
               };
             });
           return additions.length > 0 ? [...prev, ...additions] : prev;
@@ -412,7 +413,7 @@ export function MainTiyinChatScreen({
     try {
       const scan = await startNativeQrScanApi(activeCard?.id);
       if (scan.cancelled || !scan.ok) return;
-      const summary = scan.summary_ru || scan.raw_text || scan.raw_qr || 'QR распознан';
+      const summary = scan.summary_ru || scan.raw_text || scan.raw_qr || t('chat.qr.recognized');
       if (scan.raw_text && scan.raw_text.trim().length > 0) {
         void dispatchCommand(scan.raw_text.trim());
       } else {
@@ -499,7 +500,7 @@ export function MainTiyinChatScreen({
           m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
             ? {
                 ...m,
-                errorText: err instanceof Error ? err.message : 'Ошибка подтверждения',
+                errorText: err instanceof Error ? err.message : t('chat.error.confirm'),
               }
             : m,
         ),
@@ -555,7 +556,7 @@ export function MainTiyinChatScreen({
                 id: nextId(),
                 role: 'assistant' as const,
                 kind: 'pending_payment' as const,
-                introText: resp.summary_ru ?? `Подтвердите перевод для ${cand.display_name}`,
+                introText: resp.summary_ru ?? t('chat.confirmTransferFor', { name: cand.display_name }),
                 pendingTx: resp.pending_tx,
                 status: 'pending' as const,
               },
@@ -569,7 +570,7 @@ export function MainTiyinChatScreen({
           id: nextId(),
           role: 'assistant',
           kind: 'text',
-          text: err instanceof Error ? err.message : 'Не удалось выбрать контакт',
+          text: err instanceof Error ? err.message : t('chat.error.selectContact'),
           isError: true,
         },
       ]);
@@ -606,7 +607,7 @@ export function MainTiyinChatScreen({
           m.id === msgId && m.role === 'assistant' && m.kind === 'bill_schedule'
             ? {
                 ...m,
-                errorText: err instanceof Error ? err.message : 'Не удалось сохранить напоминание',
+                errorText: err instanceof Error ? err.message : t('chat.error.saveBill'),
               }
             : m,
         ),
@@ -649,7 +650,7 @@ export function MainTiyinChatScreen({
       setMessages((prev) =>
         prev.map((m) =>
           m.id === msgId && m.role === 'assistant' && m.kind === 'captured_credit_review'
-            ? { ...m, errorText: err instanceof Error ? err.message : 'Ошибка обработки' }
+            ? { ...m, errorText: err instanceof Error ? err.message : t('chat.error.process') }
             : m,
         ),
       );
@@ -668,7 +669,7 @@ export function MainTiyinChatScreen({
         <button
           type="button"
           data-testid="chat-back-btn"
-          aria-label="Назад"
+          aria-label={t('common.back')}
           onClick={onBack}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -682,7 +683,7 @@ export function MainTiyinChatScreen({
         <button
           type="button"
           data-testid="chat-settings-btn"
-          aria-label="Параметры диалога"
+          aria-label={t('chat.settingsAria')}
           onClick={() => setShowClearPill((prev) => !prev)}
           className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] transition-colors hover:bg-black/5 active:scale-95 cursor-pointer"
         >
@@ -692,7 +693,7 @@ export function MainTiyinChatScreen({
 
       {showClearPill && (
         <div className="flex items-center justify-between border-b border-[#F1F1F4] bg-[#FAFAFC] px-5 py-2">
-          <span className="text-[12px] text-[#71717A]">Локальное ядро ArgonCore + A2UI</span>
+          <span className="text-[12px] text-[#71717A]">{t('chat.coreLabel')}</span>
           <button
             type="button"
             onClick={() => {
@@ -704,7 +705,7 @@ export function MainTiyinChatScreen({
             className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#111114] hover:opacity-75 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Очистить чат</span>
+            <span>{t('chat.clear')}</span>
           </button>
         </div>
       )}
@@ -718,10 +719,10 @@ export function MainTiyinChatScreen({
           >
             <RealTiyinCoinImg size={56} />
             <h2 className="mt-4 text-[20px] leading-[26px] font-semibold tracking-[-0.02em] text-[#111114]">
-              Добрый день
+              {t('chat.greeting.title')}
             </h2>
             <p className="mt-1.5 max-w-[244px] text-[13px] leading-[18px] text-[#71717A]">
-              Спросите о расходах, счетах или переведите средства
+              {t('chat.greeting.subtitle')}
             </p>
           </div>
         ) : (
@@ -784,7 +785,7 @@ export function MainTiyinChatScreen({
                             <Check className="h-5 w-5" strokeWidth={2.5} />
                           </span>
                           <p className="mt-2.5 text-[15px] font-semibold tracking-[-0.015em] text-[#111114]">
-                            Перевод выполнен
+                            {t('transfer.done')}
                           </p>
                           <p className="mt-0.5 text-[12.5px] text-[#71717A] tabular-nums">
                             {formatUzs(amountUzs)} → {msg.pendingTx.recipient_display}
@@ -793,13 +794,13 @@ export function MainTiyinChatScreen({
                       ) : msg.status === 'cancelled' ? (
                         <div className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#71717A]">
                           <X className="h-4 w-4" />
-                          <span>Платёж отменён</span>
+                          <span>{t('chat.transfer.cancelled')}</span>
                         </div>
                       ) : (
                         <>
                           <div className="flex items-center justify-between">
                             <p className="text-[12px] font-medium text-[#71717A]">
-                              Подтверждение перевода
+                              {t('chat.transfer.title')}
                             </p>
                             <button
                               type="button"
@@ -807,7 +808,7 @@ export function MainTiyinChatScreen({
                               onClick={() => void handleCancelPendingPayment(msg.id, msg.pendingTx.id)}
                               className="text-[11.5px] font-medium text-[#71717A] hover:text-[#111114] cursor-pointer"
                             >
-                              Отмена
+                              {t('common.cancel')}
                             </button>
                           </div>
                           <p className="mt-0.5 text-[13px] font-medium text-[#111114]">
@@ -828,7 +829,7 @@ export function MainTiyinChatScreen({
                                   {sourceCard.label || sourceTheme.fullName} · {sourceCard.last4}
                                 </p>
                                 <p className="mt-0.5 text-[11.5px] leading-[14px] text-[#71717A] tabular-nums">
-                                  Баланс: {formatUzs(sourceCard.balanceUzs)}
+                                  {t('transfer.balance', { balance: formatUzs(sourceCard.balanceUzs) })}
                                 </p>
                               </div>
                             </div>
@@ -843,9 +844,9 @@ export function MainTiyinChatScreen({
 
                           <HoldToConfirmButton
                             data-testid="chat-confirm-transfer-btn"
-                            label="Подтвердить"
-                            holdHint="Удерживайте..."
-                            completedLabel="Перевод выполнен"
+                            label={t('chat.transfer.confirm')}
+                            holdHint={t('hold.hint')}
+                            completedLabel={t('transfer.done')}
                             onConfirm={() => void handleConfirmPendingPayment(msg.id, msg.pendingTx)}
                             heightClass="h-[44px]"
                             className="mt-3"
@@ -909,16 +910,16 @@ export function MainTiyinChatScreen({
                       {msg.status === 'accepted' ? (
                         <div className="spring-check-pop flex items-center justify-center gap-2 py-2 text-[13.5px] font-semibold text-[#111114]">
                           <Check className="h-4 w-4" />
-                          <span>Зачисление подтверждено</span>
+                          <span>{t('chat.review.accepted')}</span>
                         </div>
                       ) : msg.status === 'dismissed' ? (
                         <div className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#71717A]">
                           <X className="h-4 w-4" />
-                          <span>Отклонено</span>
+                          <span>{t('chat.review.dismissed')}</span>
                         </div>
                       ) : (
                         <>
-                          <p className="text-[12px] text-[#71717A]">Проверка входящего зачисления</p>
+                          <p className="text-[12px] text-[#71717A]">{t('chat.review.title')}</p>
                           <p className="mt-1.5 text-[14px] leading-[20px] font-medium text-[#111114]">
                             {msg.bodyText}
                           </p>
@@ -933,14 +934,14 @@ export function MainTiyinChatScreen({
                               onClick={() => void handleCapturedCreditDecision(msg.id, msg.chatItemId, 'accept')}
                               className="flex-1 h-[40px] rounded-[12px] bg-[#111114] text-[13px] font-semibold text-white cursor-pointer"
                             >
-                              Зачислить
+                              {t('chat.review.accept')}
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleCapturedCreditDecision(msg.id, msg.chatItemId, 'dismiss')}
                               className="h-[40px] px-4 rounded-[12px] bg-[#EFEFF4] text-[13px] font-medium text-[#111114] cursor-pointer"
                             >
-                              Отклонить
+                              {t('chat.review.dismiss')}
                             </button>
                           </div>
                         </>
@@ -971,32 +972,32 @@ export function MainTiyinChatScreen({
                           <Check className="h-5 w-5" strokeWidth={2.5} />
                         </span>
                         <p className="mt-2.5 text-[15px] font-semibold text-[#111114]">
-                          Автоплатёж сохранён
+                          {t('chat.bill.saved')}
                         </p>
                         <p className="mt-1 text-[12px] text-[#71717A] tabular-nums">
-                          {msg.billCtx.title} · {msg.billCtx.due_day_of_month}-го числа ·{' '}
+                          {t('chat.bill.dueDay', { title: msg.billCtx.title, day: msg.billCtx.due_day_of_month })} ·{' '}
                           {formatUzs(billAmountUzs)}
                         </p>
                       </div>
                     ) : msg.status === 'cancelled' ? (
                       <div className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#71717A]">
                         <X className="h-4 w-4" />
-                        <span>Отменено</span>
+                        <span>{t('chat.bill.cancelled')}</span>
                       </div>
                     ) : (
                       <>
                         <div className="flex items-center justify-between">
-                          <p className="text-[12px] text-[#71717A]">Напоминание о счёте</p>
+                          <p className="text-[12px] text-[#71717A]">{t('chat.bill.title')}</p>
                           <button
                             type="button"
                             onClick={() => handleCancelBill(msg.id)}
                             className="text-[11.5px] font-medium text-[#71717A] hover:text-[#111114] cursor-pointer"
                           >
-                            Отмена
+                            {t('common.cancel')}
                           </button>
                         </div>
                         <p className="mt-1 text-[14px] font-semibold text-[#111114]">
-                          {msg.billCtx.title} · {msg.billCtx.due_day_of_month}-го числа
+                          {t('chat.bill.dueDay', { title: msg.billCtx.title, day: msg.billCtx.due_day_of_month })}
                         </p>
                         <p className="mt-1 text-[24px] leading-[28px] font-semibold text-[#111114] tabular-nums">
                           {formatUzs(billAmountUzs)}
@@ -1008,9 +1009,9 @@ export function MainTiyinChatScreen({
                         )}
                         <HoldToConfirmButton
                           data-testid="chat-recurring-confirm-btn"
-                          label="Сохранить"
-                          holdHint="Удерживайте..."
-                          completedLabel="Автоплатёж сохранён"
+                          label={t('common.save')}
+                          holdHint={t('hold.hint')}
+                          completedLabel={t('chat.bill.saved')}
                           onConfirm={() => void handleConfirmBill(msg.id, msg.billCtx)}
                           heightClass="h-[44px]"
                           className="mt-3"
@@ -1028,7 +1029,7 @@ export function MainTiyinChatScreen({
                 className="chat-bubble-pop flex items-center gap-2.5 py-1"
               >
                 <RealTiyinCoinImg size={20} spinning />
-                <span className="text-[13px] font-medium text-[#71717A]">Думаю...</span>
+                <span className="text-[13px] font-medium text-[#71717A]">{t('chat.thinking')}</span>
               </div>
             )}
           </div>
@@ -1063,7 +1064,7 @@ export function MainTiyinChatScreen({
                   : 'max-w-[290px] scale-100 border border-[#E4E4E7] bg-[#FAFAFC] px-3 py-1.5 text-[#111114] opacity-100 hover:bg-[#111114] hover:border-[#111114] hover:text-white active:scale-[0.97] disabled:opacity-50 cursor-pointer'
               }`}
             >
-              {chip.label}
+              {t(chip.labelKey)}
             </button>
           );
         })}
@@ -1074,7 +1075,7 @@ export function MainTiyinChatScreen({
         <div className="flex h-[46px] items-center gap-2 rounded-full border border-[#E4E4E7] bg-white px-2.5 shadow-[0_2px_10px_rgba(17,17,20,0.04)]">
           <button
             type="button"
-            aria-label="Сводка трат"
+            aria-label={t('chat.spendSummaryAria')}
             onClick={() => void dispatchCommand('Сколько я потратил за месяц?')}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#71717A] transition-colors hover:bg-[#F4F4F5] hover:text-[#111114] cursor-pointer"
           >
@@ -1085,7 +1086,7 @@ export function MainTiyinChatScreen({
             <button
               type="button"
               data-testid="chat-qr-scan-btn"
-              aria-label="Сканировать QR или чек"
+              aria-label={t('chat.scanQrAria')}
               onClick={() => void handleScanQrInChat()}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#71717A] transition-colors hover:bg-[#F4F4F5] hover:text-[#111114] cursor-pointer"
             >
@@ -1098,8 +1099,8 @@ export function MainTiyinChatScreen({
             data-testid="chat-composer-input"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder={isMicListening ? 'Слушаю голос…' : 'Спросите Tiyin...'}
-            aria-label="Спросите Tiyin"
+            placeholder={isMicListening ? t('chat.listeningPlaceholder') : t('chat.askPlaceholder')}
+            aria-label={t('chat.askAria')}
             className="w-full bg-transparent text-[13.5px] text-[#111114] placeholder:text-[#9CA3AF] outline-none"
           />
 
@@ -1107,7 +1108,7 @@ export function MainTiyinChatScreen({
             <button
               type="submit"
               data-testid="chat-send-btn"
-              aria-label="Отправить сообщение"
+              aria-label={t('chat.sendAria')}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111114] text-white transition-transform active:scale-95 cursor-pointer"
             >
               <ArrowUp className="h-4 w-4" strokeWidth={2.2} />
@@ -1116,7 +1117,7 @@ export function MainTiyinChatScreen({
             <button
               type="button"
               data-testid="chat-mic-btn"
-              aria-label="Голосовая команда"
+              aria-label={t('chat.voiceAria')}
               onClick={handleToggleMic}
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
                 isMicListening
