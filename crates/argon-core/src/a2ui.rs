@@ -668,6 +668,41 @@ pub fn build_ai_reply_surface(
 /// Строит A2UI v0.8 поверхность для проактивной карточки ленты `ChatItem`.
 pub fn build_chat_item_surface(surface_id: &str, item: &ChatItem) -> Vec<A2UiMessage> {
     let kind_label = item.trigger_kind.as_deref().unwrap_or("Событие");
+    if kind_label == "CAPTURED_CREDIT_REVIEW" {
+        let components = vec![
+            comp_card("root", "card_col", Some("default")),
+            comp_text_bound("kind_lbl", "/chat_item/trigger_kind", "caption"),
+            comp_text_bound("body_lbl", "/chat_item/body", "body"),
+            comp_divider("actions_divider"),
+            comp_text_literal("accept_lbl", "Зачислить", "body"),
+            comp_button(
+                "accept_btn",
+                "accept_lbl",
+                true,
+                "accept_captured_credit",
+                vec![A2UiContextItem::literal_string("chat_item_id", &item.id)],
+            ),
+            comp_text_literal("dismiss_lbl", "Отклонить", "body"),
+            comp_button(
+                "dismiss_btn",
+                "dismiss_lbl",
+                false,
+                "dismiss_captured_credit",
+                vec![A2UiContextItem::literal_string("chat_item_id", &item.id)],
+            ),
+            comp_row("actions_row", vec!["accept_btn", "dismiss_btn"]),
+            comp_column(
+                "card_col",
+                vec!["kind_lbl", "body_lbl", "actions_divider", "actions_row"],
+            ),
+        ];
+        let data_contents = vec![
+            A2UiDataEntry::string("trigger_kind", kind_label),
+            A2UiDataEntry::string("body", mask_pan_in_text(&item.body_text)),
+        ];
+        return build_surface_triplet(surface_id, components, "/chat_item", data_contents);
+    }
+
     let supports_pay = matches!(
         kind_label,
         "BILL_DUE_SOON" | "NEW_BILL_DETECTED"

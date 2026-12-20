@@ -743,6 +743,41 @@ impl ArgonCore {
         )
     }
 
+    pub fn enqueue_captured_credit_review(
+        &self,
+        amount_tiyin: i64,
+        card_id: String,
+        sender_display: String,
+        masked_text: String,
+        dedup_key: String,
+        now_ts: i64,
+    ) -> Result<Option<ChatItem>, CoreError> {
+        let guard = self.db()?;
+        chat_engine::enqueue_captured_credit_review(
+            guard.conn(),
+            amount_tiyin,
+            &card_id,
+            &sender_display,
+            &masked_text,
+            &dedup_key,
+            now_ts,
+        )
+    }
+
+    pub fn accept_captured_credit(
+        &self,
+        chat_item_id: String,
+        now_ts: i64,
+    ) -> Result<Option<TransactionReceipt>, CoreError> {
+        let mut guard = self.db()?;
+        chat_engine::accept_captured_credit(guard.conn_mut(), &chat_item_id, now_ts)
+    }
+
+    pub fn dismiss_captured_credit(&self, chat_item_id: String) -> Result<bool, CoreError> {
+        let guard = self.db()?;
+        chat_engine::dismiss_captured_credit(guard.conn(), &chat_item_id)
+    }
+
     // --- 6. История транзакций, аналитика и голосовые/текстовые команды ---
 
     pub fn list_recent_transactions(&self, limit: u32) -> Result<Vec<TransactionRecord>, CoreError> {

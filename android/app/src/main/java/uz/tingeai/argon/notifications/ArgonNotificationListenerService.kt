@@ -562,16 +562,41 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                                     bodyText = bodyText,
                                     postedTimeMs = postedTimeMs
                                 )
-                                run {
-                                    val cards = runCatching { core.listUserCards() }.getOrDefault(emptyList())
-                                    val hintLast4 = extractCardLast4Hint(bodyText)
-                                    val targetCard = (if (hintLast4 != null) cards.firstOrNull { it.cardLast4 == hintLast4 } else null)
-                                        ?: cards.firstOrNull { it.isDefault }
-                                        ?: cards.firstOrNull()
-                                    if (targetCard != null) {
-                                        val senderLabel = resolveBankName(pkg, cleanTitle, bodyText)
-                                        // Rust records each dedup key once (persistent, survives restarts);
-                                        // null means this credit was already captured.
+                                val cards = runCatching { core.listUserCards() }.getOrDefault(emptyList())
+                                val hintLast4 = extractCardLast4Hint(bodyText)
+                                val targetCard = (if (hintLast4 != null) cards.firstOrNull { it.cardLast4 == hintLast4 } else null)
+                                    ?: cards.firstOrNull { it.isDefault }
+                                    ?: cards.firstOrNull()
+                                if (targetCard != null) {
+                                    val senderLabel = resolveBankName(pkg, cleanTitle, bodyText)
+                                    val masked = maskSensitiveNotificationText(bodyText)
+                                    if (outcome is IngestOutcome.IgnoredNotAllowed) {
+                                        val queuedItem = runCatching {
+                                            core.enqueueCapturedCreditReview(
+                                                amountTiyin = creditUzs * 100L,
+                                                cardId = targetCard.id,
+                                                senderDisplay = senderLabel,
+                                                maskedText = masked,
+                                                dedupKey = dedupHash,
+                                                nowTs = postedEpochSec
+                                            )
+                                        }.getOrNull()
+                                        if (queuedItem != null) {
+                                            anyAccepted = true
+                                            NotificationCaptureStore.recordEvent(
+                                                CapturedNotificationRecord(
+                                                    id = queuedItem.id,
+                                                    sourcePackage = pkg,
+                                                    title = senderLabel,
+                                                    maskedText = masked,
+                                                    outcome = "REVIEW_QUEUED",
+                                                    amountTiyin = creditUzs * 100L,
+                                                    timestampSec = postedEpochSec
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        // Allowlisted bank package: keep direct deduped inflow path.
                                         val receipt = runCatching {
                                             core.recordIncomingTransferDedup(
                                                 cardId = targetCard.id,
@@ -588,7 +613,7 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                                                     id = receipt.transactionId,
                                                     sourcePackage = pkg,
                                                     title = senderLabel,
-                                                    maskedText = maskSensitiveNotificationText(bodyText),
+                                                    maskedText = masked,
                                                     outcome = "INFLOW",
                                                     amountTiyin = creditUzs * 100L,
                                                     timestampSec = postedEpochSec

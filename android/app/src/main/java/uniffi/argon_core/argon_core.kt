@@ -757,6 +757,8 @@ internal object IntegrityCheckingUniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
+    external fun uniffi_argon_core_checksum_method_argoncore_accept_captured_credit(
+    ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_active_payment_rail_kind(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_add_contact_with_aliases(
@@ -798,6 +800,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_argon_core_checksum_method_argoncore_delete_recurring_bill(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_delete_user_card(
+    ): Int
+    external fun uniffi_argon_core_checksum_method_argoncore_dismiss_captured_credit(
+    ): Int
+    external fun uniffi_argon_core_checksum_method_argoncore_enqueue_captured_credit_review(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_evaluate_deterministic_triggers(
     ): Int
@@ -945,6 +951,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_argon_core_fn_constructor_argoncore_new(`dbPath`: RustBuffer.ByValue,`encryptionKey`: RustBuffer.ByValue,`binsJson`: RustBuffer.ByValue,`notificationsJson`: RustBuffer.ByValue,`limitsJson`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
+    external fun uniffi_argon_core_fn_method_argoncore_accept_captured_credit(`ptr`: Long,`chatItemId`: RustBuffer.ByValue,`nowTs`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_active_payment_rail_kind(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_add_contact_with_aliases(`ptr`: Long,`displayName`: RustBuffer.ByValue,`rawCardPan`: RustBuffer.ByValue,`cardToken`: RustBuffer.ByValue,`aliasesRu`: RustBuffer.ByValue,`nowTs`: Long,uniffi_out_err: Pointer, 
@@ -987,6 +995,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_argon_core_fn_method_argoncore_delete_user_card(`ptr`: Long,`cardId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
+    external fun uniffi_argon_core_fn_method_argoncore_dismiss_captured_credit(`ptr`: Long,`chatItemId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_argon_core_fn_method_argoncore_enqueue_captured_credit_review(`ptr`: Long,`amountTiyin`: Long,`cardId`: RustBuffer.ByValue,`senderDisplay`: RustBuffer.ByValue,`maskedText`: RustBuffer.ByValue,`dedupKey`: RustBuffer.ByValue,`nowTs`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_evaluate_deterministic_triggers(`ptr`: Long,`defaultCardId`: RustBuffer.ByValue,`nowTs`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_evaluate_voice_confirmation_phrase_ru(`ptr`: Long,`rawTranscriptRu`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1222,6 +1234,9 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_accept_captured_credit() and 0xFFFF) != 194) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_active_payment_rail_kind() and 0xFFFF) != 47611) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1283,6 +1298,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_delete_user_card() and 0xFFFF) != 39881) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_dismiss_captured_credit() and 0xFFFF) != 2370) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_enqueue_captured_credit_review() and 0xFFFF) != 19597) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_evaluate_deterministic_triggers() and 0xFFFF) != 46945) {
@@ -1988,6 +2009,8 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
  */
 public interface ArgonCoreInterface {
     
+    fun `acceptCapturedCredit`(`chatItemId`: kotlin.String, `nowTs`: kotlin.Long): TransactionReceipt?
+    
     fun `activePaymentRailKind`(): PaymentRailKind
     
     fun `addContactWithAliases`(`displayName`: kotlin.String, `rawCardPan`: kotlin.String, `cardToken`: kotlin.String, `aliasesRu`: List<kotlin.String>, `nowTs`: kotlin.Long): ContactRecord
@@ -2040,6 +2063,10 @@ public interface ArgonCoreInterface {
     fun `deleteRecurringBill`(`billId`: kotlin.String)
     
     fun `deleteUserCard`(`cardId`: kotlin.String)
+    
+    fun `dismissCapturedCredit`(`chatItemId`: kotlin.String): kotlin.Boolean
+    
+    fun `enqueueCapturedCreditReview`(`amountTiyin`: kotlin.Long, `cardId`: kotlin.String, `senderDisplay`: kotlin.String, `maskedText`: kotlin.String, `dedupKey`: kotlin.String, `nowTs`: kotlin.Long): ChatItem?
     
     fun `evaluateDeterministicTriggers`(`defaultCardId`: kotlin.String, `nowTs`: kotlin.Long): List<ChatItem>
     
@@ -2298,6 +2325,22 @@ open class ArgonCore: Disposable, AutoCloseable, ArgonCoreInterface
             }
         }
     }
+
+    
+    @Throws(CoreException::class)override fun `acceptCapturedCredit`(`chatItemId`: kotlin.String, `nowTs`: kotlin.Long): TransactionReceipt? {
+            return FfiConverterOptionalTypeTransactionReceipt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_accept_captured_credit(
+        it,
+        
+        FfiConverterString.lower(`chatItemId`),
+        FfiConverterLong.lower(`nowTs`),_status)
+}
+    }
+    )
+    }
+    
 
     override fun `activePaymentRailKind`(): PaymentRailKind {
             return FfiConverterTypePaymentRailKind.lift(
@@ -2667,6 +2710,41 @@ open class ArgonCore: Disposable, AutoCloseable, ArgonCoreInterface
 }
     }
     
+    
+
+    
+    @Throws(CoreException::class)override fun `dismissCapturedCredit`(`chatItemId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_dismiss_captured_credit(
+        it,
+        
+        FfiConverterString.lower(`chatItemId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CoreException::class)override fun `enqueueCapturedCreditReview`(`amountTiyin`: kotlin.Long, `cardId`: kotlin.String, `senderDisplay`: kotlin.String, `maskedText`: kotlin.String, `dedupKey`: kotlin.String, `nowTs`: kotlin.Long): ChatItem? {
+            return FfiConverterOptionalTypeChatItem.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_enqueue_captured_credit_review(
+        it,
+        
+        FfiConverterLong.lower(`amountTiyin`),
+        FfiConverterString.lower(`cardId`),
+        FfiConverterString.lower(`senderDisplay`),
+        FfiConverterString.lower(`maskedText`),
+        FfiConverterString.lower(`dedupKey`),
+        FfiConverterLong.lower(`nowTs`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -7115,6 +7193,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeChatItem: FfiConverterRustBuffer<ChatItem?> {
+    override fun read(buf: ByteBuffer): ChatItem? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeChatItem.read(buf)
+    }
+
+    override fun allocationSize(value: ChatItem?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeChatItem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ChatItem?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeChatItem.write(value, buf)
         }
     }
 }

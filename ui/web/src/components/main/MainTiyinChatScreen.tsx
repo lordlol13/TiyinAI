@@ -95,6 +95,15 @@ type ChatMessage =
       billCtx: BillScheduleContext;
       status: 'pending' | 'confirmed' | 'cancelled';
       errorText?: string;
+    }
+  | {
+      id: string;
+      role: 'assistant';
+      kind: 'captured_credit_review';
+      chatItemId: string;
+      bodyText: string;
+      status: 'pending' | 'accepted' | 'dismissed';
+      errorText?: string;
     };
 
 const QUICK_PROMPTS = [
@@ -368,15 +377,27 @@ export function MainTiyinChatScreen({
         setMessages((prev) => {
           const existingIds = new Set(prev.map((m) => m.id));
           const additions: ChatMessage[] = res.items
-            .slice(0, 3)
+            .slice(0, 5)
             .filter((item) => item.body_text && !existingIds.has(`feed-${item.id}`))
-            .map((item) => ({
-              id: `feed-${item.id}`,
-              role: 'assistant' as const,
-              kind: 'text' as const,
-              text: item.body_text,
-              badge: 'Напоминание',
-            }));
+            .map((item) => {
+              if (item.trigger_kind === 'CAPTURED_CREDIT_REVIEW' && item.status === 'ACTIVE') {
+                return {
+                  id: `feed-${item.id}`,
+                  role: 'assistant' as const,
+                  kind: 'captured_credit_review' as const,
+                  chatItemId: item.id,
+                  bodyText: item.body_text,
+                  status: 'pending' as const,
+                };
+              }
+              return {
+                id: `feed-${item.id}`,
+                role: 'assistant' as const,
+                kind: 'text' as const,
+                text: item.body_text,
+                badge: 'Напоминание',
+              };
+            });
           return additions.length > 0 ? [...prev, ...additions] : prev;
         });
       })
@@ -601,6 +622,38 @@ export function MainTiyinChatScreen({
           : m,
       ),
     );
+  };
+
+  const handleCapturedCreditDecision = async (
+    msgId: string,
+    chatItemId: string,
+    decision: 'accept' | 'dismiss',
+  ) => {
+    try {
+      const resp = await sendA2UiActionApi({
+        name: decision === 'accept' ? 'accept_captured_credit' : 'dismiss_captured_credit',
+        sourceComponentId: decision === 'accept' ? 'accept_btn' : 'dismiss_btn',
+        context: { chat_item_id: chatItemId },
+      });
+      if (resp.state) {
+        onWalletStateSync(resp.state);
+      }
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.role === 'assistant' && m.kind === 'captured_credit_review'
+            ? { ...m, status: decision === 'accept' ? 'accepted' : 'dismissed', errorText: undefined }
+            : m,
+        ),
+      );
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.role === 'assistant' && m.kind === 'captured_credit_review'
+            ? { ...m, errorText: err instanceof Error ? err.message : 'Ошибка обработки' }
+            : m,
+        ),
+      );
+    }
   };
 
   return (
@@ -839,6 +892,59 @@ export function MainTiyinChatScreen({
                           </span>
                         </button>
                       ))}
+                    </div>
+                  </div>
+                );
+              }
+
+              if (msg.kind === 'captured_credit_review') {
+                return (
+                  <div
+                    key={msg.id}
+                    data-testid="chat-captured-credit-review"
+                    className="chat-bubble-pop flex flex-col items-start"
+                  >
+                    <span className="mb-1 text-[11px] font-medium text-[#8A8A93]">Tiyin</span>
+                    <div className="w-full rounded-[20px] bg-[#FAFAFC] p-4 ring-1 ring-[#EAEAEF]">
+                      {msg.status === 'accepted' ? (
+                        <div className="spring-check-pop flex items-center justify-center gap-2 py-2 text-[13.5px] font-semibold text-[#111114]">
+                          <Check className="h-4 w-4" />
+                          <span>Зачисление подтверждено</span>
+                        </div>
+                      ) : msg.status === 'dismissed' ? (
+                        <div className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#71717A]">
+                          <X className="h-4 w-4" />
+                          <span>Отклонено</span>
+                        </div>
+                      ) : (
+                        <>
+                          <p className="text-[12px] text-[#71717A]">Проверка входящего зачисления</p>
+                          <p className="mt-1.5 text-[14px] leading-[20px] font-medium text-[#111114]">
+                            {msg.bodyText}
+                          </p>
+                          {msg.errorText && (
+                            <p className="mt-2 text-[12px] font-medium text-[#DC2626]">
+                              {msg.errorText}
+                            </p>
+                          )}
+                          <div className="mt-3 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleCapturedCreditDecision(msg.id, msg.chatItemId, 'accept')}
+                              className="flex-1 h-[40px] rounded-[12px] bg-[#111114] text-[13px] font-semibold text-white cursor-pointer"
+                            >
+                              Зачислить
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCapturedCreditDecision(msg.id, msg.chatItemId, 'dismiss')}
+                              className="h-[40px] px-4 rounded-[12px] bg-[#EFEFF4] text-[13px] font-medium text-[#111114] cursor-pointer"
+                            >
+                              Отклонить
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

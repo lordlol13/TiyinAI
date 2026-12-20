@@ -251,6 +251,36 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                     .put("state", stateJson)
             }
 
+            "accept_captured_credit" -> {
+                val chatItemId = context.optString("chat_item_id", "").trim()
+                if (chatItemId.isEmpty()) throw IllegalArgumentException("chat_item_id обязателен")
+                val receipt = withContext(Dispatchers.IO) {
+                    ctx.core.acceptCapturedCredit(chatItemId, nowSec)
+                }
+                EngineHolder.notifyVaultUpdated()
+                val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
+                JSONObject()
+                    .put("ok", true)
+                    .put("kind", "CAPTURED_CREDIT_ACCEPTED")
+                    .put("receipt", receipt?.let(BridgeJson::receiptToJson) ?: JSONObject.NULL)
+                    .put("state", stateJson)
+            }
+
+            "dismiss_captured_credit" -> {
+                val chatItemId = context.optString("chat_item_id", "").trim()
+                if (chatItemId.isEmpty()) throw IllegalArgumentException("chat_item_id обязателен")
+                val dismissed = withContext(Dispatchers.IO) {
+                    ctx.core.dismissCapturedCredit(chatItemId)
+                }
+                EngineHolder.notifyVaultUpdated()
+                val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
+                JSONObject()
+                    .put("ok", true)
+                    .put("kind", "CAPTURED_CREDIT_DISMISSED")
+                    .put("dismissed", dismissed)
+                    .put("state", stateJson)
+            }
+
             else -> throw IllegalArgumentException("Неизвестное действие A2UI: $actionName")
         }
     }

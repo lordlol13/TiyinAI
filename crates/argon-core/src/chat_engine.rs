@@ -1,12 +1,166 @@
-use crate::chat_templates::{format_bill_due_soon_ru, format_spend_anomaly_ru};
+use crate::chat_templates::{format_bill_due_soon_ru, format_spend_anomaly_ru, format_tiyin_ru};
 use crate::config::EngineLimitsConfig;
 use crate::error::CoreError;
-use crate::tx_pipeline::{clamped_naive_date, create_pending_tx_direct};
-use crate::types::{ChatActionOutcome, ChatCardAction, ChatItem, RecurringBill, TxOrigin};
+use crate::tx_pipeline::{clamped_naive_date, create_pending_tx_direct, record_incoming_transfer_dedup};
+use crate::types::{
+    ChatActionOutcome, ChatCardAction, ChatItem, RecurringBill, TransactionReceipt, TxOrigin,
+};
 use chrono::{Datelike, FixedOffset, TimeZone, Utc};
 use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CapturedCreditReviewPayload {
+    pub amount_tiyin: i64,
+    pub card_id: String,
+    pub sender_display: String,
+    pub masked_text: String,
+    pub dedup_key: String,
+}
+
+/// Queues a non-allowlisted captured credit notification for explicit user review in `chat_items`.
+/// Creating one with an existing `dedup_key` (in any status) is an idempotent no-op returning `Ok(None)`.
+pub fn enqueue_captured_credit_review(
+    conn: &Connection,
+    amount_tiyin: i64,
+    card_id: &str,
+    sender_display: &str,
+    masked_text: &str,
+    dedup_key: &str,
+    now_ts: i64,
+) -> Result<Option<ChatItem>, CoreError> {
+    if amount_tiyin <= 0 {
+        return Err(CoreError::InvalidAmount);
+    }
+    let clean_card = card_id.trim();
+    let clean_dedup = dedup_key.trim();
+    if clean_card.is_empty() || clean_dedup.is_empty() {
+        return Err(CoreError::ConfigError {
+            reason: "card_id и dedup_key обязательны".to_string(),
+        });
+    }
+
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM chat_items
+            WHERE trigger_kind = 'CAPTURED_CREDIT_REVIEW' AND trigger_ref_id = ?1
+        )",
+        params![clean_dedup],
+        |r| r.get(0),
+    )?;
+    if exists {
+        return Ok(None);
+    }
+
+    let sender_clean = sender_display.trim();
+    let sender_final = if sender_clean.is_empty() {
+        "Входящий перевод"
+    } else {
+        sender_clean
+    };
+    let payload = CapturedCreditReviewPayload {
+        amount_tiyin,
+        card_id: clean_card.to_string(),
+        sender_display: sender_final.to_string(),
+        masked_text: masked_text.trim().to_string(),
+        dedup_key: clean_dedup.to_string(),
+    };
+    let payload_json = serde_json::to_string(&payload).map_err(|e| CoreError::ConfigError {
+        reason: e.to_string(),
+    })?;
+    let body_text = format!(
+        "Обнаружено поступление {} ({}) — подтвердить зачисление?",
+        format_tiyin_ru(amount_tiyin),
+        sender_final
+    );
+    let item_id = format!("ci_{}", Uuid::new_v4());
+    conn.execute(
+        "INSERT INTO chat_items (
+            id, role, trigger_kind, trigger_ref_id, trigger_scope,
+            body_text, structured_payload_json, status, remind_at, pending_tx_id, created_at
+        ) VALUES (?1, 'assistant', 'CAPTURED_CREDIT_REVIEW', ?2, ?3, ?4, ?5, 'ACTIVE', NULL, NULL, ?6)",
+        params![item_id, clean_dedup, clean_card, body_text, payload_json, now_ts],
+    )?;
+
+    Ok(Some(ChatItem {
+        id: item_id,
+        role: "assistant".to_string(),
+        trigger_kind: Some("CAPTURED_CREDIT_REVIEW".to_string()),
+        trigger_ref_id: Some(clean_dedup.to_string()),
+        trigger_scope: Some(clean_card.to_string()),
+        body_text,
+        status: "ACTIVE".to_string(),
+        remind_at: None,
+        pending_tx_id: None,
+        created_at: now_ts,
+    }))
+}
+
+/// Accepts a queued `CAPTURED_CREDIT_REVIEW` item: records the incoming transfer (deduped)
+/// and marks the item `ACTED`. Calling again on an already `ACTED`/`DISMISSED` item is a no-op.
+pub fn accept_captured_credit(
+    conn: &mut Connection,
+    chat_item_id: &str,
+    now_ts: i64,
+) -> Result<Option<TransactionReceipt>, CoreError> {
+    let (trigger_kind, payload_json, status): (Option<String>, Option<String>, String) = conn
+        .query_row(
+            "SELECT trigger_kind, structured_payload_json, status FROM chat_items WHERE id = ?1",
+            params![chat_item_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|_| CoreError::ConfigError {
+            reason: format!("Карточка проверки {chat_item_id} не найдена"),
+        })?;
+
+    if trigger_kind.as_deref() != Some("CAPTURED_CREDIT_REVIEW") {
+        return Err(CoreError::ConfigError {
+            reason: "Карточка не является очередью проверки зачисления".to_string(),
+        });
+    }
+    if status != "ACTIVE" {
+        return Ok(None);
+    }
+
+    let payload: CapturedCreditReviewPayload = payload_json
+        .as_deref()
+        .ok_or_else(|| CoreError::ConfigError {
+            reason: "Отсутствует payload карточки проверки".to_string(),
+        })
+        .and_then(|s| {
+            serde_json::from_str(s).map_err(|e| CoreError::ConfigError {
+                reason: e.to_string(),
+            })
+        })?;
+
+    let receipt = record_incoming_transfer_dedup(
+        conn,
+        &payload.card_id,
+        &payload.sender_display,
+        payload.amount_tiyin,
+        now_ts,
+        &payload.dedup_key,
+    )?;
+
+    conn.execute(
+        "UPDATE chat_items SET status = 'ACTED' WHERE id = ?1 AND status = 'ACTIVE'",
+        params![chat_item_id],
+    )?;
+
+    Ok(receipt)
+}
+
+/// Dismisses a queued `CAPTURED_CREDIT_REVIEW` item without writing to the ledger.
+pub fn dismiss_captured_credit(conn: &Connection, chat_item_id: &str) -> Result<bool, CoreError> {
+    let updated = conn.execute(
+        "UPDATE chat_items SET status = 'DISMISSED'
+         WHERE id = ?1 AND trigger_kind = 'CAPTURED_CREDIT_REVIEW' AND status = 'ACTIVE'",
+        params![chat_item_id],
+    )?;
+    Ok(updated > 0)
+}
 
 /// Вычисляет timestamp (UTC секунд) следующей даты оплаты по дню месяца (`due_day_of_month` 1..=31).
 /// Если день месяца больше числа дней в месяце (например, 31-е в феврале), берётся последний день месяца (28 или 29) (F5.1).
@@ -936,5 +1090,90 @@ mod tests {
             .unwrap()
             .status;
         assert_eq!(p2_status, "EXPIRED");
+    }
+
+    #[test]
+    fn captured_credit_review_dedup_accept_once_and_dismiss() {
+        let cfg = test_configs();
+        let mut db = EncryptedStorage::open(":memory:", &[0x33u8; 32]).unwrap();
+        let card = crate::card::add_user_card(
+            db.conn(),
+            &cfg.bins,
+            "8600 4900 0000 0000",
+            1_000_000,
+            true,
+            1_730_000_000,
+        )
+        .unwrap();
+
+        // Enqueue twice with the same dedup_key -> second is a no-op
+        let first = enqueue_captured_credit_review(
+            db.conn(),
+            250_000,
+            &card.id,
+            "Telegram Bot",
+            "Поступление 2 500 сум",
+            "dedup-key-1",
+            1_730_000_100,
+        )
+        .unwrap()
+        .expect("first enqueue creates item");
+        assert_eq!(first.trigger_kind.as_deref(), Some("CAPTURED_CREDIT_REVIEW"));
+        assert_eq!(first.status, "ACTIVE");
+
+        let dup = enqueue_captured_credit_review(
+            db.conn(),
+            250_000,
+            &card.id,
+            "Telegram Bot",
+            "Поступление 2 500 сум",
+            "dedup-key-1",
+            1_730_000_105,
+        )
+        .unwrap();
+        assert!(dup.is_none(), "duplicate dedup_key must be a no-op");
+
+        // Before accept, balance is untouched
+        let bal_before: i64 = db
+            .conn()
+            .query_row("SELECT balance_tiyin FROM cards WHERE id = ?1", params![card.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bal_before, 1_000_000);
+
+        // Accept once -> credits once and marks ACTED; second accept is idempotent no-op
+        let receipt = accept_captured_credit(db.conn_mut(), &first.id, 1_730_000_200)
+            .unwrap()
+            .expect("first accept records receipt");
+        assert_eq!(receipt.amount_tiyin, 250_000);
+
+        let bal_after: i64 = db
+            .conn()
+            .query_row("SELECT balance_tiyin FROM cards WHERE id = ?1", params![card.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bal_after, 1_250_000);
+
+        let second_accept = accept_captured_credit(db.conn_mut(), &first.id, 1_730_000_210).unwrap();
+        assert!(second_accept.is_none());
+
+        // Second item dismissed -> marks DISMISSED without ledger write
+        let second_item = enqueue_captured_credit_review(
+            db.conn(),
+            500_000,
+            &card.id,
+            "Other App",
+            "Поступление 5 000 сум",
+            "dedup-key-2",
+            1_730_000_300,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(dismiss_captured_credit(db.conn(), &second_item.id).unwrap());
+        assert!(!dismiss_captured_credit(db.conn(), &second_item.id).unwrap());
+
+        let bal_final: i64 = db
+            .conn()
+            .query_row("SELECT balance_tiyin FROM cards WHERE id = ?1", params![card.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bal_final, 1_250_000);
     }
 }

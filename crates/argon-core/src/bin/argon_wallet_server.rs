@@ -1721,6 +1721,64 @@ fn handle_request(
                                 ),
                             }
                         }
+                        "accept_captured_credit" => {
+                            let Some(chat_item_id) = ctx_str(ctx, "chat_item_id") else {
+                                respond_json(
+                                    request,
+                                    400,
+                                    allowed_origin,
+                                    &json!({ "error": "Missing chat_item_id in A2UI context" }),
+                                );
+                                return;
+                            };
+                            match core.accept_captured_credit(chat_item_id.to_string(), now_ts) {
+                                Ok(receipt) => respond_json(
+                                    request,
+                                    200,
+                                    allowed_origin,
+                                    &json!({
+                                        "ok": true,
+                                        "kind": "CAPTURED_CREDIT_ACCEPTED",
+                                        "receipt": receipt,
+                                    }),
+                                ),
+                                Err(e) => respond_json(
+                                    request,
+                                    400,
+                                    allowed_origin,
+                                    &json!({ "error": e.to_string() }),
+                                ),
+                            }
+                        }
+                        "dismiss_captured_credit" => {
+                            let Some(chat_item_id) = ctx_str(ctx, "chat_item_id") else {
+                                respond_json(
+                                    request,
+                                    400,
+                                    allowed_origin,
+                                    &json!({ "error": "Missing chat_item_id in A2UI context" }),
+                                );
+                                return;
+                            };
+                            match core.dismiss_captured_credit(chat_item_id.to_string()) {
+                                Ok(dismissed) => respond_json(
+                                    request,
+                                    200,
+                                    allowed_origin,
+                                    &json!({
+                                        "ok": true,
+                                        "kind": "CAPTURED_CREDIT_DISMISSED",
+                                        "dismissed": dismissed,
+                                    }),
+                                ),
+                                Err(e) => respond_json(
+                                    request,
+                                    400,
+                                    allowed_origin,
+                                    &json!({ "error": e.to_string() }),
+                                ),
+                            }
+                        }
                         "cancel_proposal" => {
                             let mut msgs = vec![A2UiMessage::DeleteSurface {
                                 surface_id: surface_id.clone(),
