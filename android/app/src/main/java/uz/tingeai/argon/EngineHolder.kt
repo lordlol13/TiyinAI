@@ -236,9 +236,9 @@ object EngineHolder {
         val appCtx = context.applicationContext
         val dbFile = File(appCtx.filesDir, "argon_vault.db")
         // Читаем конфиг-ассеты до получения SQLCipher-ключа, чтобы ошибка чтения не оставила ключ в памяти.
-        val binsJson = readAssetText(appCtx, "config/test_card_bins.json")
-        val notifJson = readAssetText(appCtx, "config/test_notification_rules.json")
-        val limitsJson = readAssetText(appCtx, "config/test_engine_limits.json")
+        val binsJson = readAssetText(appCtx, "config/card_bins.json")
+        val notifJson = readAssetText(appCtx, "config/notification_rules.json")
+        val limitsJson = readAssetText(appCtx, "config/engine_limits.json")
         val keyBytes = DbKeyManager.getOrCreateSqlCipherKey(appCtx)
 
         return try {

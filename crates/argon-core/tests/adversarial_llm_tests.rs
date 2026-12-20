@@ -337,9 +337,9 @@ fn test_argon_core_short_circuits_prompt_injection_before_llm_invocation() {
     let engine = ArgonEngine::new(
         ":memory:".to_string(),
         b"0123456789abcdef0123456789abcdef".to_vec(),
-        include_str!("../../../config/test_card_bins.json").to_string(),
-        include_str!("../../../config/test_notification_rules.json").to_string(),
-        include_str!("../../../config/test_engine_limits.json").to_string(),
+        include_str!("../../../config/card_bins.json").to_string(),
+        include_str!("../../../config/notification_rules.json").to_string(),
+        include_str!("../../../config/engine_limits.json").to_string(),
     )
     .unwrap();
     let now_ts = 1_735_000_000i64;
@@ -512,9 +512,9 @@ fn test_a2ui_masks_pans_across_all_variants_and_speaker_cache_and_bill_guard() {
 
     // 3. BILL_DUE_SOON guard against recently paid bills
     let cfg = AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
     let now_ts = 1_735_000_000i64;

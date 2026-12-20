@@ -8,9 +8,9 @@ use argon_core::storage::EncryptedStorage;
 use argon_core::types::CardNetwork;
 
 fn load_card_bins() -> argon_core::config::CardBinsConfig {
-    let card_bins = include_str!("../../../config/test_card_bins.json");
-    let notif_rules = include_str!("../../../config/test_notification_rules.json");
-    let limits = include_str!("../../../config/test_engine_limits.json");
+    let card_bins = include_str!("../../../config/card_bins.json");
+    let notif_rules = include_str!("../../../config/notification_rules.json");
+    let limits = include_str!("../../../config/engine_limits.json");
     AppConfigs::from_json_strs(card_bins, notif_rules, limits)
         .expect("valid test configs")
         .bins

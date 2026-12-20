@@ -264,9 +264,9 @@ mod tests {
     #[test]
     fn ocr_bill_ignores_account_contract_and_date_numbers() {
         let cfg = AppConfigs::from_json_strs(
-            include_str!("../../../config/test_card_bins.json"),
-            include_str!("../../../config/test_notification_rules.json"),
-            include_str!("../../../config/test_engine_limits.json"),
+            include_str!("../../../config/card_bins.json"),
+            include_str!("../../../config/notification_rules.json"),
+            include_str!("../../../config/engine_limits.json"),
         )
         .unwrap();
         let db = EncryptedStorage::open(":memory:", &[0x31u8; 32]).unwrap();

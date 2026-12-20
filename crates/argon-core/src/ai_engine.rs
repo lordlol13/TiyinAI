@@ -1256,9 +1256,9 @@ mod tests {
     #[test]
     fn prompt_injection_short_circuits_before_invoking_tier1_llm() {
         let cfg = AppConfigs::from_json_strs(
-            include_str!("../../../config/test_card_bins.json"),
-            include_str!("../../../config/test_notification_rules.json"),
-            include_str!("../../../config/test_engine_limits.json"),
+            include_str!("../../../config/card_bins.json"),
+            include_str!("../../../config/notification_rules.json"),
+            include_str!("../../../config/engine_limits.json"),
         )
         .unwrap();
         let storage =

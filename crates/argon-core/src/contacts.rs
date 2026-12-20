@@ -579,7 +579,7 @@ mod tests {
     use crate::storage::EncryptedStorage;
 
     fn test_bins() -> CardBinsConfig {
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap()
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap()
     }
 
     #[test]
@@ -659,7 +659,7 @@ mod tests {
             EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
         let bins = test_bins();
         let limits: crate::config::EngineLimitsConfig =
-            serde_json::from_str(include_str!("../../../config/test_engine_limits.json")).unwrap();
+            serde_json::from_str(include_str!("../../../config/engine_limits.json")).unwrap();
 
         // Reject empty display name or empty token
         assert!(matches!(

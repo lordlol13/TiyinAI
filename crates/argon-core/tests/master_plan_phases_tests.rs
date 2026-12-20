@@ -33,9 +33,9 @@ fn new_test_engine() -> ArgonEngine {
     ArgonEngine::new(
         ":memory:".to_string(),
         b"0123456789abcdef0123456789abcdef".to_vec(),
-        include_str!("../../../config/test_card_bins.json").to_string(),
-        include_str!("../../../config/test_notification_rules.json").to_string(),
-        include_str!("../../../config/test_engine_limits.json").to_string(),
+        include_str!("../../../config/card_bins.json").to_string(),
+        include_str!("../../../config/notification_rules.json").to_string(),
+        include_str!("../../../config/engine_limits.json").to_string(),
     )
     .expect("Test ArgonEngine must initialize")
 }
@@ -310,8 +310,8 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
     let engine = ArgonEngine::new(
         ":memory:".to_string(),
         b"0123456789abcdef0123456789abcdef".to_vec(),
-        include_str!("../../../config/test_card_bins.json").to_string(),
-        include_str!("../../../config/test_notification_rules.json").to_string(),
+        include_str!("../../../config/card_bins.json").to_string(),
+        include_str!("../../../config/notification_rules.json").to_string(),
         limits_with_fail.to_string(),
     )
     .unwrap();
@@ -990,9 +990,9 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
     let engine = ArgonEngine::new(
         db_path_str.clone(),
         key_bytes.clone(),
-        include_str!("../../../config/test_card_bins.json").to_string(),
-        include_str!("../../../config/test_notification_rules.json").to_string(),
-        include_str!("../../../config/test_engine_limits.json").to_string(),
+        include_str!("../../../config/card_bins.json").to_string(),
+        include_str!("../../../config/notification_rules.json").to_string(),
+        include_str!("../../../config/engine_limits.json").to_string(),
     )
     .unwrap();
 

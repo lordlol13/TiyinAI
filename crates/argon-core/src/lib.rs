@@ -1327,9 +1327,9 @@ mod concurrency_tests {
             ArgonCore::new(
                 ":memory:".to_string(),
                 b"0123456789abcdef0123456789abcdef".to_vec(),
-                include_str!("../../../config/test_card_bins.json").to_string(),
-                include_str!("../../../config/test_notification_rules.json").to_string(),
-                include_str!("../../../config/test_engine_limits.json").to_string(),
+                include_str!("../../../config/card_bins.json").to_string(),
+                include_str!("../../../config/notification_rules.json").to_string(),
+                include_str!("../../../config/engine_limits.json").to_string(),
             )
             .expect("ArgonCore init"),
         );

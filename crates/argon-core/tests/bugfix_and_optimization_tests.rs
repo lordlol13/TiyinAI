@@ -187,7 +187,7 @@ fn test_search_transactions_filters_safely_including_like_wildcards() {
 fn test_bilingual_cyrillic_and_latin_uzbek_contact_resolution() {
     let storage = EncryptedStorage::open(":memory:", &[0x77u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
     add_contact_with_aliases(
         storage.conn(),
@@ -224,7 +224,7 @@ fn test_bilingual_cyrillic_and_latin_uzbek_contact_resolution() {
 fn test_cyrillic_search_and_duplicate_last4_card_isolation() {
     let mut storage = EncryptedStorage::open(":memory:", &[0x55u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
     let card1 = argon_core::card::add_user_card(
         storage.conn(),
@@ -285,7 +285,7 @@ fn test_cyrillic_search_and_duplicate_last4_card_isolation() {
 fn test_card_rejects_negative_balance_and_promotes_default_on_delete() {
     let storage = EncryptedStorage::open(":memory:", &[0x56u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
     let err = argon_core::card::add_user_card(
         storage.conn(),
@@ -327,7 +327,7 @@ fn test_card_rejects_negative_balance_and_promotes_default_on_delete() {
 fn test_wipe_preserves_confirmation_pubkey_and_p256_spki_prefix_checked() {
     let storage = EncryptedStorage::open(":memory:", &[0x57u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
     let mut fake_spki = [0u8; 91];
     fake_spki[0..27].copy_from_slice(&argon_core::ecdsa_p256::P256_SPKI_PREFIX);
@@ -415,9 +415,9 @@ fn test_fail_closed_ecdsa_rejects_unregistered_pubkey_and_accepts_registered_sig
     let core = argon_core::ArgonCore::new(
         ":memory:".to_string(),
         b"0123456789abcdef0123456789abcdef".to_vec(),
-        include_str!("../../../config/test_card_bins.json").to_string(),
-        include_str!("../../../config/test_notification_rules.json").to_string(),
-        include_str!("../../../config/test_engine_limits.json").to_string(),
+        include_str!("../../../config/card_bins.json").to_string(),
+        include_str!("../../../config/notification_rules.json").to_string(),
+        include_str!("../../../config/engine_limits.json").to_string(),
     )
     .unwrap();
 
@@ -488,9 +488,9 @@ fn test_fail_closed_ecdsa_rejects_unregistered_pubkey_and_accepts_registered_sig
 #[test]
 fn test_delete_user_card_with_executed_pending_tx_and_linked_chat_item() {
     let cfg = argon_core::config::AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
     let mut storage = EncryptedStorage::open(":memory:", &[0x62u8; 32]).unwrap();
@@ -622,9 +622,9 @@ fn test_delete_user_card_with_executed_pending_tx_and_linked_chat_item() {
 #[test]
 fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragmas() {
     let cfg = argon_core::config::AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
     let key = &[0x63u8; 32];
@@ -787,7 +787,7 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
 fn test_search_transactions_cyrillic_wildcards_and_sql_limit() {
     let mut storage = EncryptedStorage::open(":memory:", &[0x64u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
     let card = argon_core::card::add_user_card(
         storage.conn(),
         &bins,
@@ -893,7 +893,7 @@ fn test_v1_indexes_created_and_existing_db_backfilled_idempotently() {
 fn test_analytics_category_spend_sql_filter_matches_summary() {
     let mut storage = EncryptedStorage::open(":memory:", &[0x66u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
     let card = argon_core::card::add_user_card(
         storage.conn(),
         &bins,
@@ -970,9 +970,9 @@ fn test_recurring_bill_advances_next_due_at_on_payment() {
     use chrono::{Datelike, FixedOffset, TimeZone, Utc};
 
     let cfg = argon_core::config::AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
     let mut storage = EncryptedStorage::open(":memory:", &[0x67u8; 32]).unwrap();
@@ -1059,9 +1059,9 @@ fn test_recurring_bill_advances_next_due_at_on_payment() {
 #[test]
 fn test_card_inspect_luhn_13_to_19_add_first_default_and_adjacent_pan_masking() {
     let cfg = argon_core::config::AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
 
@@ -1104,7 +1104,7 @@ fn test_card_inspect_luhn_13_to_19_add_first_default_and_adjacent_pan_masking() 
 fn test_contacts_bulk_token_intersection_and_kinship_forms() {
     let storage = EncryptedStorage::open(":memory:", &[0x69u8; 32]).unwrap();
     let bins: CardBinsConfig =
-        serde_json::from_str(include_str!("../../../config/test_card_bins.json")).unwrap();
+        serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
     add_contact_with_aliases(
         storage.conn(),
@@ -1183,9 +1183,9 @@ fn test_contacts_bulk_token_intersection_and_kinship_forms() {
 #[test]
 fn test_savings_deposit_rejects_unknown_goal_and_wipe_cleans_experimental_tables() {
     let cfg = argon_core::config::AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
     let storage = EncryptedStorage::open(":memory:", &[0x6au8; 32]).unwrap();

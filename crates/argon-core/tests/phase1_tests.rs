@@ -22,9 +22,9 @@ use rusqlite::params;
 
 fn load_mvp_configs() -> AppConfigs {
     AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
-        include_str!("../../../config/test_notification_rules.json"),
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/card_bins.json"),
+        include_str!("../../../config/notification_rules.json"),
+        include_str!("../../../config/engine_limits.json"),
     )
     .expect("MVP test configs must parse")
 }
@@ -553,9 +553,9 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
     let core = argon_core::ArgonCore::new(
         ":memory:".to_string(),
         b"0123456789abcdef0123456789abcdef".to_vec(),
-        include_str!("../../../config/test_card_bins.json").to_string(),
-        include_str!("../../../config/test_notification_rules.json").to_string(),
-        include_str!("../../../config/test_engine_limits.json").to_string(),
+        include_str!("../../../config/card_bins.json").to_string(),
+        include_str!("../../../config/notification_rules.json").to_string(),
+        include_str!("../../../config/engine_limits.json").to_string(),
     )
     .unwrap();
 
@@ -770,9 +770,9 @@ fn test_f0_8_invalid_regex_in_notification_rules_fails_at_init() {
         "category_rules": []
     }"#;
     let res = AppConfigs::from_json_strs(
-        include_str!("../../../config/test_card_bins.json"),
+        include_str!("../../../config/card_bins.json"),
         broken_notifications,
-        include_str!("../../../config/test_engine_limits.json"),
+        include_str!("../../../config/engine_limits.json"),
     );
     assert!(matches!(res, Err(CoreError::ConfigError { .. })));
 }
@@ -790,9 +790,9 @@ fn test_f0_10_schema_migration_user_version_v1() {
         let core = argon_core::ArgonEngine::new(
             path_str.clone(),
             key.to_vec(),
-            include_str!("../../../config/test_card_bins.json").to_string(),
-            include_str!("../../../config/test_notification_rules.json").to_string(),
-            include_str!("../../../config/test_engine_limits.json").to_string(),
+            include_str!("../../../config/card_bins.json").to_string(),
+            include_str!("../../../config/notification_rules.json").to_string(),
+            include_str!("../../../config/engine_limits.json").to_string(),
         )
         .unwrap();
         let info = core.core_info();
@@ -1054,10 +1054,10 @@ mod experimental_tests {
     #[test]
     fn test_goals_investments_and_qr_ocr_bills_end_to_end() {
         let cfg = AppConfigs::from_all_json_strs(
-            include_str!("../../../config/test_card_bins.json"),
-            include_str!("../../../config/test_notification_rules.json"),
-            include_str!("../../../config/test_engine_limits.json"),
-            include_str!("../../../config/test_investment_products.json"),
+            include_str!("../../../config/card_bins.json"),
+            include_str!("../../../config/notification_rules.json"),
+            include_str!("../../../config/engine_limits.json"),
+            include_str!("../../../config/investment_products.json"),
         )
         .unwrap();
         let key = b"0123456789abcdef0123456789abcdef";

@@ -636,9 +636,9 @@ mod tests {
     #[test]
     fn incoming_bill_masks_pan_and_classify_normalizes_yo() {
         let mut cfg = AppConfigs::from_json_strs(
-            include_str!("../../../config/test_card_bins.json"),
-            include_str!("../../../config/test_notification_rules.json"),
-            include_str!("../../../config/test_engine_limits.json"),
+            include_str!("../../../config/card_bins.json"),
+            include_str!("../../../config/notification_rules.json"),
+            include_str!("../../../config/engine_limits.json"),
         )
         .unwrap();
         cfg.notifications
