@@ -8,19 +8,20 @@ import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.BadPaddingException
 
-/**
- * Detects unrecoverable Android Keystore / wrapped SQLCipher key failures and performs a
- * user-confirmed local data wipe so the app can re-initialize cleanly.
- */
 object KeystoreRecoveryHelper {
     private const val SECURE_PREFS_NAME = "argon_secure_prefs"
-    private const val CLOUD_PREFS_NAME = "argon_cloud_ai"
-    private const val APP_LOCK_PREFS_NAME = "argon_app_lock"
+    private const val CLOUD_PREFS_NAME = "argon_ai_cloud_prefs"
+    private const val LEGACY_CLOUD_PREFS_NAME = "argon_cloud_ai"
+    private const val APP_LOCK_PREFS_NAME = "argon_app_lock_prefs"
+    private const val LEGACY_APP_LOCK_PREFS_NAME = "argon_app_lock"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
     private val KEYSTORE_ALIASES = listOf(
         "argon_sqlcipher_wrap_key_v1",
         "argon_cloud_key_wrap_v1",
+        "argon_tx_confirm_p256_v1",
+        "argon_tx_confirm_userauth_p256_v2",
+        "argon_tx_confirm_bio_p256_v1",
     )
 
     private val DB_FILENAMES = listOf(
@@ -65,7 +66,15 @@ object KeystoreRecoveryHelper {
             }
         }
 
-        for (prefsName in listOf(SECURE_PREFS_NAME, CLOUD_PREFS_NAME, APP_LOCK_PREFS_NAME)) {
+        for (
+            prefsName in listOf(
+                SECURE_PREFS_NAME,
+                CLOUD_PREFS_NAME,
+                LEGACY_CLOUD_PREFS_NAME,
+                APP_LOCK_PREFS_NAME,
+                LEGACY_APP_LOCK_PREFS_NAME,
+            )
+        ) {
             val cleared = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
                 .edit()
                 .clear()

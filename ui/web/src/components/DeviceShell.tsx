@@ -21,10 +21,6 @@ export function detectDevicePlatform(): DevicePlatform {
     : 'ios';
 }
 
-/**
- * Shared edge-to-edge APK container on mobile/Android WebView and centered phone frame on desktop.
- * Keeps `TiyinMainApp` decoupled from the 3D WebGL onboarding bundle.
- */
 export function DeviceShell({
   platform,
   statusBarTone = 'dark',

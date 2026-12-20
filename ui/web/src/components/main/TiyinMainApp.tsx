@@ -88,7 +88,6 @@ export function TiyinMainApp({
     nonce: number;
   } | null>(null);
 
-  // Coin short-tap 360° flip & long-press (>= 320ms) global voice overlay state
   const [coinFlipKey, setCoinFlipKey] = useState(0);
   const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false);
   const [closeSubViewNonce, setCloseSubViewNonce] = useState(0);
@@ -97,7 +96,6 @@ export function TiyinMainApp({
   const coinTapTimerRef = useRef<number | null>(null);
   const activeCardIdRef = useRef<string | null>(null);
 
-  // Spring-gliding bottom nav capsule geometry refs
   const navTrackRef = useRef<HTMLDivElement | null>(null);
   const navBtnRefs = useRef<Record<NavTabKey, HTMLButtonElement | null>>({
     wallet: null,
@@ -145,7 +143,6 @@ export function TiyinMainApp({
       const next = await fetchAnalyticsApi();
       setAnalytics(next);
     } catch {
-      // Analytics remains resilient using mapped transactions
     }
   }, []);
 
@@ -201,7 +198,6 @@ export function TiyinMainApp({
           navigateTo('chat');
         }
       } catch {
-        // ignore invalid payload
       }
     };
     return () => {
@@ -315,6 +311,21 @@ export function TiyinMainApp({
       });
       applyArgonState(res.state);
       void refreshAnalytics();
+      return {
+        kind: res.kind,
+        transfer_state: res.transfer_state,
+        demo_mode: res.demo_mode,
+        execution_mode: res.execution_mode,
+        handoff_status: res.handoff_status,
+        handoff_bank: res.handoff_bank,
+        handoff_message: res.handoff_message,
+        bank_launched: res.bank_launched,
+        settlement_verified: res.settlement_verified,
+        installed_banks: res.installed_banks,
+        already_executed: res.already_executed,
+        already_submitted: res.already_submitted,
+        summary_ru: res.summary_ru,
+      };
     },
     [applyArgonState, refreshAnalytics],
   );
@@ -385,7 +396,6 @@ export function TiyinMainApp({
     setVoiceCommandDraft(null);
   }, []);
 
-  // Signature 1 Tiyin Coin Interactions: Short Tap -> 360° Y-flip into Chat | Long Press >= 320ms -> Floating Voice Overlay
   const handleCoinPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (voiceHoldTimerRef.current !== null) {
       window.clearTimeout(voiceHoldTimerRef.current);
@@ -394,7 +404,6 @@ export function TiyinMainApp({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic events
     }
 
     voiceHoldTimerRef.current = window.setTimeout(() => {
@@ -410,8 +419,6 @@ export function TiyinMainApp({
       const trimmed = spokenText?.trim();
       if (trimmed) {
         setVoiceCommandDraft(trimmed);
-      } else {
-        setChatTrigger('voice_papa');
       }
       navigateTo('chat');
     },
@@ -422,7 +429,6 @@ export function TiyinMainApp({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
-      // Ignore
     }
     if (voiceHoldTimerRef.current !== null) {
       window.clearTimeout(voiceHoldTimerRef.current);
@@ -435,7 +441,6 @@ export function TiyinMainApp({
       return;
     }
 
-    // Short Tap -> Crisp 360° Y-flip on coin, then smoothly open Tiyin Chat
     setCoinFlipKey((k) => k + 1);
     if (coinTapTimerRef.current !== null) {
       window.clearTimeout(coinTapTimerRef.current);
@@ -514,7 +519,6 @@ export function TiyinMainApp({
         </div>
       ) : active ? (
         <>
-          {/* Fluid Screen Transition Stage */}
           <div
             style={{
               filter: voiceOverlayOpen ? 'blur(8px)' : 'blur(0px)',
@@ -525,7 +529,6 @@ export function TiyinMainApp({
             }}
             className="relative h-full w-full"
           >
-            {/* Screen 1: Кошелёк */}
             <div
               aria-hidden={screen !== 'wallet'}
               className={`absolute inset-0 transition-all duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -563,7 +566,6 @@ export function TiyinMainApp({
               />
             </div>
 
-            {/* Screen 2: История */}
             <div
               aria-hidden={screen !== 'transactions'}
               className={`absolute inset-0 transition-all duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -584,7 +586,6 @@ export function TiyinMainApp({
               />
             </div>
 
-            {/* Screen 3: Переводы */}
             <div
               aria-hidden={screen !== 'transfer'}
               className={`absolute inset-0 transition-all duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -596,6 +597,7 @@ export function TiyinMainApp({
               <MainTransferScreen
                 platform={platform}
                 isNativeAndroid={isNativeAndroid}
+                railMode={railMode}
                 cards={cards}
                 activeCardIndex={activeCardIndex}
                 contacts={contacts}
@@ -608,7 +610,6 @@ export function TiyinMainApp({
               />
             </div>
 
-            {/* Screen 3.5: Аналитика (Lazy-loaded Recharts chunk) */}
             <div
               aria-hidden={screen !== 'analytics'}
               className={`absolute inset-0 transition-all duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -641,7 +642,6 @@ export function TiyinMainApp({
               )}
             </div>
 
-            {/* Screen 4: Tiyin AI Chat */}
             <div
               aria-hidden={screen !== 'chat'}
               className={`absolute inset-0 transition-all duration-[310ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -653,6 +653,7 @@ export function TiyinMainApp({
               <MainTiyinChatScreen
                 platform={platform}
                 isNativeAndroid={isNativeAndroid}
+                railMode={railMode}
                 cards={cards}
                 activeCardIndex={activeCardIndex}
                 initialTrigger={chatTrigger}
@@ -665,7 +666,6 @@ export function TiyinMainApp({
             </div>
           </div>
 
-          {/* Soft Bottom White Fade + Floating 3-Tab Bottom Pill */}
           <div
             aria-hidden={!showFloatingTabBar}
             className={`pointer-events-none absolute inset-x-0 bottom-0 z-[46] transition-all duration-[260ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -763,7 +763,6 @@ export function TiyinMainApp({
             </nav>
           </div>
 
-          {/* Signature Long-Press 1 Tiyin Coin Floating Voice Overlay */}
           <VoiceCoinOverlay
             open={voiceOverlayOpen}
             onReleaseComplete={completeVoiceDropToChat}
@@ -772,7 +771,6 @@ export function TiyinMainApp({
         </>
       ) : null}
 
-      {/* Subtle iOS Home Indicator (Desktop frame only) */}
       {!isNativeAndroid && platform === 'ios' && (
         <div
           aria-hidden="true"

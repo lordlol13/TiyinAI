@@ -35,10 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * Нативный Jetpack Compose рендерер поверхностей A2UI v0.8 (`A2UiSurfaceStore`).
- * Рендерит плоскую карту компонентов (`surfaceUpdate`) с реактивным разрешением путей `dataModelUpdate`.
- */
 @Composable
 fun A2UiSurfaceView(
     store: A2UiSurfaceStore,

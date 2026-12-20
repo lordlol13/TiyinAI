@@ -131,7 +131,6 @@ internal fun WalletScreen(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Top colored container
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,7 +142,6 @@ internal fun WalletScreen(
                     )
                 )
         ) {
-            // Top Row: Profile Avatar -> Settings/Privacy & Voice Guard | Right: Transactions Search
             val openSettingsCd = stringResource(R.string.cd_open_settings)
             val searchTxCd = stringResource(R.string.cd_search_transactions)
             Row(
@@ -234,7 +232,6 @@ internal fun WalletScreen(
                 }
             }
 
-            // Balance hero block
             val totalBalanceLabel = stringResource(R.string.wallet_total_balance_demo)
             val depositCd = stringResource(R.string.cd_deposit)
             val quickParseCd = stringResource(R.string.cd_quick_parse)
@@ -287,7 +284,6 @@ internal fun WalletScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Real Monthly Spend Pill (no hardcoded fake percentages!)
                 val monthlySpendLabel = stringResource(
                     R.string.wallet_monthly_spend,
                     Money.formatTiyinToUzs(monthlySpendTiyin)
@@ -314,7 +310,6 @@ internal fun WalletScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Wired Quick Actions: Deposit, Quick Parse, Pay
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
@@ -372,7 +367,6 @@ internal fun WalletScreen(
             }
         }
 
-        // 2. Interactive 3D Card Stack
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -388,7 +382,6 @@ internal fun WalletScreen(
             )
         }
 
-        // 3. Bottom white shelf: Proactive Assistant Alert + Recent Transactions
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -538,7 +531,6 @@ internal fun WalletScreen(
             }
         }
 
-        // 4. Floating Navigation Dock
         val tabWalletCd = stringResource(R.string.cd_tab_wallet)
         val tabTransactionsCd = stringResource(R.string.cd_tab_transactions)
         val tabAssistantCd = stringResource(R.string.cd_tab_assistant)
@@ -562,7 +554,6 @@ internal fun WalletScreen(
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Tab 1: Wallet
                 Box(
                     modifier = Modifier
                         .size(43.dp)
@@ -584,7 +575,6 @@ internal fun WalletScreen(
                     )
                 }
 
-                // Tab 2: History (Transactions & Spend Analytics)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -598,7 +588,6 @@ internal fun WalletScreen(
                     Text("🕒", fontSize = 22.sp)
                 }
 
-                // Tab 3: AI Assistant & Scheduled Bills
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -612,7 +601,6 @@ internal fun WalletScreen(
                     Text("✦", fontSize = 28.sp, color = Color(0xFF6536A5), fontWeight = FontWeight.Bold)
                 }
 
-                // Tab 4: Pay / Transfer
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -629,7 +617,6 @@ internal fun WalletScreen(
         }
     }
 
-    // Deposit Dialog (Incoming Demo Transfer)
     if (showDepositDialog && activeCard != null) {
         AlertDialog(
             onDismissRequest = { showDepositDialog = false },
@@ -690,7 +677,6 @@ internal fun WalletScreen(
         )
     }
 
-    // Quick Parse / Share Receipt Dialog
     if (showQuickParseDialog) {
         AlertDialog(
             onDismissRequest = { showQuickParseDialog = false },

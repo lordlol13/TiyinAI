@@ -68,7 +68,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
               }`
         }`}
       >
-        {/* Crisp Solid iOS Input Accessory Toolbar (Zero backdrop-filter over WebGL!) */}
         <div className="h-[40px] shrink-0 bg-[#F2F2F7] border-t border-black/10 px-4 flex items-center justify-between">
           <span className="text-[13px] font-medium text-[#6E6E73]">{hintLabel}</span>
           <button
@@ -81,7 +80,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           </button>
         </div>
 
-        {/* Classic iOS Numeric Key Grid */}
         <div className="flex-1 bg-[#CFD3D9] px-[6px] pt-[7px] pb-[26px] grid grid-cols-3 grid-rows-4 gap-[6px]">
           {IOS_KEYS.map((k) => (
             <button
@@ -101,10 +99,8 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             </button>
           ))}
 
-          {/* Bottom-left empty spacer matching native iOS Number Pad */}
           <div aria-hidden="true" />
 
-          {/* Bottom-center 0 key */}
           <button
             type="button"
             onMouseDown={preventBlur}
@@ -115,7 +111,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             <span className="text-[22px] font-normal leading-none text-[#000000]">0</span>
           </button>
 
-          {/* Bottom-right iOS Backspace Key */}
           <button
             type="button"
             onMouseDown={preventBlur}
@@ -143,7 +138,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
     );
   }
 
-  // Android — Gboard Material You Numeric Pad
   return (
     <div
       data-testid="native-keyboard"
@@ -158,7 +152,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             }`
       }`}
     >
-      {/* Subtle Material You Toolbar */}
       <div className="h-[38px] shrink-0 bg-[#F3F5F9] border-t border-black/6 px-4 flex items-center justify-between">
         <span className="text-[12.5px] font-medium text-[#5F6368]">{hintLabel}</span>
         <button
@@ -180,7 +173,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
         </button>
       </div>
 
-      {/* Material You Pill-Shaped Numeric Grid */}
       <div className="flex-1 bg-[#E9EEF6] px-[10px] pt-[8px] pb-[20px] grid grid-cols-3 grid-rows-4 gap-[7px]">
         {ANDROID_TOP_KEYS.map((digit) => (
           <button
@@ -195,7 +187,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           </button>
         ))}
 
-        {/* Bottom-left Soft Tonal-Blue Backspace */}
         <button
           type="button"
           onMouseDown={preventBlur}
@@ -219,7 +210,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           </svg>
         </button>
 
-        {/* Bottom-center 0 Pill Key */}
         <button
           type="button"
           onMouseDown={preventBlur}
@@ -230,7 +220,6 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           <span className="text-[22px] font-normal leading-none text-[#1F1F1F]">0</span>
         </button>
 
-        {/* Bottom-right Soft Tonal-Blue Done/Next Action Key */}
         <button
           type="button"
           onMouseDown={preventBlur}

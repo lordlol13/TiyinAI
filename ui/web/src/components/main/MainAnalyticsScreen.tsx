@@ -141,7 +141,6 @@ export function MainAnalyticsScreen({
       style={{ backgroundImage: theme.historyTopTint }}
       className="flex h-full w-full flex-col bg-[#FAFAFC]"
     >
-      {/* Top Bar */}
       <div className={`flex shrink-0 items-center justify-between px-4 ${topInsetClass}`}>
         <button
           type="button"
@@ -168,7 +167,6 @@ export function MainAnalyticsScreen({
         </button>
       </div>
 
-      {/* Black Card-Selector Pill */}
       <div className="mt-2.5 flex shrink-0 justify-center px-5">
         <button
           type="button"
@@ -185,7 +183,6 @@ export function MainAnalyticsScreen({
         </button>
       </div>
 
-      {/* Scrollable Analytics Content */}
       <div
         key={`analytics-visit-${visitKey}`}
         data-testid="analytics-scroll-container"

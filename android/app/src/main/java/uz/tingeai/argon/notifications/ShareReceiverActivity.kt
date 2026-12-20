@@ -7,12 +7,6 @@ import android.os.Bundle
 import uz.tingeai.argon.MainActivity
 import java.util.Locale
 
-/**
- * F3.8 / I-06: Канал «Поделиться текстом SMS / Telegram / WhatsApp / чека в Tiyin» (`ACTION_SEND text/plain`).
- * Всегда передаёт текст как черновик в открываемый UI `MainActivity` (`EXTRA_SHARED_*`),
- * чтобы пользователь явно подтвердил операцию перед записью в книгу или платежом.
- * Никогда не вызывает `ingestSharedText` или загрузку/инференс LLM напрямую.
- */
 class ShareReceiverActivity : Activity() {
     companion object {
         const val EXTRA_SHARED_MESSAGE_TEXT = "uz.tingeai.argon.EXTRA_SHARED_MESSAGE_TEXT"

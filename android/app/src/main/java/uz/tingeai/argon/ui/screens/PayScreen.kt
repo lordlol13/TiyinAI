@@ -324,7 +324,6 @@ internal fun PayScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Real UZS display & active card balance
                     Text(
                         text = Money.formatTiyinToUzs(amountTiyin),
                         fontSize = 36.sp,
@@ -351,7 +350,6 @@ internal fun PayScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Quick UZS preset chips
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -383,7 +381,6 @@ internal fun PayScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Clickable / Editable Note
                     val addCommentLabel = stringResource(R.string.pay_add_comment)
                     if (showNoteEditor) {
                         OutlinedTextField(
@@ -557,7 +554,6 @@ internal fun PayScreen(
         }
     }
 
-    // Contacts Management Modal
     if (showContactsManager) {
         var newName by remember { mutableStateOf("") }
         var newPan by remember { mutableStateOf("") }

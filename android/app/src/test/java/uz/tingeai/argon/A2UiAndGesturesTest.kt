@@ -24,14 +24,7 @@ import uz.tingeai.argon.ui.a2ui.A2UiProposalMapper
 import uz.tingeai.argon.ui.a2ui.A2UiSurfaceStore
 import uz.tingeai.argon.ui.components.GesturePhysics
 
-/**
- * Pure-JVM unit tests for declarative A2UI v0.8 state/mapping and /gestures physics.
- */
 class A2UiAndGesturesTest {
-
-    // =========================================================================
-    // 1. A2UiSurfaceStore (v0.8 protocol state, JSON Pointer, actions)
-    // =========================================================================
 
     @Test
     fun surfaceStoreAppliesLifecycleMessagesAndResolvesPointers() {
@@ -93,18 +86,15 @@ class A2UiAndGesturesTest {
         assertEquals("Алишер", store.getPath("s-1", "/user/name"))
         assertEquals("Алишер", store.resolveBoundString("s-1", A2UiBoundValue.Path("/user/name")))
 
-        // Two-way TextField write updates data model & increments revision
         val revBeforeInput = store.revision
         store.setPath("s-1", "/form/note", "За обед")
         assertTrue(store.revision > revBeforeInput)
         assertEquals("За обед", store.getPath("s-1", "/form/note"))
 
-        // JSON Pointer escaping (~1 -> /, ~0 -> ~)
         assertEquals(listOf("a/b", "c~d"), A2UiSurfaceStore.parsePointerSegments("/a~1b/c~0d"))
         store.setPath("s-1", "/meta/a~1b", "escaped")
         assertEquals("escaped", store.getPath("s-1", "/meta/a~1b"))
 
-        // Action payload resolves both path and literal bindings
         val btnKind = surface.components["btn"]!!.kind as A2UiComponentKind.Button
         val userAction = store.buildUserAction("s-1", "btn", btnKind.action, nowMs = 123456789L)
         assertEquals("submit_form", userAction.name)
@@ -116,7 +106,6 @@ class A2UiAndGesturesTest {
         assertEquals(true, userAction.context["static_flag"])
         assertEquals(2, userAction.context["attempt"])
 
-        // DeleteSurface removes the surface cleanly
         store.applyMessages(listOf(A2UiMessage.DeleteSurface("s-1")))
         assertNull(store.getSurface("s-1"))
     }
@@ -199,10 +188,6 @@ class A2UiAndGesturesTest {
         assertNull(store.getSurface("json-surf"))
     }
 
-    // =========================================================================
-    // 2. A2UiProposalMapper (all 5 CommandProposal variants + ChatItem)
-    // =========================================================================
-
     @Test
     fun proposalMapperPaymentProposedRespectsBiometricAndVoiceOptions() {
         val bioTx = PendingTransaction(
@@ -212,7 +197,7 @@ class A2UiAndGesturesTest {
             recipientContactId = "c-1",
             recipientDisplay = "Алишер",
             recipientToken = "tok-1",
-            amountTiyin = 25_000_000L, // 250 000 сум (> 100k -> bio required)
+            amountTiyin = 25_000_000L,
             currency = "UZS",
             requiresBiometric = true,
             payloadHash = "hash-bio",
@@ -244,7 +229,7 @@ class A2UiAndGesturesTest {
 
         val smallTx = bioTx.copy(
             id = "tx-small",
-            amountTiyin = 5_000_000L, // 50 000 сум (<= 100k -> bio optional)
+            amountTiyin = 5_000_000L,
             requiresBiometric = false,
             payloadHash = "hash-small"
         )
@@ -270,7 +255,6 @@ class A2UiAndGesturesTest {
     fun proposalMapperHandlesBillDisambiguationSpendClarificationAndChatItem() {
         val store = A2UiSurfaceStore()
 
-        // 1) BillScheduleProposed
         store.applyMessages(
             A2UiProposalMapper.fromCommandProposal(
                 surfaceId = "bill",
@@ -293,7 +277,6 @@ class A2UiAndGesturesTest {
         assertEquals(4_500_000L, billAct.context["amount_tiyin"])
         assertEquals(15, billAct.context["due_day_of_month"])
 
-        // 2) Disambiguation
         store.applyMessages(
             A2UiProposalMapper.fromCommandProposal(
                 surfaceId = "disambig",
@@ -318,7 +301,6 @@ class A2UiAndGesturesTest {
         assertEquals("переведи тимуру 30000", cand0Act.context["raw_command_ru"])
         assertNotNull(store.getSurface("disambig")!!.components["cand_btn_1"])
 
-        // 3) SpendSummary
         store.applyMessages(
             A2UiProposalMapper.fromCommandProposal(
                 surfaceId = "spend",
@@ -333,7 +315,6 @@ class A2UiAndGesturesTest {
         assertEquals("Категория: Еда", store.getPath("spend", "/proposal/category"))
         assertEquals("Траты за неделю в категории Еда", store.getPath("spend", "/proposal/summary"))
 
-        // 4) NeedsClarification
         store.applyMessages(
             A2UiProposalMapper.fromCommandProposal(
                 surfaceId = "clarify",
@@ -345,7 +326,6 @@ class A2UiAndGesturesTest {
         )
         assertEquals("Укажите сумму перевода в сумах.", store.getPath("clarify", "/proposal/question"))
 
-        // 5) ChatItem (BILL_DUE_SOON shows pay_btn alongside snooze/dismiss/suppress)
         val chatItem = ChatItem(
             id = "ci-42",
             role = "assistant",
@@ -377,23 +357,16 @@ class A2UiAndGesturesTest {
         )
     }
 
-    // =========================================================================
-    // 3. GesturePhysics (/gestures pure-JVM math invariants)
-    // =========================================================================
-
     @Test
     fun gesturePhysicsRubberBandIsOddSymmetricBoundedAndSafe() {
         val dim = 320f
         val dPos = GesturePhysics.rubberBand(200f, dim)
         val dNeg = GesturePhysics.rubberBand(-200f, dim)
 
-        // Odd symmetry: rubberBand(-d) == -rubberBand(d)
         assertEquals(-dPos, dNeg, 1e-4f)
-        // Strict damping below original displacement and asymptote dimension
         assertTrue(dPos > 0f && dPos < 200f && dPos < dim)
         assertTrue(GesturePhysics.rubberBand(100_000f, dim) < dim)
 
-        // Degenerate / non-finite inputs never produce NaN/Infinity
         assertEquals(0f, GesturePhysics.rubberBand(0f, dim), 1e-6f)
         assertEquals(0f, GesturePhysics.rubberBand(50f, 0f), 1e-6f)
         assertEquals(0f, GesturePhysics.rubberBand(50f, -100f), 1e-6f)
@@ -404,14 +377,12 @@ class A2UiAndGesturesTest {
 
     @Test
     fun gesturePhysicsDragProgressMomentumAndLerp() {
-        // Drag progress clamps to [0, 1] and handles invalid thresholds safely
         assertEquals(0f, GesturePhysics.computeDragProgress(0f, 200f), 1e-6f)
         assertEquals(0.5f, GesturePhysics.computeDragProgress(-100f, 200f), 1e-6f)
         assertEquals(1f, GesturePhysics.computeDragProgress(500f, 200f), 1e-6f)
         assertEquals(0f, GesturePhysics.computeDragProgress(100f, 0f), 1e-6f)
         assertEquals(0f, GesturePhysics.computeDragProgress(Float.NaN, 200f), 1e-6f)
 
-        // Distance threshold commit
         assertTrue(
             GesturePhysics.shouldCommitSwipe(
                 distance = 120f,
@@ -420,7 +391,6 @@ class A2UiAndGesturesTest {
                 velocityThresholdPxPerSec = 500f
             )
         )
-        // Momentum commit with short displacement when |velocity| > threshold
         assertTrue(
             GesturePhysics.shouldCommitSwipe(
                 distance = 24f,
@@ -429,7 +399,6 @@ class A2UiAndGesturesTest {
                 velocityThresholdPxPerSec = 500f
             )
         )
-        // Below both thresholds -> snap back
         assertFalse(
             GesturePhysics.shouldCommitSwipe(
                 distance = 24f,
@@ -439,7 +408,6 @@ class A2UiAndGesturesTest {
             )
         )
 
-        // Linear interpolation clamps fraction into [0, 1]
         assertEquals(10f, GesturePhysics.lerpFloat(10f, 30f, -0.5f), 1e-5f)
         assertEquals(20f, GesturePhysics.lerpFloat(10f, 30f, 0.5f), 1e-5f)
         assertEquals(30f, GesturePhysics.lerpFloat(10f, 30f, 1.5f), 1e-5f)

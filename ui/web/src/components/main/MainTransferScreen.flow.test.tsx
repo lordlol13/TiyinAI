@@ -28,8 +28,6 @@ const CONTACTS: TransferRecipient[] = [
   },
 ];
 
-// A short tap runs the 380 ms fill animation, confirms 240 ms after it completes and resets the
-// button 950 ms after completing (~1.33 s after the tap); wait out the whole sequence.
 async function tapSubmit(button: HTMLButtonElement) {
   await act(async () => {
     fireEvent.pointerDown(button);
@@ -65,7 +63,6 @@ describe('MainTransferScreen flows', () => {
     const submitBtn = screen.getByTestId('transfer-submit-btn') as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
 
-    // Enter 600000 (> 500000 balance)
     fireEvent.click(screen.getByTestId('transfer-key-6'));
     for (let i = 0; i < 5; i++) {
       fireEvent.click(screen.getByTestId('transfer-key-0'));
@@ -106,7 +103,6 @@ describe('MainTransferScreen flows', () => {
       />,
     );
 
-    // Enter 50000
     fireEvent.click(screen.getByTestId('transfer-key-5'));
     for (let i = 0; i < 4; i++) {
       fireEvent.click(screen.getByTestId('transfer-key-0'));
@@ -115,22 +111,18 @@ describe('MainTransferScreen flows', () => {
     const submitBtn = screen.getByTestId('transfer-submit-btn') as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(false);
 
-    // First submit via short tap on HoldToConfirmButton
     await tapSubmit(submitBtn);
     expect(onExecuteTransfer).toHaveBeenCalledTimes(1);
     expect(submitBtn.disabled).toBe(true);
 
-    // Native emits awaiting_auth -> shows "Подтвердите в системном окне"
     await act(async () => {
       window.__TIYIN_NATIVE_EVENT__?.({ type: 'awaiting_auth', req_id: 'req-1' });
     });
     expect(submitBtn.textContent).toContain('Подтвердите в системном окне');
 
-    // Second tap while in-flight is ignored
     await tapSubmit(submitBtn);
     expect(onExecuteTransfer).toHaveBeenCalledTimes(1);
 
-    // First attempt times out -> retry must reuse the exact same idempotency key
     await act(async () => {
       rejectFirst(new NativeTimeoutError());
     });
@@ -144,5 +136,101 @@ describe('MainTransferScreen flows', () => {
       resolveSecond();
     });
     expect(screen.getByTestId('transfer-sent-confirmation')).toBeTruthy();
+    expect(screen.getByTestId('transfer-sent-status').textContent).toContain('Демо-перевод выполнен');
+  });
+
+  it('shows handoff waiting state instead of completed transfer when SMART_HANDOFF returns TRANSFER_HANDOFF', async () => {
+    const onExecuteTransfer = vi.fn().mockResolvedValue({
+      kind: 'TRANSFER_HANDOFF',
+      demo_mode: false,
+      execution_mode: 'SMART_HANDOFF',
+      handoff_status: 'LAUNCHED_BANK_APP',
+      handoff_bank: 'Payme',
+      handoff_message: 'Открыт Payme · ожидает подтверждения',
+    });
+
+    render(
+      <MainTransferScreen
+        platform="android"
+        railMode="SMART_HANDOFF"
+        cards={CARDS}
+        activeCardIndex={0}
+        onSelectCardIndex={() => {}}
+        contacts={CONTACTS}
+        onExecuteTransfer={onExecuteTransfer}
+        onAddContact={async () => CONTACTS[0]}
+        onBack={() => {}}
+      />,
+    );
+
+    expect(screen.queryByTestId('transfer-demo-badge')).toBeNull();
+    fireEvent.click(screen.getByTestId('transfer-key-5'));
+    for (let i = 0; i < 4; i++) {
+      fireEvent.click(screen.getByTestId('transfer-key-0'));
+    }
+
+    const submitBtn = screen.getByTestId('transfer-submit-btn') as HTMLButtonElement;
+    await tapSubmit(submitBtn);
+
+    expect(screen.getByTestId('transfer-sent-confirmation')).toBeTruthy();
+    const statusText = screen.getByTestId('transfer-sent-status').textContent ?? '';
+    expect(statusText).toContain('ожидает подтверждения');
+    expect(statusText).not.toContain('Перевод выполнен');
+  });
+
+  it('distinguishes PROCESSING, PENDING_CONFIRMATION, NEEDS_BANK_PICKER, LAUNCH_FAILED, and retried DEMO_EXECUTED', async () => {
+    const scenarios = [
+      {
+        result: { kind: 'TRANSFER_PROCESSING', transfer_state: 'PROCESSING', bank_launched: false, settlement_verified: false },
+        expectedState: 'processing',
+        expectedSubstr: 'обрабатывается',
+      },
+      {
+        result: { kind: 'TRANSFER_HANDOFF', transfer_state: 'PENDING_CONFIRMATION', bank_launched: false, settlement_verified: false },
+        expectedState: 'pending',
+        expectedSubstr: 'Ожидает подтверждения',
+      },
+      {
+        result: { kind: 'TRANSFER_HANDOFF', transfer_state: 'NEEDS_BANK_PICKER', installed_banks: ['Payme', 'Click'], bank_launched: false },
+        expectedState: 'warning',
+        expectedSubstr: 'выберите банк',
+      },
+      {
+        result: { kind: 'TRANSFER_HANDOFF_FAILED', transfer_state: 'LAUNCH_FAILED', handoff_message: 'Банк не установлен', bank_launched: false },
+        expectedState: 'error',
+        expectedSubstr: 'Банк не установлен',
+      },
+      {
+        result: { kind: 'TRANSFER_EXECUTED', transfer_state: 'DEMO_EXECUTED', demo_mode: true, already_executed: true },
+        expectedState: 'success',
+        expectedSubstr: 'уже выполнен',
+      },
+    ];
+
+    for (const s of scenarios) {
+      const onExecuteTransfer = vi.fn().mockResolvedValue(s.result);
+      const { unmount } = render(
+        <MainTransferScreen
+          platform="android"
+          railMode="SMART_HANDOFF"
+          cards={CARDS}
+          activeCardIndex={0}
+          onSelectCardIndex={() => {}}
+          contacts={CONTACTS}
+          onExecuteTransfer={onExecuteTransfer}
+          onAddContact={async () => CONTACTS[0]}
+          onBack={() => {}}
+        />,
+      );
+      fireEvent.click(screen.getByTestId('transfer-key-5'));
+      for (let i = 0; i < 4; i++) {
+        fireEvent.click(screen.getByTestId('transfer-key-0'));
+      }
+      await tapSubmit(screen.getByTestId('transfer-submit-btn') as HTMLButtonElement);
+      const box = screen.getByTestId('transfer-sent-confirmation');
+      expect(box.getAttribute('data-state')).toBe(s.expectedState);
+      expect(screen.getByTestId('transfer-sent-status').textContent).toContain(s.expectedSubstr);
+      unmount();
+    }
   });
 });

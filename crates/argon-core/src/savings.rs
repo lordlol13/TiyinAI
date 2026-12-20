@@ -1,5 +1,3 @@
-//! EXPERIMENTAL: Вне MVP (включается только через Cargo feature `experimental`).
-
 use crate::chat_engine::{has_active_chat_item, is_suppressed};
 use crate::config::EngineLimitsConfig;
 use crate::error::CoreError;
@@ -69,7 +67,6 @@ pub fn list_savings_goals(conn: &Connection) -> Result<Vec<SavingsGoal>, CoreErr
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-/// Создаёт PendingTransaction для пополнения цели накопления (деньги списываются только после подтверждения).
 #[allow(clippy::too_many_arguments)]
 pub fn propose_savings_deposit(
     conn: &Connection,
@@ -112,8 +109,6 @@ pub fn propose_savings_deposit(
     )
 }
 
-/// Оценивает свободный остаток сверх буфера (`excess_balance_min_buffer_tiyin`) и предлагает
-/// перераспределить долю (`excess_balance_suggest_percent`) в активную цель накопления через карточку чата.
 pub fn evaluate_excess_balance_suggestion(
     conn: &Connection,
     limits: &EngineLimitsConfig,

@@ -29,12 +29,6 @@ const SPARK_OFFSETS: ReadonlyArray<{ x: number; y: number; size: number; delay: 
   { x: 36, y: 18, size: 5, delay: 10 },
 ];
 
-/**
- * Signature Tiyin fintech Hold-to-Confirm pill button:
- * - Hold for 650ms -> coin-gold liquid (#D4AF37) sweeps smoothly L->R inside the black pill
- * - Short tap fallback (<240ms) -> auto-sweeps the gold liquid smoothly in 380ms and confirms
- * - Completion -> spring checkmark pop + golden radial particle spark burst
- */
 export function HoldToConfirmButton({
   label,
   holdHint,
@@ -90,7 +84,6 @@ export function HoldToConfirmButton({
 
     window.setTimeout(() => {
       setShowSparks(false);
-      // Reset internally in case parent keeps button mounted (e.g. Переводы screen)
       confirmedRef.current = false;
       progressRef.current = 0;
       applyFillDom(0);
@@ -151,7 +144,6 @@ export function HoldToConfirmButton({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic events
     }
     startLoop();
   };
@@ -160,13 +152,11 @@ export function HoldToConfirmButton({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
-      // Ignore
     }
     if (disabled || confirmedRef.current) return;
     if (modeRef.current !== 'hold') return;
 
     const elapsed = performance.now() - downTimeRef.current;
-    // Short tap (< 240ms) -> graceful tap-to-auto-fill sweep so quick clicks feel magical too
     if (elapsed < 240) {
       modeRef.current = 'auto';
       setPhase('completing');
@@ -174,7 +164,6 @@ export function HoldToConfirmButton({
       return;
     }
 
-    // Released mid-hold before finishing -> smoothly drain coin-gold liquid back
     if (progressRef.current < 1) {
       modeRef.current = 'drain';
       setPhase('idle');
@@ -220,7 +209,6 @@ export function HoldToConfirmButton({
               : 'bg-[#111114] text-white shadow-[0_6px_18px_rgba(17,17,20,0.16)] hover:bg-zinc-800 cursor-pointer'
         }`}
       >
-        {/* Coin-gold liquid fill sweeping smoothly from left to right */}
         <div
           ref={fillElRef}
           aria-hidden="true"
@@ -235,7 +223,6 @@ export function HoldToConfirmButton({
           className="pointer-events-none absolute inset-0 rounded-full"
         />
 
-        {/* Button Content */}
         <span className="relative z-10 inline-flex items-center gap-2">
           {phase === 'done' ? (
             <span className="spring-check-pop inline-flex items-center gap-1.5 font-semibold text-[#111114]">
@@ -252,7 +239,6 @@ export function HoldToConfirmButton({
         </span>
       </button>
 
-      {/* Subtle Golden Particle Spark Burst on Completion */}
       {showSparks && (
         <div
           aria-hidden="true"

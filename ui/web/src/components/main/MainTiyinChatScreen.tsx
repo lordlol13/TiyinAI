@@ -20,6 +20,8 @@ import {
   sendA2UiActionApi,
   sendCommandApi,
   startNativeQrScanApi,
+  startNativeVoiceApi,
+  stopNativeVoiceApi,
   tiyinToUzs,
 } from '../../api/argonClient';
 import {
@@ -36,6 +38,7 @@ export type ChatQuickTrigger = 'daycare' | 'goals' | 'spending' | 'voice_papa' |
 export interface MainTiyinChatScreenProps {
   platform: DevicePlatform;
   isNativeAndroid?: boolean;
+  railMode?: 'DEMO' | 'SMART_HANDOFF';
   cards: WalletCardAccount[];
   activeCardIndex: number;
   initialTrigger: ChatQuickTrigger;
@@ -75,7 +78,11 @@ type ChatMessage =
       kind: 'pending_payment';
       introText: string;
       pendingTx: ArgonPendingTx;
-      status: 'pending' | 'confirmed' | 'cancelled';
+      status: 'pending' | 'confirmed' | 'handoff' | 'processing' | 'pending_confirmation' | 'needs_bank_picker' | 'failed' | 'cancelled';
+      statusDetail?: string;
+      isDemo?: boolean;
+      isRetried?: boolean;
+      installedBanks?: string[];
       errorText?: string;
     }
   | {
@@ -197,6 +204,7 @@ function extractBillContextFromA2Ui(
 export function MainTiyinChatScreen({
   platform,
   isNativeAndroid = false,
+  railMode = 'DEMO',
   cards,
   activeCardIndex,
   initialTrigger,
@@ -219,6 +227,22 @@ export function MainTiyinChatScreen({
   const [showClearPill, setShowClearPill] = useState(false);
   const [usedChips, setUsedChips] = useState<string[]>([]);
   const [isMicListening, setIsMicListening] = useState(false);
+  const [busyActionIds, setBusyActionIds] = useState<Set<string>>(() => new Set());
+  const busyActionIdsRef = useRef<Set<string>>(new Set());
+  const cancelledMsgIdsRef = useRef<Set<string>>(new Set());
+  const cancellingMsgIdsRef = useRef<Set<string>>(new Set());
+
+  const beginBusyAction = (key: string): boolean => {
+    if (busyActionIdsRef.current.has(key)) return false;
+    busyActionIdsRef.current.add(key);
+    setBusyActionIds(new Set(busyActionIdsRef.current));
+    return true;
+  };
+
+  const endBusyAction = (key: string) => {
+    busyActionIdsRef.current.delete(key);
+    setBusyActionIds(new Set(busyActionIdsRef.current));
+  };
 
   const seqRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -240,15 +264,18 @@ export function MainTiyinChatScreen({
 
   useEffect(() => {
     return () => {
+      if (isNativeAndroid && typeof window !== 'undefined') {
+        window.__tiyinNativeVoiceEvent = undefined;
+        void stopNativeVoiceApi().catch(() => {});
+      }
       if (speechRecRef.current) {
         try {
           speechRecRef.current.stop();
         } catch {
-          // Ignore
         }
       }
     };
-  }, []);
+  }, [isNativeAndroid]);
 
   const activeCard = cards[activeCardIndex] ?? cards[0];
 
@@ -302,7 +329,21 @@ export function MainTiyinChatScreen({
         }
 
         if (res.kind === 'BILL_SCHEDULE') {
-          const billCtx = extractBillContextFromA2Ui(res.a2ui_messages, res.summary_ru);
+          const fallbackCtx = extractBillContextFromA2Ui(res.a2ui_messages, res.summary_ru);
+          const billCtx: BillScheduleContext = {
+            title: res.title?.trim() || fallbackCtx.title,
+            category: res.category?.trim() || fallbackCtx.category,
+            recipient_display: res.recipient_display?.trim() || fallbackCtx.recipient_display,
+            recipient_token: res.recipient_token?.trim() || fallbackCtx.recipient_token,
+            amount_tiyin:
+              typeof res.amount_tiyin === 'number' && res.amount_tiyin > 0
+                ? res.amount_tiyin
+                : fallbackCtx.amount_tiyin,
+            due_day_of_month:
+              typeof res.due_day_of_month === 'number' && res.due_day_of_month >= 1
+                ? res.due_day_of_month
+                : fallbackCtx.due_day_of_month,
+          };
           setMessages((prev) => [
             ...prev,
             {
@@ -420,7 +461,6 @@ export function MainTiyinChatScreen({
         void dispatchCommand(summary);
       }
     } catch {
-      // Ignore canceled or transient camera errors
     }
   };
 
@@ -432,13 +472,90 @@ export function MainTiyinChatScreen({
     void dispatchCommand(trimmed);
   };
 
+  const showVoiceErrorNotice = (text: string) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: nextId(),
+        role: 'assistant',
+        kind: 'text',
+        text,
+        isError: true,
+      },
+    ]);
+  };
+
   const handleToggleMic = () => {
     if (isThinking) return;
+    if (isNativeAndroid) {
+      if (isMicListening) {
+        setIsMicListening(false);
+        void stopNativeVoiceApi()
+          .then((res) => {
+            const finalText = res.transcript?.trim();
+            if (finalText) {
+              setInputText('');
+              void dispatchCommand(finalText);
+            }
+          })
+          .catch(() => {
+            showVoiceErrorNotice(t('voice.error.mic'));
+          })
+          .finally(() => {
+            if (typeof window !== 'undefined') {
+              window.__tiyinNativeVoiceEvent = undefined;
+            }
+          });
+        return;
+      }
+
+      if (typeof window !== 'undefined') {
+        window.__tiyinNativeVoiceEvent = (eventType, text) => {
+          const clean = text.trim();
+          if (eventType === 'partial' && clean) {
+            setInputText(clean);
+          } else if (eventType === 'final') {
+            setIsMicListening(false);
+            window.__tiyinNativeVoiceEvent = undefined;
+            if (clean) {
+              setInputText('');
+              void dispatchCommand(clean);
+            } else {
+              showVoiceErrorNotice(t('voice.error.empty'));
+            }
+          } else if (eventType === 'error') {
+            setIsMicListening(false);
+            window.__tiyinNativeVoiceEvent = undefined;
+            showVoiceErrorNotice(clean || t('voice.error.unrecognized'));
+          }
+        };
+      }
+
+      setIsMicListening(true);
+      void startNativeVoiceApi()
+        .then((res) => {
+          if (!res.ok) {
+            setIsMicListening(false);
+            if (typeof window !== 'undefined') {
+              window.__tiyinNativeVoiceEvent = undefined;
+            }
+            showVoiceErrorNotice(res.error || t('voice.error.unavailable'));
+          }
+        })
+        .catch(() => {
+          setIsMicListening(false);
+          if (typeof window !== 'undefined') {
+            window.__tiyinNativeVoiceEvent = undefined;
+          }
+          showVoiceErrorNotice(t('voice.error.mic'));
+        });
+      return;
+    }
+
     if (isMicListening && speechRecRef.current) {
       try {
         speechRecRef.current.stop();
       } catch {
-        // Ignore
       }
       setIsMicListening(false);
       return;
@@ -446,7 +563,7 @@ export function MainTiyinChatScreen({
 
     const Ctor = getSpeechRecCtor();
     if (!Ctor) {
-      void dispatchCommand('Скинь 50000 сум папе');
+      showVoiceErrorNotice(t('voice.error.unavailable'));
       return;
     }
 
@@ -458,9 +575,14 @@ export function MainTiyinChatScreen({
         const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
         if (transcript) {
           void dispatchCommand(transcript);
+        } else {
+          showVoiceErrorNotice(t('voice.error.empty'));
         }
       };
-      rec.onerror = () => setIsMicListening(false);
+      rec.onerror = () => {
+        setIsMicListening(false);
+        showVoiceErrorNotice(t('voice.error.mic'));
+      };
       rec.onend = () => {
         setIsMicListening(false);
         speechRecRef.current = null;
@@ -470,11 +592,13 @@ export function MainTiyinChatScreen({
       rec.start();
     } catch {
       setIsMicListening(false);
-      void dispatchCommand('Скинь 50000 сум папе');
+      showVoiceErrorNotice(t('voice.error.unavailable'));
     }
   };
 
   const handleConfirmPendingPayment = async (msgId: string, pendingTx: ArgonPendingTx) => {
+    if (cancelledMsgIdsRef.current.has(msgId) || cancellingMsgIdsRef.current.has(msgId)) return;
+    if (!beginBusyAction(msgId)) return;
     try {
       const resp = await sendA2UiActionApi({
         name: 'confirm_payment',
@@ -487,14 +611,98 @@ export function MainTiyinChatScreen({
       if (resp.state) {
         onWalletStateSync(resp.state);
       }
+      if (cancelledMsgIdsRef.current.has(msgId) || cancellingMsgIdsRef.current.has(msgId)) return;
+
+      const tState = resp.transfer_state;
+      if (tState === 'PROCESSING' || resp.kind === 'TRANSFER_PROCESSING') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
+              ? {
+                  ...m,
+                  status: 'processing',
+                  statusDetail: resp.summary_ru || t('transfer.processing'),
+                  errorText: undefined,
+                }
+              : m,
+          ),
+        );
+        return;
+      }
+      if (tState === 'PENDING_CONFIRMATION' || resp.handoff_status === 'PENDING_CONFIRMATION') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
+              ? {
+                  ...m,
+                  status: 'pending_confirmation',
+                  statusDetail: resp.summary_ru || t('transfer.pendingConfirmation'),
+                  errorText: undefined,
+                }
+              : m,
+          ),
+        );
+        return;
+      }
+      if (tState === 'NEEDS_BANK_PICKER' || resp.handoff_status === 'NEEDS_BANK_PICKER') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
+              ? {
+                  ...m,
+                  status: 'needs_bank_picker',
+                  statusDetail: resp.handoff_message || t('transfer.handoffNeedsBank'),
+                  installedBanks: resp.installed_banks,
+                  errorText: undefined,
+                }
+              : m,
+          ),
+        );
+        return;
+      }
+      if (tState === 'LAUNCH_FAILED' || resp.kind === 'TRANSFER_HANDOFF_FAILED') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
+              ? {
+                  ...m,
+                  status: 'failed',
+                  statusDetail: resp.handoff_message || t('transfer.handoffFailed'),
+                  errorText: resp.handoff_message || t('transfer.handoffFailed'),
+                }
+              : m,
+          ),
+        );
+        return;
+      }
+      const isHandoff =
+        tState === 'BANK_OPENED' ||
+        resp.kind === 'TRANSFER_HANDOFF' ||
+        resp.execution_mode === 'SMART_HANDOFF';
+      const isDemo =
+        !isHandoff && (resp.demo_mode === true || resp.execution_mode === 'DEMO' || railMode === 'DEMO');
+      const statusDetail = isHandoff
+        ? resp.handoff_message ||
+          (resp.handoff_bank
+            ? t('transfer.handoffBank', { bank: resp.handoff_bank })
+            : t('transfer.handoffOpened'))
+        : undefined;
       setMessages((prev) =>
         prev.map((m) =>
           m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
-            ? { ...m, status: 'confirmed', errorText: undefined }
+            ? {
+                ...m,
+                status: isHandoff ? 'handoff' : 'confirmed',
+                statusDetail,
+                isDemo,
+                isRetried: Boolean(resp.already_executed || resp.already_submitted),
+                errorText: undefined,
+              }
             : m,
         ),
       );
     } catch (err) {
+      if (cancelledMsgIdsRef.current.has(msgId) || cancellingMsgIdsRef.current.has(msgId)) return;
       setMessages((prev) =>
         prev.map((m) =>
           m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
@@ -505,26 +713,42 @@ export function MainTiyinChatScreen({
             : m,
         ),
       );
+    } finally {
+      endBusyAction(msgId);
     }
   };
 
   const handleCancelPendingPayment = async (msgId: string, pendingTxId: string) => {
+    if (cancellingMsgIdsRef.current.has(msgId) || cancelledMsgIdsRef.current.has(msgId)) return;
+    cancellingMsgIdsRef.current.add(msgId);
     try {
       await sendA2UiActionApi({
         name: 'cancel_payment',
         sourceComponentId: 'cancel_btn',
         context: { pending_tx_id: pendingTxId },
       });
-    } catch {
-      // Mark cancelled in UI regardless if already expired
+      cancelledMsgIdsRef.current.add(msgId);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
+            ? { ...m, status: 'cancelled', errorText: undefined }
+            : m,
+        ),
+      );
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
+            ? {
+                ...m,
+                errorText: err instanceof Error ? err.message : t('chat.error.cancel'),
+              }
+            : m,
+        ),
+      );
+    } finally {
+      cancellingMsgIdsRef.current.delete(msgId);
     }
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === msgId && m.role === 'assistant' && m.kind === 'pending_payment'
-          ? { ...m, status: 'cancelled' }
-          : m,
-      ),
-    );
   };
 
   const handleSelectCandidate = async (
@@ -533,6 +757,7 @@ export function MainTiyinChatScreen({
     amountTiyin: number,
     sourceCardId: string,
   ) => {
+    if (!beginBusyAction(msgId)) return;
     try {
       const resp = await sendA2UiActionApi({
         name: 'select_contact',
@@ -574,10 +799,13 @@ export function MainTiyinChatScreen({
           isError: true,
         },
       ]);
+    } finally {
+      endBusyAction(msgId);
     }
   };
 
   const handleConfirmBill = async (msgId: string, billCtx: BillScheduleContext) => {
+    if (!beginBusyAction(msgId)) return;
     try {
       const resp = await sendA2UiActionApi({
         name: 'confirm_bill_schedule',
@@ -612,6 +840,8 @@ export function MainTiyinChatScreen({
             : m,
         ),
       );
+    } finally {
+      endBusyAction(msgId);
     }
   };
 
@@ -630,6 +860,7 @@ export function MainTiyinChatScreen({
     chatItemId: string,
     decision: 'accept' | 'dismiss',
   ) => {
+    if (!beginBusyAction(msgId)) return;
     try {
       const resp = await sendA2UiActionApi({
         name: decision === 'accept' ? 'accept_captured_credit' : 'dismiss_captured_credit',
@@ -654,6 +885,8 @@ export function MainTiyinChatScreen({
             : m,
         ),
       );
+    } finally {
+      endBusyAction(msgId);
     }
   };
 
@@ -662,7 +895,6 @@ export function MainTiyinChatScreen({
       data-testid="main-tiyin-chat-screen"
       className="relative flex h-full w-full flex-col bg-[#FFFFFF] overflow-hidden"
     >
-      {/* Top Bar */}
       <div
         className={`flex shrink-0 items-center justify-between border-b border-[#F1F1F4] px-4 pb-2.5 ${topInsetClass}`}
       >
@@ -710,7 +942,6 @@ export function MainTiyinChatScreen({
         </div>
       )}
 
-      {/* Main Message Canvas */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 pt-4 pb-3">
         {messages.length === 0 && !isThinking ? (
           <div
@@ -785,11 +1016,105 @@ export function MainTiyinChatScreen({
                             <Check className="h-5 w-5" strokeWidth={2.5} />
                           </span>
                           <p className="mt-2.5 text-[15px] font-semibold tracking-[-0.015em] text-[#111114]">
-                            {t('transfer.done')}
+                            {msg.isDemo
+                              ? msg.isRetried
+                                ? t('transfer.demoRetried')
+                                : t('transfer.doneDemo')
+                              : t('transfer.done')}
                           </p>
                           <p className="mt-0.5 text-[12.5px] text-[#71717A] tabular-nums">
                             {formatUzs(amountUzs)} → {msg.pendingTx.recipient_display}
                           </p>
+                        </div>
+                      ) : msg.status === 'handoff' ? (
+                        <div
+                          data-testid="chat-transfer-handoff"
+                          className="spring-check-pop flex flex-col items-center py-2 text-center"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#111114] text-white">
+                            <ArrowUp className="h-5 w-5" strokeWidth={2.3} />
+                          </span>
+                          <p className="mt-2.5 text-[14.5px] font-semibold tracking-[-0.015em] text-[#111114]">
+                            {msg.statusDetail || t('transfer.handoffOpened')}
+                          </p>
+                          <p className="mt-0.5 text-[12.5px] text-[#71717A] tabular-nums">
+                            {formatUzs(amountUzs)} → {msg.pendingTx.recipient_display}
+                          </p>
+                        </div>
+                      ) : msg.status === 'processing' || msg.status === 'pending_confirmation' ? (
+                        <div
+                          data-testid={msg.status === 'processing' ? 'chat-transfer-processing' : 'chat-transfer-pending-confirmation'}
+                          className="flex flex-col items-center py-2 text-center"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#FEF3C7] text-[#92400E]">
+                            <RotateCcw className="h-4.5 w-4.5" strokeWidth={2.3} />
+                          </span>
+                          <p className="mt-2.5 text-[14px] font-semibold tracking-[-0.015em] text-[#111114]">
+                            {msg.statusDetail ||
+                              (msg.status === 'processing'
+                                ? t('transfer.processing')
+                                : t('transfer.pendingConfirmation'))}
+                          </p>
+                          <p className="mt-0.5 text-[12.5px] text-[#71717A] tabular-nums">
+                            {formatUzs(amountUzs)} → {msg.pendingTx.recipient_display}
+                          </p>
+                        </div>
+                      ) : msg.status === 'needs_bank_picker' ? (
+                        <div
+                          data-testid="chat-transfer-needs-bank-picker"
+                          className="flex flex-col items-center py-2 text-center"
+                        >
+                          <p className="text-[14px] font-semibold text-[#92400E]">
+                            {msg.statusDetail || t('transfer.handoffNeedsBank')}
+                          </p>
+                          {msg.installedBanks && msg.installedBanks.length > 0 && (
+                            <p className="mt-1 text-[12px] text-[#52525B]">
+                              {msg.installedBanks.join(' · ')}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelPendingPayment(msg.id, msg.pendingTx.id)}
+                            className="mt-2.5 rounded-full bg-[#F4F4F6] px-3 py-1 text-[12px] font-medium text-[#111114] cursor-pointer"
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        </div>
+                      ) : msg.status === 'failed' ? (
+                        <div
+                          data-testid="chat-transfer-failed"
+                          className="flex flex-col items-center py-2 text-center"
+                        >
+                          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DC2626] text-white">
+                            <X className="h-5 w-5" strokeWidth={2.5} />
+                          </span>
+                          <p className="mt-2 text-[14px] font-semibold text-[#DC2626]">
+                            {msg.statusDetail || t('transfer.handoffFailed')}
+                          </p>
+                          <div className="mt-2.5 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMessages((prev) =>
+                                  prev.map((m) =>
+                                    m.id === msg.id && m.role === 'assistant' && m.kind === 'pending_payment'
+                                      ? { ...m, status: 'pending', errorText: undefined }
+                                      : m,
+                                  ),
+                                )
+                              }
+                              className="rounded-full bg-[#111114] px-3 py-1 text-[12px] font-medium text-white cursor-pointer"
+                            >
+                              {t('chat.transfer.confirm')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelPendingPayment(msg.id, msg.pendingTx.id)}
+                              className="rounded-full bg-[#F4F4F6] px-3 py-1 text-[12px] font-medium text-[#111114] cursor-pointer"
+                            >
+                              {t('common.cancel')}
+                            </button>
+                          </div>
                         </div>
                       ) : msg.status === 'cancelled' ? (
                         <div className="flex items-center justify-center gap-2 py-2 text-[13px] text-[#71717A]">
@@ -806,7 +1131,7 @@ export function MainTiyinChatScreen({
                               type="button"
                               data-testid="chat-cancel-transfer-btn"
                               onClick={() => void handleCancelPendingPayment(msg.id, msg.pendingTx.id)}
-                              className="text-[11.5px] font-medium text-[#71717A] hover:text-[#111114] cursor-pointer"
+                              className="text-[11.5px] font-medium text-[#71717A] hover:text-[#111114] disabled:opacity-40 cursor-pointer"
                             >
                               {t('common.cancel')}
                             </button>
@@ -844,9 +1169,10 @@ export function MainTiyinChatScreen({
 
                           <HoldToConfirmButton
                             data-testid="chat-confirm-transfer-btn"
+                            disabled={busyActionIds.has(msg.id)}
                             label={t('chat.transfer.confirm')}
                             holdHint={t('hold.hint')}
-                            completedLabel={t('transfer.done')}
+                            completedLabel={railMode === 'DEMO' ? t('transfer.doneDemo') : t('transfer.handoffOpened')}
                             onConfirm={() => void handleConfirmPendingPayment(msg.id, msg.pendingTx)}
                             heightClass="h-[44px]"
                             className="mt-3"
@@ -874,7 +1200,7 @@ export function MainTiyinChatScreen({
                         <button
                           key={cand.contact_id}
                           type="button"
-                          disabled={msg.resolved}
+                          disabled={msg.resolved || busyActionIds.has(msg.id)}
                           onClick={() =>
                             void handleSelectCandidate(
                               msg.id,
@@ -931,15 +1257,17 @@ export function MainTiyinChatScreen({
                           <div className="mt-3 flex gap-2">
                             <button
                               type="button"
+                              disabled={busyActionIds.has(msg.id)}
                               onClick={() => void handleCapturedCreditDecision(msg.id, msg.chatItemId, 'accept')}
-                              className="flex-1 h-[40px] rounded-[12px] bg-[#111114] text-[13px] font-semibold text-white cursor-pointer"
+                              className="flex-1 h-[40px] rounded-[12px] bg-[#111114] text-[13px] font-semibold text-white disabled:opacity-50 cursor-pointer"
                             >
                               {t('chat.review.accept')}
                             </button>
                             <button
                               type="button"
+                              disabled={busyActionIds.has(msg.id)}
                               onClick={() => void handleCapturedCreditDecision(msg.id, msg.chatItemId, 'dismiss')}
-                              className="h-[40px] px-4 rounded-[12px] bg-[#EFEFF4] text-[13px] font-medium text-[#111114] cursor-pointer"
+                              className="h-[40px] px-4 rounded-[12px] bg-[#EFEFF4] text-[13px] font-medium text-[#111114] disabled:opacity-50 cursor-pointer"
                             >
                               {t('chat.review.dismiss')}
                             </button>
@@ -951,7 +1279,6 @@ export function MainTiyinChatScreen({
                 );
               }
 
-              // bill_schedule
               const billAmountUzs = tiyinToUzs(msg.billCtx.amount_tiyin);
               return (
                 <div
@@ -1009,6 +1336,7 @@ export function MainTiyinChatScreen({
                         )}
                         <HoldToConfirmButton
                           data-testid="chat-recurring-confirm-btn"
+                          disabled={busyActionIds.has(msg.id)}
                           label={t('common.save')}
                           holdHint={t('hold.hint')}
                           completedLabel={t('chat.bill.saved')}
@@ -1036,7 +1364,6 @@ export function MainTiyinChatScreen({
         )}
       </div>
 
-      {/* 1-Tap Quick-Prompt Chips Above Composer */}
       <div
         className={`no-scrollbar flex shrink-0 items-center overflow-x-auto px-4 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           usedChips.length >= QUICK_PROMPTS.length
@@ -1070,7 +1397,6 @@ export function MainTiyinChatScreen({
         })}
       </div>
 
-      {/* Rounded Bottom Composer Pill */}
       <form onSubmit={handleSubmitText} className="shrink-0 bg-white px-4 pb-[22px] pt-1">
         <div className="flex h-[46px] items-center gap-2 rounded-full border border-[#E4E4E7] bg-white px-2.5 shadow-[0_2px_10px_rgba(17,17,20,0.04)]">
           <button

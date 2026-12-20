@@ -9,7 +9,6 @@ function notifyNativeError(message: string) {
   try {
     window.__TIYIN_NATIVE__?.reportUiError?.(message);
   } catch {
-    // Ignore native bridge logging errors
   }
 }
 
@@ -33,7 +32,6 @@ if (rootEl) {
     try {
       window.__TIYIN_NATIVE__?.onUiReady?.();
     } catch {
-      // Ignore outside native bridge
     }
   });
 }

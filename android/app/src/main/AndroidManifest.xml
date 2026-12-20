@@ -35,7 +35,6 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
 
-        <!-- Keep local inference independent of the SDK's automatic telemetry startup. -->
         <provider
             android:name="ai.onnxruntime.TelemetryInitializer"
             tools:node="remove" />

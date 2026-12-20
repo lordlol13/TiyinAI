@@ -63,11 +63,6 @@ private const val APP_ASSETS_HOST = "appassets.androidplatform.net"
 private const val APP_ENTRY_URL = "https://$APP_ASSETS_HOST/index.html"
 private const val APP_ORIGIN = "https://$APP_ASSETS_HOST"
 
-/**
- * Full-screen hardened WebView host serving the optimized React/Three.js bundle
- * from `assets/web/` with explicit ES-module CORS headers, `MATCH_PARENT` layout,
- * and automatic diagnostics / native Compose fallback if WebView fails to mount.
- */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun TiyinWebScreen(
@@ -94,7 +89,6 @@ internal fun TiyinWebScreen(
         runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull() ?: "неизвестно"
     }
 
-    // Read by the WebView factory, which may run after the first lock state is known.
     val lockedState = rememberUpdatedState(locked)
     val requestPinSetupState = rememberUpdatedState(onRequestPinSetup)
 
@@ -449,11 +443,6 @@ internal fun TiyinWebScreen(
     }
 }
 
-/**
- * Hides the WebView from accessibility and input while the app lock is shown. Rendering is paused
- * only once the page has loaded: pausing during load would stall `onUiReady` and trip the startup
- * watchdog behind the lock screen. The JS bridge enforces the lock independently (HTTP 423).
- */
 internal fun shouldResumeWebView(locked: Boolean, lifecycleResumed: Boolean): Boolean =
     !locked && lifecycleResumed
 

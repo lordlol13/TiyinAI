@@ -13,13 +13,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Production JVM unit and stress tests for [AvatarCacheStore]:
- * 1. Real 16 MiB cropped budget and 12 MiB full-sheet budget LRU eviction.
- * 2. Oversized single-item safety and minimum 1 KiB accounting.
- * 3. Multi-threaded concurrency under simultaneous getOrLoad / getCached / clear calls.
- * 4. Negative caching of missing assets and recovery after clear().
- */
 class Milestone4LifecycleAndCacheStressTest {
 
     private data class PixelBuffer(val id: String, val width: Int, val height: Int) {
@@ -28,8 +21,8 @@ class Milestone4LifecycleAndCacheStressTest {
 
     private fun newProductionSizedStore(): AvatarCacheStore<PixelBuffer> =
         AvatarCacheStore(
-            maxCroppedBudget = 1024 * 16, // 16 MiB in KiB (matches AvatarBitmapCache)
-            maxFullBudget = 1024 * 12,    // 12 MiB in KiB (matches AvatarBitmapCache)
+            maxCroppedBudget = 1024 * 16,
+            maxFullBudget = 1024 * 12,
             sizeOf = { buf -> (buf.byteCount / 1024).coerceAtLeast(1) }
         )
 
@@ -37,7 +30,6 @@ class Milestone4LifecycleAndCacheStressTest {
     fun avatarCacheStoreRespects16MibBudgetAndEvictsLruEntries() {
         val store = newProductionSizedStore()
 
-        // 100 normal 100x100 ARGB_8888 avatars (~39 KiB each => ~3,900 KiB <= 16,384 KiB).
         for (i in 1..100) {
             val loaded = store.getOrLoad(
                 cacheKey = "avatar_$i",
@@ -54,8 +46,6 @@ class Milestone4LifecycleAndCacheStressTest {
             )
         }
 
-        // Touch avatar_1 to mark it recently used, then apply 20 x 1 MiB (512x512 = 1024 KiB) pressure.
-        // 20 * 1024 KiB = 20,480 KiB > 16,384 KiB -> LRU eviction MUST occur.
         for (i in 1..20) {
             val large = store.getOrLoad(
                 cacheKey = "large_$i",
@@ -66,7 +56,6 @@ class Milestone4LifecycleAndCacheStressTest {
             assertNotNull(large)
         }
 
-        // Earliest large items must have been evicted; most recent items must remain cached.
         assertNull(
             "large_1 should be evicted once 20 MiB exceeds 16 MiB budget",
             store.getCached("large_1", "large_sheet_1.png")
@@ -84,7 +73,6 @@ class Milestone4LifecycleAndCacheStressTest {
             store.getCached("large_19", "large_sheet_19.png")
         )
 
-        // Count total cached large entries: at most 16 x 1 MiB fit inside 16 MiB.
         val remainingLarge = (1..20).count { i ->
             store.getCached("large_$i", "large_sheet_$i.png") != null
         }
@@ -98,7 +86,6 @@ class Milestone4LifecycleAndCacheStressTest {
     fun avatarCacheStoreEvictsSingleOversizedEntryAndPreservesTinyEntries() {
         val store = newProductionSizedStore()
 
-        // 1x1 pixel = 4 bytes -> coerced to 1 KiB minimum size.
         val tiny = store.getOrLoad(
             cacheKey = "tiny",
             assetPath = "tiny.png",
@@ -108,8 +95,6 @@ class Milestone4LifecycleAndCacheStressTest {
         assertNotNull(tiny)
         assertNotNull("Tiny 1x1 item must remain cached", store.getCached("tiny", "tiny.png"))
 
-        // Single 2500x2500 ARGB_8888 buffer = 25,000,000 bytes (~24,414 KiB > 16,384 KiB).
-        // getOrLoad returns the decoded buffer to the caller, while trimToBudget evicts it from cache.
         val giant = store.getOrLoad(
             cacheKey = "giant",
             assetPath = "giant.png",
@@ -125,7 +110,6 @@ class Milestone4LifecycleAndCacheStressTest {
 
     @Test
     fun avatarCacheStoreRespectsLruAccessOrderOnTouch() {
-        // 30 KiB budget: holds 3 entries of 10 KiB each, evicts LRU on the 4th.
         val store = AvatarCacheStore<String>(
             maxCroppedBudget = 30,
             maxFullBudget = 100,
@@ -136,10 +120,8 @@ class Milestone4LifecycleAndCacheStressTest {
         store.getOrLoad("k2", "sheet.png", loadFull = { "SHEET" }, crop = { "v2" })
         store.getOrLoad("k3", "sheet.png", loadFull = { "SHEET" }, crop = { "v3" })
 
-        // Access k1 so k2 becomes the least-recently-used key.
         assertEquals("v1", store.getCached("k1", "sheet.png"))
 
-        // Insert k4 -> total 40 > 30 -> k2 must be evicted, k1/k3/k4 kept.
         store.getOrLoad("k4", "sheet.png", loadFull = { "SHEET" }, crop = { "v4" })
 
         assertNull("k2 (LRU) must be evicted", store.getCached("k2", "sheet.png"))
@@ -153,7 +135,6 @@ class Milestone4LifecycleAndCacheStressTest {
         val store = newProductionSizedStore()
         val ioAttempts = AtomicInteger(0)
 
-        // Asset throwing FileNotFoundException must be negative-cached on first miss.
         repeat(5) {
             val result = store.getOrLoad(
                 cacheKey = "missing.png:0:0:1:1",
@@ -169,7 +150,6 @@ class Milestone4LifecycleAndCacheStressTest {
         assertTrue(store.isMissingCached("missing.png"))
         assertEquals("Missing asset loader must run only once", 1, ioAttempts.get())
 
-        // Asset returning null must also be negative-cached.
         val nullAttempts = AtomicInteger(0)
         repeat(3) {
             assertNull(
@@ -187,7 +167,6 @@ class Milestone4LifecycleAndCacheStressTest {
         assertTrue(store.isMissingCached("corrupt.png"))
         assertEquals(1, nullAttempts.get())
 
-        // Failed crop on a valid full sheet must NOT poison missingAssets.
         val cropNull = store.getOrLoad(
             cacheKey = "valid.png:badcrop",
             assetPath = "valid.png",
@@ -197,7 +176,6 @@ class Milestone4LifecycleAndCacheStressTest {
         assertNull(cropNull)
         assertFalse("Crop failure must not mark valid asset as missing", store.isMissingCached("valid.png"))
 
-        // clear() resets cached entries and negative cache.
         store.clear()
         assertFalse(store.isMissingCached("missing.png"))
         assertFalse(store.isMissingCached("corrupt.png"))
@@ -233,10 +211,8 @@ class Milestone4LifecycleAndCacheStressTest {
                         )
                         assertNotNull("getOrLoad must return non-null buffer for $key", loaded)
                         assertEquals(key, loaded!!.id)
-                        // Concurrent read path
                         store.getCached(key, sheet)
 
-                        // Exercise concurrent negative caching
                         if (i % 25 == 0) {
                             assertNull(
                                 store.getOrLoad(
@@ -264,7 +240,6 @@ class Milestone4LifecycleAndCacheStressTest {
             throw AssertionError("Concurrent AvatarCacheStore access failed", thrown)
         }
 
-        // Verify cache remains consistent and readable after heavy concurrent load.
         assertNotNull(store.getCached("item_1_${opsPerThread - 1}", "sheet_${(opsPerThread - 1) % 4}.png"))
         assertTrue(store.isMissingCached("absent_0.png"))
     }

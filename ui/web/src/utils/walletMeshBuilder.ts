@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { getOrBuildLeatherWalletMaps } from './leatherWalletTextures';
 
-// Exact united vertical portrait leather wallet dimensions (1:1 match with LeatherWallet3D.tsx)
-export const WALLET_OUTER_W = 2.46; // x in [-1.23, +1.23]
-export const WALLET_OUTER_H = 3.62; // y in [-1.81, +1.81]
-export const WALLET_HALF_W = WALLET_OUTER_W / 2; // 1.23
-export const WALLET_TOP_Y = WALLET_OUTER_H / 2; // +1.81
-export const WALLET_BOT_Y = -WALLET_OUTER_H / 2; // -1.81
+export const WALLET_OUTER_W = 2.46;
+export const WALLET_OUTER_H = 3.62;
+export const WALLET_HALF_W = WALLET_OUTER_W / 2;
+export const WALLET_TOP_Y = WALLET_OUTER_H / 2;
+export const WALLET_BOT_Y = -WALLET_OUTER_H / 2;
 
 const BOTTOM_CORNER_R = 0.34;
 const TOP_CORNER_R = 0.07;
@@ -16,8 +15,8 @@ const BODY_HALF_T = 0.146;
 const BODY_PILLOW = 0.006;
 const SKIVE_WIDTH = 0.19;
 
-export const WALLET_SLOT_HALF_W = 1.12; // 2.24 open slot width (fits 2.16 card short edge cleanly)
-export const WALLET_SLOT_HALF_Z = 0.1; // 0.20 open slot Z-depth
+export const WALLET_SLOT_HALF_W = 1.12;
+export const WALLET_SLOT_HALF_Z = 0.1;
 const SLOT_END_R = 0.055;
 const LIP_BEVEL_R = 0.015;
 export const WALLET_CAVITY_FLOOR_Y = -1.55;
@@ -436,11 +435,6 @@ export interface WalletAssembly {
   dispose: () => void;
 }
 
-/**
- * Builds the exact united watertight vertical pebbled leather cardholder (2.46 x 3.62,
- * symmetrically rounded bottom corners R = 0.34, hollow 2.24 x 0.20 top slot) calibrated
- * to look deep jet-black inside the shared NoToneMapping studio scene alongside the 3D bank cards.
- */
 export function buildUnitedLeatherWalletAssembly(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
@@ -470,8 +464,6 @@ export function buildUnitedLeatherWalletAssembly(
   const pocketDepthTex = createPocketDepthGradientTexture();
   renderer.initTexture(pocketDepthTex);
 
-  // Calibrated for dedicated black-calfskin studio lighting so leather stays rich jet-black
-  // while catching crisp grazing highlights across full-grain pebbles and perimeter saddle stitching
   const frontLeatherMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: frontColorTex,
@@ -552,7 +544,6 @@ export function buildUnitedLeatherWalletAssembly(
   const cavityMesh = new THREE.Mesh(cavityGeo, pocketCavityMat);
   group.add(cavityMesh);
 
-  // Dedicated container for inserted bank cards (reparented inside wallet local coordinates)
   const cardsContainer = new THREE.Group();
   group.add(cardsContainer);
 

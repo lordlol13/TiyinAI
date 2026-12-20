@@ -55,7 +55,6 @@ use crate::types::{
 use secrecy::SecretSlice;
 use std::sync::{Mutex, MutexGuard, RwLock};
 
-/// Внешний callback-интерфейс для локальной LLM (запасной путь UniFFI / FakeLlm, §2.5, F6.1).
 #[uniffi::export(callback_interface)]
 pub trait ForeignLlm: Send + Sync {
     fn infer(&self, prompt: String, gbnf: String, max_tokens: u32) -> Result<String, CoreError>;
@@ -68,7 +67,6 @@ struct LlmRuntimeHolder {
     native_backend: Option<LlamaCppRuntime>,
 }
 
-/// Потокобезопасный фасад UniFFI (proc-macro, без `.udl`) для вызова MVP-ядра Argon из Kotlin (Android).
 #[derive(uniffi::Object)]
 pub struct ArgonCore {
     storage: Mutex<EncryptedStorage>,
@@ -83,7 +81,6 @@ pub struct ArgonCore {
 pub type ArgonEngine = ArgonCore;
 
 impl ArgonCore {
-    /// Вспомогательный метод захвата мьютекса хранилища (F0.9).
     fn db(&self) -> Result<MutexGuard<'_, EncryptedStorage>, CoreError> {
         self.storage.lock().map_err(|_| CoreError::StorageError {
             reason: "Poisoned storage mutex".to_string(),
@@ -204,8 +201,6 @@ impl ArgonCore {
         Ok(())
     }
 
-    // --- 1. Карты и онбординг ---
-
     pub fn inspect_card(&self, raw_input: String) -> CardInspectionResult {
         card::inspect_card_input(&raw_input, &self.configs.bins)
     }
@@ -275,8 +270,6 @@ impl ArgonCore {
         })
     }
 
-    // --- 2. Контакты и русские алиасы ---
-
     pub fn add_contact_with_aliases(
         &self,
         display_name: String,
@@ -306,8 +299,6 @@ impl ArgonCore {
         let guard = self.db()?;
         contacts::delete_contact(guard.conn(), &contact_id)
     }
-
-    // --- 3. Уведомления (Tier 0) ---
 
     pub fn ingest_notification(
         &self,
@@ -360,8 +351,6 @@ impl ArgonCore {
         )
     }
 
-    // --- 4. Единый конвейер транзакций ---
-
     #[allow(clippy::too_many_arguments)]
     pub fn create_transfer_proposal(
         &self,
@@ -408,8 +397,6 @@ impl ArgonCore {
         )
     }
 
-    /// Idempotent per `client_request_id`: a retried attempt returns the original pending transfer
-    /// (in its current status) instead of creating a second one.
     #[allow(clippy::too_many_arguments)]
     pub fn create_transfer_proposal_by_contact_id_idempotent(
         &self,
@@ -435,7 +422,6 @@ impl ArgonCore {
         )
     }
 
-    /// Receipt of an already executed transfer, or `None` if it has not executed.
     pub fn get_executed_receipt(
         &self,
         pending_tx_id: String,
@@ -631,8 +617,6 @@ impl ArgonCore {
         voice_pipeline::evaluate_voice_confirmation_phrase_ru(&raw_transcript_ru)
     }
 
-    // --- 5. Регулярные платежи и проактивный чат ассистента ---
-
     pub fn compute_next_due_at(
         &self,
         due_day_of_month: i32,
@@ -778,8 +762,6 @@ impl ArgonCore {
         chat_engine::dismiss_captured_credit(guard.conn(), &chat_item_id)
     }
 
-    // --- 6. История транзакций, аналитика и голосовые/текстовые команды ---
-
     pub fn list_recent_transactions(&self, limit: u32) -> Result<Vec<TransactionRecord>, CoreError> {
         let guard = self.db()?;
         analytics::list_recent_transactions(guard.conn(), limit)
@@ -821,8 +803,6 @@ impl ArgonCore {
         )
     }
 
-    /// Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
-    /// Returns `None` when this credit was already recorded.
     pub fn record_incoming_transfer_dedup(
         &self,
         card_id: String,
@@ -883,7 +863,6 @@ impl ArgonCore {
         )
     }
 
-    /// Совместимый метод для существующего Android UI (`MainActivity.kt`).
     pub fn execute_voice_or_text_command(
         &self,
         source_card_id: String,
@@ -894,8 +873,6 @@ impl ArgonCore {
         self.propose_from_command_ru(source_card_id, raw_command_ru, origin, now_ts)
     }
 
-    /// Каскад Tier 0 -> Tier 1 LLM -> `CommandProposal` (§2.5, F4.3, F6.1, F6.4).
-    /// Инференс LLM выполняется под отдельным мьютексом `llm_state`, не блокируя `storage`.
     pub fn propose_command_ru(
         &self,
         source_card_id: String,
@@ -930,6 +907,13 @@ impl ArgonCore {
             );
         }
 
+        if let Some((reason, question_ru)) = ai_engine::check_blocked_payment_request_ru(&raw_command_ru) {
+            return Ok(CommandProposal::NeedsClarification {
+                question_ru,
+                reason,
+            });
+        }
+
         let llm_infer_result = self.infer_tier1_with_loaded_llm(&raw_command_ru)?;
         let guard = self.db()?;
         let tier1_ref = llm_infer_result
@@ -946,7 +930,6 @@ impl ArgonCore {
         )
     }
 
-    /// Прямой разбор команды через загруженную локальную LLM Qwen3-1.7B (без короткого пути Tier 0).
     pub fn propose_command_with_llm_ru(
         &self,
         source_card_id: String,
@@ -967,6 +950,13 @@ impl ArgonCore {
             });
         }
 
+        if let Some((reason, question_ru)) = ai_engine::check_blocked_payment_request_ru(&raw_command_ru) {
+            return Ok(CommandProposal::NeedsClarification {
+                question_ru,
+                reason,
+            });
+        }
+
         let (model_id, raw_json, latency_ms) = self
             .infer_tier1_with_loaded_llm(&raw_command_ru)?
             .ok_or(CoreError::ModelNotLoaded)?;
@@ -984,8 +974,6 @@ impl ArgonCore {
         )
     }
 
-    /// Анализ входящего/расшаренного сообщения (SMS, Telegram, WhatsApp — только как источник данных)
-    /// через Qwen3-1.7B с маскированием номеров карт/балансов и обязательным ручным подтверждением (`TxOrigin::ChatSuggestion`).
     pub fn analyze_message_with_llm_ru(
         &self,
         source_card_id: String,
@@ -1029,7 +1017,6 @@ impl ArgonCore {
             );
         }
 
-        // Если LLM ещё не загружена (например, идёт скачивание GGUF), безопасно пробуем детерминированный каскад
         let guard = self.db()?;
         ai_engine::propose_command_cascade_ru(
             guard.conn(),
@@ -1042,7 +1029,6 @@ impl ArgonCore {
         )
     }
 
-    /// Сохраняет регулярный платёж ТОЛЬКО после явного нажатия кнопки подтверждения пользователем.
     #[allow(clippy::too_many_arguments)]
     pub fn confirm_schedule_bill_proposal(
         &self,
@@ -1065,14 +1051,11 @@ impl ArgonCore {
         )
     }
 
-    // --- 7. Управление локальной LLM (Ф6) ---
-
     pub fn llm_load(&self, model_path: String, params: LlmParams) -> Result<LlmInfo, CoreError> {
         if model_path.trim().is_empty() {
             return Err(CoreError::ModelNotLoaded);
         }
 
-        // Ищем зарегистрированный id модели в БД или строим по имени файла
         let registered_id: Option<String> = self
             .db()
             .ok()
@@ -1094,8 +1077,6 @@ impl ArgonCore {
                 .to_lowercase()
         });
 
-        // Удерживаем `llm_execution` на время выгрузки и загрузки, чтобы два параллельных
-        // `llm_load` не удваивали пиковую ОЗУ; чтение `llm_status`/`llm_stats` идёт без блокировки (RwLock).
         self.set_llm_status(LlmStatus::Loading);
         self.set_llm_stats(None);
         let mut holder = self.llm_execution()?;
@@ -1194,8 +1175,6 @@ impl ArgonCore {
         Ok(template_body)
     }
 
-    // --- 8. Голос владельца (Ф8) ---
-
     pub fn speaker_enroll_add_sample(
         &self,
         embedding: Vec<f32>,
@@ -1243,8 +1222,6 @@ impl ArgonCore {
         spk.enforce_owner_for_voice = enforce;
         Ok(())
     }
-
-    // --- 9. Прозрачность и приватность (Ф6.8) ---
 
     pub fn log_network_event(
         &self,
@@ -1301,8 +1278,6 @@ uniffi::setup_scaffolding!();
 
 #[cfg(not(target_os = "android"))]
 impl ArgonCore {
-    /// Каскадный разбор команды с внешним Tier 1 LLM-ответом (например, Coarena API).
-    /// Сохраняет все детерминированные проверки `ArgonCore` (`amount_span`, лимиты, контакты).
     pub fn propose_command_with_external_tier1_ru(
         &self,
         source_card_id: String,
@@ -1401,11 +1376,8 @@ mod concurrency_tests {
             )
         });
 
-        // Даём потоку инференса захватить мьютекс выполнения LLM
         std::thread::sleep(std::time::Duration::from_millis(50));
 
-        // Вызовы llm_status() и llm_stats() обязаны возвращаться немедленно (< 100 мс),
-        // не блокируясь за долгим 300-мс инференсом
         let t0 = Instant::now();
         let status = engine.llm_status();
         let stats = engine.llm_stats();

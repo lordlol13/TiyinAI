@@ -15,10 +15,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Encrypts and stores the optional cloud LLM API key using an Android Keystore AES-256-GCM key,
- * migrating and deleting any legacy plaintext `cloud_api_key` entry on first read.
- */
 object CloudApiKeyStore {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val MASTER_KEY_ALIAS = "argon_cloud_key_wrap_v1"
@@ -104,11 +100,15 @@ object CloudApiKeyStore {
         val legacy = cloudPrefs.getString(LEGACY_PLAINTEXT_KEY, null)?.trim().orEmpty()
         if (legacy.isNotEmpty()) {
             writeEncrypted(securePrefs, legacy, cipherAdapter)
-            cloudPrefs.edit().remove(LEGACY_PLAINTEXT_KEY).commit()
+            check(cloudPrefs.edit().remove(LEGACY_PLAINTEXT_KEY).commit()) {
+                "Не удалось удалить устаревший открытый ключ API"
+            }
             return legacy
         }
         if (cloudPrefs.contains(LEGACY_PLAINTEXT_KEY)) {
-            cloudPrefs.edit().remove(LEGACY_PLAINTEXT_KEY).commit()
+            check(cloudPrefs.edit().remove(LEGACY_PLAINTEXT_KEY).commit()) {
+                "Не удалось удалить устаревший открытый ключ API"
+            }
         }
 
         val ctB64 = securePrefs.getString(KEY_CIPHERTEXT, null) ?: return ""
@@ -128,12 +128,14 @@ object CloudApiKeyStore {
     ) {
         val securePrefs = context.getSharedPreferences(SECURE_PREFS_NAME, Context.MODE_PRIVATE)
         val trimmed = apiKey.trim()
-        cloudPrefs.edit().remove(LEGACY_PLAINTEXT_KEY).commit()
+        val clearedLegacy = cloudPrefs.edit().remove(LEGACY_PLAINTEXT_KEY).commit()
+        check(clearedLegacy) { "Не удалось очистить устаревший открытый ключ API" }
         if (trimmed.isEmpty()) {
-            securePrefs.edit()
+            val cleared = securePrefs.edit()
                 .remove(KEY_CIPHERTEXT)
                 .remove(KEY_IV)
                 .commit()
+            check(cleared) { "Не удалось удалить зашифрованный ключ API" }
             return
         }
         writeEncrypted(securePrefs, trimmed, cipherAdapter)

@@ -202,6 +202,9 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("enrolled", profile != null)
             .put("neural_installed", neuralInstalled)
             .put("neural_ready", neuralReady)
+            .put("onnx_installed", neuralInstalled)
+            .put("onnx_ready", neuralReady)
+            .put("samples_required", 5)
             .put("active_model_id", if (neuralReady) SpeakerEmbedder.activeModelId() else SpeakerEmbedder.DEFAULT_MODEL_ID)
             .put("profile", profile?.let(BridgeJson::speakerProfileToJson) ?: JSONObject.NULL)
     }
@@ -247,17 +250,22 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     AudioCapture.withContext(ctx.activity, maxDurationSeconds = 8).capturePushToTalkInMemory(
                         shouldContinueRecording = { voiceListeningFlag.get() },
                         onAudioReady = { pcm ->
-                            when (val res = OfflineSpeechRecognizer.transcribeInMemory(pcm, 16_000, ctx.activity)) {
-                                is SttRecognitionResult.Success -> {
-                                    lastVoiceTranscript = res.text
-                                    ctx.emitVoiceEvent("final", res.text)
+                            try {
+                                val isSpeakerEnrolled = runCatching { ctx.core.speakerProfileInfo() != null }.getOrDefault(false)
+                                when (val res = OfflineSpeechRecognizer.transcribeCommand(ctx.activity, ctx.core, pcm, verifyOwner = isSpeakerEnrolled)) {
+                                    is SttRecognitionResult.Success -> {
+                                        lastVoiceTranscript = res.text
+                                        ctx.emitVoiceEvent("final", res.text)
+                                    }
+                                    SttRecognitionResult.Empty -> {
+                                        ctx.emitVoiceEvent("error", "Речь не распознана")
+                                    }
+                                    is SttRecognitionResult.Unavailable -> {
+                                        ctx.emitVoiceEvent("error", res.reason)
+                                    }
                                 }
-                                SttRecognitionResult.Empty -> {
-                                    ctx.emitVoiceEvent("error", "Речь не распознана")
-                                }
-                                is SttRecognitionResult.Unavailable -> {
-                                    ctx.emitVoiceEvent("error", res.reason)
-                                }
+                            } finally {
+                                java.util.Arrays.fill(pcm, 0f)
                             }
                         },
                     )
@@ -270,11 +278,16 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             return JSONObject().put("ok", true).put("mode", "sherpa_offline")
         }
 
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx.activity)) {
+            voiceListeningFlag.set(false)
+            ctx.emitVoiceEvent("error", "Распознавание речи недоступно на устройстве")
+            return JSONObject()
+                .put("ok", false)
+                .put("mode", "unavailable")
+                .put("error", "Распознавание речи недоступно на устройстве")
+        }
+
         ctx.activity.runOnUiThread {
-            if (!SpeechRecognizer.isRecognitionAvailable(ctx.activity)) {
-                ctx.emitVoiceEvent("error", "Распознавание речи недоступно на устройстве")
-                return@runOnUiThread
-            }
             val recognizer = SpeechRecognizer.createSpeechRecognizer(ctx.activity)
             platformSpeechRecognizer = recognizer
             recognizer.setRecognitionListener(
@@ -285,12 +298,14 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
                     override fun onError(error: Int) {
-                        if (voiceListeningFlag.get()) {
+                        val wasListening = voiceListeningFlag.getAndSet(false)
+                        if (wasListening) {
                             ctx.emitVoiceEvent("error", "Не удалось распознать речь ($error)")
                         }
                     }
 
                     override fun onResults(results: Bundle?) {
+                        voiceListeningFlag.set(false)
                         val best = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -299,6 +314,8 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                         if (best.isNotEmpty()) {
                             lastVoiceTranscript = best
                             ctx.emitVoiceEvent("final", best)
+                        } else {
+                            ctx.emitVoiceEvent("error", "Речь не распознана")
                         }
                     }
 

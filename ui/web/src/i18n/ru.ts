@@ -1,11 +1,9 @@
 export const ru = {
-  // Language & Settings
   'settings.language.title': 'Язык интерфейса',
   'settings.language.ru': 'Русский',
   'settings.language.uz': 'O‘zbek (Lotin)',
   'settings.pin.set': 'Установить PIN',
 
-  // Common
   'common.back': 'Назад',
   'common.cancel': 'Отмена',
   'common.save': 'Сохранить',
@@ -16,36 +14,29 @@ export const ru = {
   'common.done': 'Готово',
   'common.error.generic': 'Произошла ошибка',
 
-  // App
   'app.error.interface': 'Ошибка интерфейса',
   'app.error.renderFailed': 'Не удалось отобразить экран',
   'app.error.openWallet': 'Открыть кошелёк',
   'app.loading.scene3d': 'Загрузка 3D-сцены…',
 
-  // DeviceShell
   'shell.ariaLabel': 'Tiyin Кошелёк',
 
-  // DockedCardScene3D
   'scene3d.dockedAriaLabel': 'Интерактивная 3D банковская карта и монета 1 тийин',
 
-  // NativeNumericKeyboard
   'kbd.field.number': 'Номер карты',
   'kbd.field.expiry': 'Срок действия',
   'kbd.hide': 'Скрыть клавиатуру',
   'kbd.digit': 'Цифра {digit}',
   'kbd.delete': 'Удалить',
 
-  // HoldToConfirmButton
   'hold.completed': 'Выполнено',
   'hold.hint': 'Удерживайте...',
 
-  // SpendingWaveSection
   'wave.opsCount': '{count} операц.',
   'wave.noSpend': 'Нет трат',
   'wave.ariaLabel': 'Траты за период',
   'wave.cardSpend': 'Траты по карте',
 
-  // SpendingCategoriesChart
   'spend.cat.groceries': 'Продукты',
   'spend.cat.dining': 'Кафе и еда',
   'spend.cat.diningHint': 'Evos, рестораны',
@@ -74,7 +65,6 @@ export const ru = {
   'spend.allSpend': 'Все траты',
   'spend.askTiyin': 'Разбор Tiyin',
 
-  // LocalSetupStep4
   'setup.pin.create': 'Задайте код-пароль',
   'setup.pin.confirm': 'Повторите код-пароль',
   'setup.pin.stepAria': 'Шаг {step} из 2',
@@ -91,7 +81,6 @@ export const ru = {
   'setup.perms.start': 'Начать работу',
   'setup.done.title': 'Tiyin готов',
 
-  // MainAnalyticsScreen
   'analytics.weekShort': '{n} нед',
   'analytics.backAria': 'Назад в кошелёк',
   'analytics.title': 'Аналитика',
@@ -104,7 +93,6 @@ export const ru = {
   'analytics.weeklyTitle': 'Динамика по неделям',
   'analytics.days28': '28 дней',
 
-  // MainTransactionsScreen
   'history.title': 'История',
   'history.closeSearchAria': 'Закрыть поиск',
   'history.openSearchAria': 'Поиск операций',
@@ -116,14 +104,14 @@ export const ru = {
   'history.group.yesterday': 'Вчера',
   'history.group.earlier': 'Ранее',
 
-  // VoiceCoinOverlay
   'voice.error.unrecognized': 'Не удалось распознать речь',
   'voice.error.mic': 'Ошибка микрофона',
+  'voice.error.unavailable': 'Голосовой ввод недоступен — введите команду вручную',
+  'voice.error.empty': 'Речь не распознана — попробуйте ещё раз или введите текст',
   'voice.listening': 'Tiyin слушает…',
   'voice.promptRu': 'Говорите команду на русском…',
   'voice.releaseHint': 'Отпустите монету, чтобы подготовить команду',
 
-  // TiyinMainApp
   'main.error.connect': 'Не удалось подключиться к ArgonCore',
   'main.loading.core': 'Загрузка защищённого ядра…',
   'main.error.title': 'Ошибка подключения',
@@ -134,7 +122,6 @@ export const ru = {
   'main.nav.wallet': 'Кошелёк',
   'main.nav.tiyinTitle': 'Нажмите для чата или удерживайте для голоса',
 
-  // MainTransferScreen
   'transfer.title': 'Переводы',
   'transfer.error.timeout': 'Ответ задерживается. Повторите — дубликат перевода не будет создан.',
   'transfer.error.failed': 'Не удалось выполнить перевод',
@@ -145,6 +132,15 @@ export const ru = {
   'transfer.change': 'Изменить',
   'transfer.add': 'Добавить',
   'transfer.done': 'Перевод выполнен',
+  'transfer.doneDemo': 'Демо-перевод выполнен',
+  'transfer.demoRetried': 'Демо-перевод уже выполнен (повтор учтён)',
+  'transfer.processing': 'Перевод обрабатывается · проверьте историю',
+  'transfer.pendingConfirmation': 'Ожидает подтверждения · проверьте банк',
+  'transfer.handoffOpened': 'Открыт банк · списание ещё не подтверждено',
+  'transfer.handoffBank': 'Открыт {bank} · списание ещё не подтверждено',
+  'transfer.handoffNeedsBank': 'Реквизиты скопированы · выберите банк и завершите перевод',
+  'transfer.handoffFailed': 'Не удалось открыть банк · попробуйте снова или отмените',
+  'transfer.demoBadge': 'DEMO · учебный баланс',
   'transfer.insufficientFunds': 'Недостаточно средств · {balance}',
   'transfer.balance': 'Баланс: {balance}',
   'transfer.notePlaceholder': 'Комментарий',
@@ -161,7 +157,6 @@ export const ru = {
   'transfer.saving': 'Сохранение…',
   'transfer.saveContact': 'Сохранить контакт',
 
-  // WelcomePart1View
   'welcome.cardDefault': 'Карта',
   'welcome.cardSyncError': 'Карта не прошла проверку ArgonCore',
   'welcome.subtitle.cvv': 'Введите 3-значный код на обороте',
@@ -192,13 +187,15 @@ export const ru = {
   'welcome.continue': 'Продолжить',
   'welcome.voiceSkip': 'Пропустить настройку голоса',
 
-  // MainTiyinChatScreen
   'chat.quick.sendPapa': '«Скинь 50 000 сум папе»',
   'chat.quick.spendMonth': '«Сколько я потратил за месяц?»',
   'chat.quick.scheduleBill': '«Напомни про интернет 15 числа»',
   'chat.bill.defaultTitle': 'Регулярный платёж',
   'chat.error.command': 'Не удалось обработать команду',
   'chat.error.confirm': 'Ошибка подтверждения',
+  'chat.error.cancel': 'Не удалось отменить платёж',
+  'settings.cloud.consentLabel': 'Разрешить отправку маскированного текста в облачный ИИ',
+  'settings.cloud.consentHint': 'По умолчанию выключено. Номера карт и суммы скрываются локально.',
   'chat.error.selectContact': 'Не удалось выбрать контакт',
   'chat.error.saveBill': 'Не удалось сохранить напоминание',
   'chat.error.process': 'Ошибка обработки',
@@ -231,7 +228,6 @@ export const ru = {
   'chat.sendAria': 'Отправить сообщение',
   'chat.voiceAria': 'Голосовая команда',
 
-  // MainWalletHome
   'wallet.settingsAria': 'Параметры и настройки',
   'wallet.balanceLabel': 'Баланс',
   'wallet.searchAria': 'Поиск по истории',

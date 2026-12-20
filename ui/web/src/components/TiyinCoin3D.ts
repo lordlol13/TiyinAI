@@ -25,9 +25,6 @@ function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 }
 
-/**
- * Generates a procedural 120-reed sine-wave bump map for the coin's milled rim edge.
- */
 function getOrCreateReededBumpCanvas(): HTMLCanvasElement {
   if (cachedReededBumpCanvas) return cachedReededBumpCanvas;
   const w = 512;
@@ -57,9 +54,6 @@ function getOrCreateReededBumpCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-/**
- * Generates a clean warm-brass fallback canvas pair while local coin images decode (~5ms).
- */
 function createFallbackBrassFace(): ProcessedFaceCanvases {
   const s = 64;
   const color = document.createElement('canvas');
@@ -90,17 +84,10 @@ function createFallbackBrassFace(): ProcessedFaceCanvases {
   return { color, normal, roughness };
 }
 
-/**
- * Auto-detects tight circular coin bounds from an uploaded coin photo, strips borders via
- * 1.2% inset, pads outside with warm brass, runs warm color balance + S-curve luminance height
- * + separable 5x5 Gaussian smoothing ([1,4,6,4,1]/16) + 3x3 Sobel normal map (strength 2.6)
- * + satin-matte roughness map (210 - height * 55).
- */
 function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
   const srcW = Math.max(1, img.naturalWidth || img.width);
   const srcH = Math.max(1, img.naturalHeight || img.height);
 
-  // Downsample large source photos cleanly for fast bounding-box detection
   const probeSize = Math.min(512, Math.max(srcW, srcH));
   const probeW = Math.max(1, Math.round((srcW / Math.max(srcW, srcH)) * probeSize));
   const probeH = Math.max(1, Math.round((srcH / Math.max(srcW, srcH)) * probeSize));
@@ -111,7 +98,6 @@ function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
   pctx.drawImage(img, 0, 0, probeW, probeH);
   const probeData = pctx.getImageData(0, 0, probeW, probeH).data;
 
-  // Detect corner background style (transparent vs white vs black)
   let minX = probeW;
   let maxX = 0;
   let minY = probeH;
@@ -137,7 +123,6 @@ function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
     }
   }
 
-  // Fallback to centered inscribed circle if detection fails
   if (maxX <= minX || maxY <= minY) {
     minX = 0;
     maxX = probeW - 1;
@@ -150,10 +135,8 @@ function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
   const cx = ((minX + maxX) * 0.5) * scaleX;
   const cy = ((minY + maxY) * 0.5) * scaleY;
   const detectedRadius = Math.min((maxX - minX) * scaleX, (maxY - minY) * scaleY) * 0.5;
-  // Inset by 1.2% to cleanly strip any black/white photo edge halo
   const cropRadius = Math.max(4, detectedRadius * 0.988);
 
-  // 1. Color Albedo Canvas (512x512) padded outside circle with warm brass rgb(204, 162, 68)
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = FACE_TEX_SIZE;
   colorCanvas.height = FACE_TEX_SIZE;
@@ -205,7 +188,6 @@ function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
 
         const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
         const contrasted = Math.min(1, Math.max(0, 0.5 + (lum - 0.52) * 1.95));
-        // Gentle S-curve contrast shaping
         rawHeight[p] = contrasted * contrasted * (3 - 2 * contrasted);
       } else {
         cData[idx] = BRASS_PAD_R;
@@ -218,7 +200,6 @@ function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
   }
   cctx.putImageData(colorImg, 0, 0);
 
-  // 2. Separable 5x5 Gaussian Smoothing Pass ([1, 4, 6, 4, 1] / 16) to remove photo grain
   const tempHeight = new Float32Array(totalPx);
   const smoothHeight = new Float32Array(totalPx);
   const N = FACE_TEX_SIZE;
@@ -257,7 +238,6 @@ function bakeCoinFacePbrMaps(img: HTMLImageElement): ProcessedFaceCanvases {
     }
   }
 
-  // 3. 3x3 Sobel Tangent-Space Normal Map (strength = 2.6) + Satin-Matte Roughness Map (210 - h * 55)
   const normalCanvas = document.createElement('canvas');
   normalCanvas.width = N;
   normalCanvas.height = N;
@@ -351,11 +331,6 @@ export interface TiyinCoin3DRig {
   dispose: () => void;
 }
 
-/**
- * Builds the photorealistic 3D "1 Tiyin" brass coin mesh (`rotation.order = 'YXZ'`)
- * with reeded milled cylinder edge, raised rim collars, planar Obverse (+Z, 1 ТИЙИН 1994)
- * and Coin-Aligned Reverse (-Z, State Emblem) faces, and low-glare satin brass PBR maps.
- */
 export function createTiyinCoin3D(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
@@ -384,7 +359,6 @@ export function createTiyinCoin3D(
     return tex;
   };
 
-  // 1. Warm gold-brass rim & milled edge material (#C89E3A, roughness 0.46, metalness 0.64)
   const reedBumpTex = createCanvasTex(getOrCreateReededBumpCanvas(), false);
   reedBumpTex.wrapS = THREE.RepeatWrapping;
   reedBumpTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -405,7 +379,6 @@ export function createTiyinCoin3D(
     envMapIntensity: 0.52,
   });
 
-  // Open-ended milled core cylinder (96 radial segments) oriented so faces lie in XY
   const cylinderGeo = new THREE.CylinderGeometry(
     COIN_RADIUS,
     COIN_RADIUS,
@@ -418,7 +391,6 @@ export function createTiyinCoin3D(
   cylinderMesh.rotation.x = Math.PI / 2;
   group.add(cylinderMesh);
 
-  // Two raised protective rim collar toruses along front (+Z) and back (-Z) perimeters
   const collarGeo = new THREE.TorusGeometry(COIN_RADIUS - 0.011, 0.0155, 16, 96);
   const frontCollar = new THREE.Mesh(collarGeo, rimCollarMat);
   frontCollar.position.z = COIN_HALF_THICKNESS - 0.002;
@@ -428,7 +400,6 @@ export function createTiyinCoin3D(
   backCollar.position.z = -COIN_HALF_THICKNESS + 0.002;
   group.add(backCollar);
 
-  // 2. Low-glare satin brass Obverse & Reverse face materials
   const makeFaceMaterial = (initial: ProcessedFaceCanvases) => {
     const mapTex = createCanvasTex(initial.color, true);
     const normalTex = createCanvasTex(initial.normal, false);
@@ -453,15 +424,12 @@ export function createTiyinCoin3D(
   const obverseMat = makeFaceMaterial(cachedObverse ?? fallback);
   const reverseMat = makeFaceMaterial(cachedReverse ?? fallback);
 
-  // Planar CircleGeometry faces (96 segments) with upright planar UVs
   const faceGeo = new THREE.CircleGeometry(COIN_RADIUS - 0.006, 96);
 
-  // Obverse (+Z, 1 ТИЙИН 1994 upright)
   const obverseMesh = new THREE.Mesh(faceGeo, obverseMat);
   obverseMesh.position.z = COIN_HALF_THICKNESS + 0.0008;
   group.add(obverseMesh);
 
-  // Reverse (-Z, State Emblem upright on 180-deg Y-axis coin flip)
   const reverseMesh = new THREE.Mesh(faceGeo, reverseMat);
   reverseMesh.position.z = -COIN_HALF_THICKNESS - 0.0008;
   reverseMesh.rotation.y = Math.PI;

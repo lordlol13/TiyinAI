@@ -44,20 +44,16 @@ class CloudApiKeyStoreTest {
         val cloudPrefs = activity.getSharedPreferences("argon_cloud_ai_test", Context.MODE_PRIVATE)
         val adapter = SoftwareAesGcmAdapter()
 
-        // Seed legacy plaintext key
         cloudPrefs.edit().putString("cloud_api_key", "sk-legacy-secret-123").commit()
         assertTrue(cloudPrefs.contains("cloud_api_key"))
 
-        // First read migrates to encrypted prefs and deletes legacy plaintext
         val migrated = CloudApiKeyStore.readApiKey(activity, cloudPrefs, adapter)
         assertEquals("sk-legacy-secret-123", migrated)
         assertFalse(cloudPrefs.contains("cloud_api_key"))
         assertNull(cloudPrefs.getString("cloud_api_key", null))
 
-        // Subsequent read returns decrypted value from secure prefs
         assertEquals("sk-legacy-secret-123", CloudApiKeyStore.readApiKey(activity, cloudPrefs, adapter))
 
-        // Write new key and verify encrypted storage + clearing
         CloudApiKeyStore.writeApiKey(activity, cloudPrefs, "sk-new-secret-456", adapter)
         assertFalse(cloudPrefs.contains("cloud_api_key"))
         assertEquals("sk-new-secret-456", CloudApiKeyStore.readApiKey(activity, cloudPrefs, adapter))

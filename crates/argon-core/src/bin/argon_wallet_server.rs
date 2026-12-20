@@ -38,9 +38,6 @@ fn now_epoch_secs() -> i64 {
         .unwrap_or(1_732_200_000)
 }
 
-/// Эфемерный демо-подписант ECDSA P-256 (генерируется в памяти на каждый запуск сервера).
-/// Используется исключительно локальным демо-сервером `argon_wallet_server` для криптографического
-/// подтверждения транзакций в соответствии с fail-closed проверкой `ArgonCore`.
 struct DemoEcdsaSigner {
     secret_scalar_be: SecretBox<[u8; 32]>,
     public_key_der: Vec<u8>,
@@ -57,7 +54,6 @@ impl DemoEcdsaSigner {
 
         let secret_scalar_be = SecretBox::init_with_mut(|secret: &mut [u8; 32]| {
             *secret = hasher.finalize().into();
-            // Гарантируем 1 <= secret < N (для P-256 порядок N > 2^255)
             secret[0] &= 0x7F;
             if secret.iter().all(|&b| b == 0) {
                 secret[31] = 1;
@@ -83,7 +79,6 @@ impl DemoEcdsaSigner {
     }
 }
 
-/// Ограничитель числа одновременных клиентских соединений (RAII-счётчик).
 struct ConnectionPermit {
     active: Arc<AtomicUsize>,
 }
@@ -139,8 +134,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
 
     let now_ts = now_epoch_secs();
 
-    // 5 карт из Figma-дизайна (итоговый суммарный баланс после стартовых операций = 20 350 000 сум):
-    // 1. Uzum Bank Visa (фиолетовая): стартовый 7 950 000 сум (+750k -250k = 8 450 000 сум)
     let c_uzum = core
         .add_user_card(
             "4187 8000 0000 4911".to_string(),
@@ -150,7 +143,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         )
         .expect("Seed Uzum card");
 
-    // 2. Kapitalbank Visa Gold (золотая): 5 200 000 сум
     let c_kapital = core
         .add_user_card(
             "4062 2800 0000 1201".to_string(),
@@ -160,7 +152,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         )
         .expect("Seed Kapitalbank card");
 
-    // 3. Monix Visa (мятная): 3 150 000 сум (4242 4242 4242 4242 из Figma)
     let c_monix = core
         .add_user_card(
             "4242 4242 4242 4242".to_string(),
@@ -170,7 +161,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         )
         .expect("Seed Monix card");
 
-    // 4. TBC Bank Visa (полосатая бирюзовая): 2 300 000 сум
     let c_tbc = core
         .add_user_card(
             "4790 1200 0000 8856".to_string(),
@@ -180,7 +170,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         )
         .expect("Seed TBC card");
 
-    // 5. Tez Visa (чёрная металлическая): 1 250 000 сум
     let c_tez = core
         .add_user_card(
             "4400 7700 0000 3315".to_string(),
@@ -190,7 +179,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         )
         .expect("Seed Tez card");
 
-    // Контакты из Figma экранов Pay / Transactions + русские алиасы
     let _matteo = core
         .add_contact_with_aliases(
             "Matteo Ricci".to_string(),
@@ -264,8 +252,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         )
         .expect("Seed Brother");
 
-    // Стартовые операции из макетов Figma:
-    // Today: Matteo Ricci (+ 750 000 сум, Received) и Eva Novak (- 250 000 сум, Paid) на карте Uzum
     let _ = core.record_incoming_transfer(
         c_uzum.id.clone(),
         "Matteo Ricci".to_string(),
@@ -291,7 +277,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         .expect("Seed Eva today tx must confirm with ECDSA signature");
     }
 
-    // Yesterday: Henrik Jansen (+ 5 000 000 сум, Received) и Eva Novak (- 5 000 000 сум, Paid) на карте Kapitalbank
     let _ = core.record_incoming_transfer(
         c_kapital.id.clone(),
         "Henrik Jansen".to_string(),
@@ -316,7 +301,6 @@ fn seed_figma_wallet(core: &ArgonCore, signer: &DemoEcdsaSigner) {
         .expect("Seed Kapitalbank tx must confirm with ECDSA signature");
     }
 
-    // 19 November / архивные операции для остальных карт (с сохранением целевых балансов):
     let _ = core.record_incoming_transfer(
         c_monix.id.clone(),
         "Matteo Ricci".to_string(),
@@ -1314,11 +1298,17 @@ fn handle_request(
                 Ok(req) => {
                     let now_ts = now_epoch_secs();
                     let uzs_whole = req.amount_tiyin / 100;
+                    let uzs_frac = (req.amount_tiyin % 100).unsigned_abs();
+                    let formatted_amount = if uzs_frac == 0 {
+                        format!("{uzs_whole}")
+                    } else {
+                        format!("{uzs_whole}.{uzs_frac:02}")
+                    };
                     let raw_text = match &req.note {
                         Some(note) if !note.trim().is_empty() => {
-                            format!("Перевод {uzs_whole} сум ({})", note.trim())
+                            format!("Перевод {formatted_amount} сум ({})", note.trim())
                         }
-                        _ => format!("Перевод {uzs_whole} сум"),
+                        _ => format!("Перевод {formatted_amount} сум"),
                     };
                     let proposal = match req.client_request_id.filter(|k| !k.trim().is_empty()) {
                         Some(key) => core.create_transfer_proposal_by_contact_id_idempotent(
@@ -1339,21 +1329,94 @@ fn handle_request(
                             now_ts,
                         ),
                     };
-                    // A retried attempt that already executed reports its original receipt.
-                    let already_executed = match &proposal {
-                        Ok(p) if p.status == "EXECUTED" => core.get_executed_receipt(p.id.clone()).ok().flatten(),
-                        _ => None,
-                    };
-                    if let Some(receipt) = already_executed {
-                        return match build_wallet_state(core) {
-                            Ok(state) => respond_json(
-                                request,
-                                200,
-                                allowed_origin,
-                                &json!({ "receipt": receipt, "state": state, "already_submitted": true }),
-                            ),
-                            Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
-                        };
+                    if let Ok(p) = &proposal {
+                        match p.status.as_str() {
+                            "EXECUTED" => {
+                                let receipt = core.get_executed_receipt(p.id.clone()).ok().flatten();
+                                return match build_wallet_state(core) {
+                                    Ok(state) => respond_json(
+                                        request,
+                                        200,
+                                        allowed_origin,
+                                        &json!({
+                                            "ok": true,
+                                            "kind": "TRANSFER_EXECUTED",
+                                            "transfer_state": "DEMO_EXECUTED",
+                                            "demo_mode": true,
+                                            "execution_mode": "DEMO",
+                                            "bank_launched": false,
+                                            "settlement_verified": false,
+                                            "already_executed": true,
+                                            "already_submitted": true,
+                                            "pending_tx_id": p.id,
+                                            "receipt": receipt,
+                                            "state": state
+                                        }),
+                                    ),
+                                    Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
+                                };
+                            }
+                            "PENDING_HANDOFF" => {
+                                return match build_wallet_state(core) {
+                                    Ok(state) => respond_json(
+                                        request,
+                                        200,
+                                        allowed_origin,
+                                        &json!({
+                                            "ok": true,
+                                            "kind": "TRANSFER_HANDOFF",
+                                            "transfer_state": "PENDING_CONFIRMATION",
+                                            "handoff_status": "PENDING_CONFIRMATION",
+                                            "demo_mode": false,
+                                            "execution_mode": "SMART_HANDOFF",
+                                            "bank_launched": false,
+                                            "settlement_verified": false,
+                                            "already_in_progress": true,
+                                            "already_submitted": true,
+                                            "pending_tx_id": p.id,
+                                            "receipt": null,
+                                            "state": state
+                                        }),
+                                    ),
+                                    Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
+                                };
+                            }
+                            "CONFIRMED" | "IN_FLIGHT" => {
+                                return match build_wallet_state(core) {
+                                    Ok(state) => respond_json(
+                                        request,
+                                        200,
+                                        allowed_origin,
+                                        &json!({
+                                            "ok": true,
+                                            "kind": "TRANSFER_PROCESSING",
+                                            "transfer_state": "PROCESSING",
+                                            "pending_status": p.status,
+                                            "demo_mode": false,
+                                            "bank_launched": false,
+                                            "settlement_verified": false,
+                                            "already_in_progress": true,
+                                            "already_submitted": true,
+                                            "pending_tx_id": p.id,
+                                            "receipt": null,
+                                            "state": state
+                                        }),
+                                    ),
+                                    Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
+                                };
+                            }
+                            "CANCELLED" | "EXPIRED" => {
+                                return respond_json(
+                                    request,
+                                    400,
+                                    allowed_origin,
+                                    &json!({
+                                        "error": format!("Эта попытка перевода закрыта ({}). Начните перевод заново.", p.status)
+                                    }),
+                                );
+                            }
+                            _ => {}
+                        }
                     }
                     match proposal {
                         Ok(pending) => match confirm_with_demo_signature(
@@ -1369,6 +1432,13 @@ fn handle_request(
                                     200,
                                     allowed_origin,
                                     &json!({
+                                        "ok": true,
+                                        "kind": "TRANSFER_EXECUTED",
+                                        "transfer_state": "DEMO_EXECUTED",
+                                        "demo_mode": true,
+                                        "execution_mode": "DEMO",
+                                        "bank_launched": false,
+                                        "settlement_verified": false,
                                         "receipt": receipt,
                                         "state": state
                                     }),
@@ -1632,6 +1702,82 @@ fn handle_request(
                                 );
                                 return;
                             };
+                            if let Ok(existing) = core.get_pending_tx(pending_tx_id.to_string()) {
+                                match existing.status.as_str() {
+                                    "EXECUTED" => {
+                                        let receipt = core.get_executed_receipt(existing.id.clone()).ok().flatten();
+                                        let state = build_wallet_state(core).ok();
+                                        respond_json(
+                                            request,
+                                            200,
+                                            allowed_origin,
+                                            &json!({
+                                                "ok": true,
+                                                "already_executed": true,
+                                                "already_submitted": true,
+                                                "kind": "EXECUTED",
+                                                "transfer_state": "DEMO_EXECUTED",
+                                                "demo_mode": true,
+                                                "execution_mode": "DEMO",
+                                                "bank_launched": false,
+                                                "settlement_verified": false,
+                                                "pending_tx_id": existing.id,
+                                                "receipt": receipt,
+                                                "state": state
+                                            }),
+                                        );
+                                        return;
+                                    }
+                                    "PENDING_HANDOFF" => {
+                                        let state = build_wallet_state(core).ok();
+                                        respond_json(
+                                            request,
+                                            200,
+                                            allowed_origin,
+                                            &json!({
+                                                "ok": true,
+                                                "already_in_progress": true,
+                                                "already_submitted": true,
+                                                "kind": "TRANSFER_HANDOFF",
+                                                "transfer_state": "PENDING_CONFIRMATION",
+                                                "handoff_status": "PENDING_CONFIRMATION",
+                                                "demo_mode": false,
+                                                "execution_mode": "SMART_HANDOFF",
+                                                "bank_launched": false,
+                                                "settlement_verified": false,
+                                                "pending_tx_id": existing.id,
+                                                "receipt": null,
+                                                "state": state
+                                            }),
+                                        );
+                                        return;
+                                    }
+                                    "CONFIRMED" | "IN_FLIGHT" => {
+                                        let state = build_wallet_state(core).ok();
+                                        respond_json(
+                                            request,
+                                            200,
+                                            allowed_origin,
+                                            &json!({
+                                                "ok": true,
+                                                "already_in_progress": true,
+                                                "already_submitted": true,
+                                                "kind": "TRANSFER_PROCESSING",
+                                                "transfer_state": "PROCESSING",
+                                                "pending_status": existing.status,
+                                                "demo_mode": false,
+                                                "bank_launched": false,
+                                                "settlement_verified": false,
+                                                "pending_tx_id": existing.id,
+                                                "receipt": null,
+                                                "state": state
+                                            }),
+                                        );
+                                        return;
+                                    }
+                                    _ => {}
+                                }
+                            }
                             match confirm_with_demo_signature(
                                 core,
                                 signer,
@@ -1648,7 +1794,7 @@ fn handle_request(
                                             &surface_id,
                                             "Готово",
                                             &format!(
-                                                "Перевод на {} исполнен в ArgonCore.",
+                                                "Демо-перевод на {} исполнен в ArgonCore.",
                                                 format_tiyin_ru(receipt.amount_tiyin)
                                             ),
                                             "success",
@@ -1660,6 +1806,11 @@ fn handle_request(
                                             &json!({
                                                 "ok": true,
                                                 "kind": "EXECUTED",
+                                                "transfer_state": "DEMO_EXECUTED",
+                                                "demo_mode": true,
+                                                "execution_mode": "DEMO",
+                                                "bank_launched": false,
+                                                "settlement_verified": false,
                                                 "receipt": receipt,
                                                 "state": state,
                                                 "a2ui_messages": msgs
@@ -2424,8 +2575,6 @@ pub fn main() {
     let signer = Arc::new(DemoEcdsaSigner::generate_ephemeral());
     core.register_confirmation_public_key(signer.public_key_der().to_vec())
         .expect("Failed to register ephemeral demo ECDSA P-256 public key");
-    // The desktop simulator has no biometric hardware: the same ephemeral key stands in for the
-    // user-auth slot that Rust requires above the confirmation limit.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(signer.public_key_der()))
         .expect("Failed to register ephemeral demo biometric-slot public key");
     core.set_rail_mode(RailMode::Demo)
@@ -2511,7 +2660,6 @@ pub fn main() {
         let Some(permit) =
             ConnectionPermit::try_acquire(&active_connections, MAX_CONCURRENT_CONNECTIONS)
         else {
-            // Отправка 503 и дренирование сокета вынесены с accept-потока в ограниченный пул воркеров
             if let Some(reject_permit) =
                 ConnectionPermit::try_acquire(&active_reject_workers, MAX_REJECT_WORKERS)
             {

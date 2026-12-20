@@ -1,11 +1,5 @@
 #![allow(linker_messages)]
 
-//! Инструмент оценки `llm-bench` (F2.2, F2.4, F2.5 + живой Qwen3-1.7B GGUF бенчмарк):
-//! - В режиме по умолчанию прогоняет датасет `fixtures/llm_eval_ru.jsonl` через Tier 0 и валидатор v2.
-//! - При передаче `--live` или `--model <path.gguf>` загружает реальную модель Qwen3-1.7B-Q4_K_M.gguf
-//!   через `llama-cpp-2`, прогоняет 20 реальных сценариев (голос, SMS, Telegram, WhatsApp, автоплатежи,
-//!   неформальные контакты, низкая уверенность/инъекции), замеряет латентность и RSS RAM.
-
 use argon_core::ai_engine::parse_command_tier0_ru;
 use argon_core::llm::backend::current_rss_bytes;
 use argon_core::llm::{
@@ -182,7 +176,6 @@ fn scenarios(extended: bool) -> Vec<ScenarioRow> {
     if !extended {
         return rows;
     }
-    // Synthetic variations of the labelled TEST_DATA cases. Preserve channel and sender.
     for (i, amount) in [
         1_i64, 500, 1_000, 2_500, 5_000, 8_900, 10_000, 12_300, 15_500, 20_000,
         24_900, 30_000, 35_000, 47_500, 55_000, 60_000, 72_000, 90_000, 99_999,
@@ -312,7 +305,6 @@ fn run_live_qwen3_bench(model_path: &str, n_ctx: u32, n_threads: u32, jsonl: boo
     let stats_after_load = engine.llm_stats().expect("stats after load");
     let rss_after_load_mb = stats_after_load.last_rss_bytes as f64 / (1024.0 * 1024.0);
 
-    // Cold warm-up inference
     let warmup_start = Instant::now();
     let _ = engine
         .propose_command_with_llm_ru(
@@ -381,7 +373,6 @@ fn run_live_qwen3_bench(model_path: &str, n_ctx: u32, n_threads: u32, jsonl: boo
         }
     }
 
-    // Проверяем строгий инвариант: НИ ОДИН платёж и НИ ОДИН автоплатёж не выполнен без явного подтверждения
     let tx_count_after = engine.list_recent_transactions(100).unwrap().len();
     let bills_count_after = engine.list_recurring_bills().unwrap().len();
     assert_eq!(

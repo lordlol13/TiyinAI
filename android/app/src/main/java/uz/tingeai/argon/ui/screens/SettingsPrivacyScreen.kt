@@ -116,20 +116,17 @@ internal fun SettingsPrivacyScreen(
     var registeredModels by remember { mutableStateOf<List<ModelRecord>>(emptyList()) }
     var listenerEnabled by remember { mutableStateOf(false) }
 
-    // App Lock (6-digit PIN) dialog state
     var pinDialogAction by remember { mutableStateOf<PinDialogAction?>(null) }
     var currentPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
     var pinDialogError by remember { mutableStateOf<String?>(null) }
 
-    // Card creator state
     var showAddCardDialog by remember { mutableStateOf(false) }
     var newCardPan by remember { mutableStateOf("") }
     var newCardBalanceUzs by remember { mutableStateOf("1000000") }
     var panInspection by remember { mutableStateOf<CardInspectionResult?>(null) }
 
-    // Speaker enrollment state (matches Rust DEFAULT_ENROLLMENT_SAMPLES_REQUIRED = 5)
     var enrollSamplesCollected by remember { mutableIntStateOf(0) }
     var enrollSamplesRequired by remember { mutableIntStateOf(5) }
     var isRecordingEnroll by remember { mutableStateOf(false) }
@@ -147,7 +144,6 @@ internal fun SettingsPrivacyScreen(
     var speakerStatusText by remember { mutableStateOf<String?>(null) }
     val pttFlag = remember { AtomicBoolean(false) }
 
-    // Wipe confirmation
     var showWipeConfirm by remember { mutableStateOf(false) }
 
     fun refreshPrivacyMetadata() {
@@ -279,7 +275,6 @@ internal fun SettingsPrivacyScreen(
             Spacer(modifier = Modifier.padding(horizontal = 24.dp))
         }
 
-        // 1. Vault Overview Card
         coreInfo?.let { info ->
             Column(
                 modifier = Modifier
@@ -303,7 +298,6 @@ internal fun SettingsPrivacyScreen(
             }
         }
 
-        // 1a. Payment Rail Mode Toggle (Demo Mock vs Smart Bank Handoff)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -369,7 +363,6 @@ internal fun SettingsPrivacyScreen(
             }
         }
 
-        // 1b. App Lock (6-digit PIN) Settings Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -463,7 +456,6 @@ internal fun SettingsPrivacyScreen(
             }
         }
 
-        // 2. Cards Management
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -536,7 +528,6 @@ internal fun SettingsPrivacyScreen(
             }
         }
 
-        // 3. Speaker Verification (F8)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -674,7 +665,6 @@ internal fun SettingsPrivacyScreen(
             }
         }
 
-        // 4. Bank Notification Listener & Demo Tester
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -740,7 +730,6 @@ internal fun SettingsPrivacyScreen(
             }
         }
 
-        // 5. Privacy Audit Log & Models
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -806,7 +795,6 @@ internal fun SettingsPrivacyScreen(
         }
     }
 
-    // App Lock PIN Management Dialog
     pinDialogAction?.let { action ->
         val mismatchMsg = stringResource(R.string.pin_mismatch_error)
         val wrongPinMsg = stringResource(R.string.pin_wrong_error)

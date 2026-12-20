@@ -15,18 +15,13 @@ export interface ScratchRecoilDirection {
 }
 
 export interface CoinScratchOverlayHandle {
-  /** Animates a physical multi-bristle zig-zag scratch for strokeIndex (0..3) */
   scratchStep: (strokeIndex: number) => ScratchRecoilDirection;
-  /** Smoothly restores the most recently scratched band back to silver-platinum foil */
   unscratchToCount: (remainingCount: number) => void;
-  /** Rapid ~420ms 4-stroke Biometric Mega-Scratch flurry clearing all remaining foil */
   triggerMegaScratch: (
     onStroke?: (strokeIndex: number, dir: ScratchRecoilDirection) => void,
     onAllCleared?: () => void,
   ) => void;
-  /** Fires a crisp golden specular sheen sweep across the freshly uncovered coin */
   triggerRevealSheen: () => void;
-  /** Resets foil to 100% intact brushed silver-platinum & clears particles */
   reset: () => void;
 }
 
@@ -41,25 +36,18 @@ const FOIL_DRAW_RADIUS = FOIL_HALF - 2;
 const SHAVING_COLORS = ['#B8BEC8', '#E2E5EB', '#8E95A2'] as const;
 
 interface StrokePoint {
-  x: number; // Normalized coin coordinates [-1..1]
+  x: number;
   y: number;
 }
 
 interface StrokeSpec {
   points: readonly StrokePoint[];
-  brushWidth: number; // Normalized to FOIL_HALF
+  brushWidth: number;
   durationMs: number;
   recoil: ScratchRecoilDirection;
   clearsAllAtEnd?: boolean;
 }
 
-/**
- * 4 intersecting diagonal zig-zag strokes (25% / 50% / 75% / 100% + full polish):
- * - Digit 1 (25%): upper-left band revealing gleaming brass rim
- * - Digit 2 (50%): intersecting diagonal across upper-right / center-left
- * - Digit 3 (75%): bold lower-left / center sweep exposing `1 ТИЙИН` relief
- * - Digit 4 (100%): energetic double-stroke clearing final 25% completely
- */
 const SCRATCH_STROKES: readonly StrokeSpec[] = [
   {
     points: [
@@ -143,7 +131,6 @@ interface FoilShavingParticle {
   shapeSeed: number;
 }
 
-// Deterministic micro-random helper for consistent jagged bristle shapes & grain
 function seededHash(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return s - Math.floor(s);
@@ -154,11 +141,6 @@ function easeOutCubic(u: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
-/**
- * Generates and caches a realistic 360x360 brushed metallic silver-platinum scratch-off foil texture:
- * linear-gradient(135deg, #D4D8DF 0%, #B4BAC4 45%, #CFD4DC 65%, #9FA6B2 100%)
- * + fine diagonal metallic micro-grain + shimmering specular foil noise.
- */
 let cachedSilverFoilCanvas: HTMLCanvasElement | null = null;
 
 function getSilverFoilCanvas(): HTMLCanvasElement {
@@ -174,7 +156,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
   ctx.arc(FOIL_HALF, FOIL_HALF, FOIL_DRAW_RADIUS, 0, Math.PI * 2);
   ctx.clip();
 
-  // 1. Base brushed silver-platinum diagonal metallic gradient (135deg: top-left -> bottom-right)
   const baseGrad = ctx.createLinearGradient(0, 0, FOIL_BUF_SIZE, FOIL_BUF_SIZE);
   baseGrad.addColorStop(0.0, '#D4D8DF');
   baseGrad.addColorStop(0.45, '#B4BAC4');
@@ -183,7 +164,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, FOIL_BUF_SIZE, FOIL_BUF_SIZE);
 
-  // 2. Subtle satin sheen band along 135deg metallic reflection axis
   const sheenGrad = ctx.createLinearGradient(0, FOIL_BUF_SIZE * 0.15, FOIL_BUF_SIZE, FOIL_BUF_SIZE * 0.85);
   sheenGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
   sheenGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.22)');
@@ -193,7 +173,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
   ctx.fillStyle = sheenGrad;
   ctx.fillRect(0, 0, FOIL_BUF_SIZE, FOIL_BUF_SIZE);
 
-  // 3. Fine diagonal brushed metallic micro-grain hairlines
   ctx.save();
   ctx.translate(FOIL_HALF, FOIL_HALF);
   ctx.rotate(-Math.PI / 4);
@@ -214,7 +193,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
   }
   ctx.restore();
 
-  // 4. Shimmering matte metallic foil micro-sparkles & powder grain
   for (let i = 0; i < 650; i++) {
     const px = seededHash(i * 13 + 5) * FOIL_BUF_SIZE;
     const py = seededHash(i * 17 + 9) * FOIL_BUF_SIZE;
@@ -229,7 +207,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
     ctx.fillRect(px, py, r * 1.35, r);
   }
 
-  // 5. Subtle tactile raised foil bevel shading around the circular rim
   const rimGrad = ctx.createRadialGradient(
     FOIL_HALF - 26,
     FOIL_HALF - 28,
@@ -245,7 +222,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
   ctx.fillStyle = rimGrad;
   ctx.fillRect(0, 0, FOIL_BUF_SIZE, FOIL_BUF_SIZE);
 
-  // Crisp subtle platinum edge highlight
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -257,9 +233,6 @@ function getSilverFoilCanvas(): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Evaluates position & tangent along a polyline stroke at normalized progress t in [0..1].
- */
 function samplePolyline(
   points: readonly StrokePoint[],
   t: number,
@@ -298,10 +271,6 @@ function samplePolyline(
   return { x: last.x, y: last.y, dx: 1, dy: 0 };
 }
 
-/**
- * Stamps a multi-bristle jagged scratch brush into `foilCtx` using `destination-out`
- * between progress `fromT` and `toT` so every revealed edge looks physically scraped off.
- */
 function stampJaggedScratchSegment(
   foilCtx: CanvasRenderingContext2D,
   spec: StrokeSpec,
@@ -327,11 +296,9 @@ function stampJaggedScratchSegment(
 
     const cx = FOIL_HALF + sample.x * FOIL_DRAW_RADIUS;
     const cy = FOIL_HALF + sample.y * FOIL_DRAW_RADIUS;
-    // Perpendicular vector for ragged bristle offsets across the scratch ribbon width
     const nx = -sample.dy;
     const ny = sample.dx;
 
-    // 1. Solid irregular core scratch pass
     const coreJitter = (seededHash(strokeSeed * 1000 + u * 417) - 0.5) * 6;
     foilCtx.beginPath();
     foilCtx.ellipse(
@@ -345,7 +312,6 @@ function stampJaggedScratchSegment(
     );
     foilCtx.fill();
 
-    // 2. 6 jagged multi-bristle outer teeth carving authentic rough silver foil borders
     for (let b = 0; b < 6; b++) {
       const h1 = seededHash(strokeSeed * 313 + Math.floor(u * 240) * 19 + b * 7);
       const h2 = seededHash(strokeSeed * 521 + Math.floor(u * 240) * 23 + b * 11);
@@ -387,10 +353,8 @@ export const CoinScratchOverlayCanvas = memo(
       const activeRef = useRef(active);
       activeRef.current = active;
 
-      // Offscreen 360x360 mutable foil mask canvas (keeps coin-local scratch state crisp during hops/recoils)
       const foilBufferRef = useRef<HTMLCanvasElement | null>(null);
       const foilCtxRef = useRef<CanvasRenderingContext2D | null>(null);
-      // Secondary buffer used for smooth 170ms Backspace foil re-coat blend
       const prevFoilBufferRef = useRef<HTMLCanvasElement | null>(null);
 
       const completedStrokesRef = useRef<Set<number>>(new Set());
@@ -485,7 +449,7 @@ export const CoinScratchOverlayCanvas = memo(
             y: screenY + (Math.random() - 0.5) * 12,
             vx: Math.cos(scatterAngle) * speed + (Math.random() - 0.5) * 1.4,
             vy: Math.sin(scatterAngle) * speed - (1.1 + Math.random() * 1.9) * boost,
-            size: 2.1 + Math.random() * 2.4, // 2.1px - 4.5px crisp metallic flakes
+            size: 2.1 + Math.random() * 2.4,
             aspect: 0.45 + Math.random() * 0.5,
             angle: Math.random() * Math.PI * 2,
             vr: (Math.random() - 0.5) * 0.34,
@@ -511,7 +475,7 @@ export const CoinScratchOverlayCanvas = memo(
           durationMs: durationOverrideMs ?? spec.durationMs,
           lastT: 0,
           spawnedCount: 0,
-          targetShavings: 12 + Math.floor(Math.random() * 5), // 12-16 metallic foil flakes per stroke
+          targetShavings: 12 + Math.floor(Math.random() * 5),
           finished: false,
         });
         wakeRafRef.current?.();
@@ -527,7 +491,6 @@ export const CoinScratchOverlayCanvas = memo(
           unscratchToCount: (remainingCount) => {
             clearMegaTimers();
             ensureBuffers();
-            // Snapshot current foil mask for smooth 170ms re-coat restore transition
             const prevCtx = prevFoilBufferRef.current?.getContext('2d');
             if (prevCtx && foilBufferRef.current) {
               prevCtx.clearRect(0, 0, FOIL_BUF_SIZE, FOIL_BUF_SIZE);
@@ -547,7 +510,6 @@ export const CoinScratchOverlayCanvas = memo(
             ensureBuffers();
             const sid = megaSessionRef.current;
 
-            // Find remaining strokes (or replay all 4 if already empty/partial)
             const remaining: number[] = [];
             for (let i = 0; i < SCRATCH_STROKES.length; i++) {
               if (!completedStrokesRef.current.has(i)) {
@@ -603,7 +565,6 @@ export const CoinScratchOverlayCanvas = memo(
             wakeRafRef.current?.();
           },
         }),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         [],
       );
 
@@ -658,7 +619,6 @@ export const CoinScratchOverlayCanvas = memo(
           const foilCtx = foilCtxRef.current;
           const foilBuf = foilBufferRef.current;
 
-          // 1. Advance active multi-bristle jagged scratch strokes & emit foil shavings
           if (foilCtx && activeAnimsRef.current.length > 0) {
             for (let i = activeAnimsRef.current.length - 1; i >= 0; i--) {
               const anim = activeAnimsRef.current[i];
@@ -676,7 +636,6 @@ export const CoinScratchOverlayCanvas = memo(
                 );
                 anim.lastT = easedT;
 
-                // Distribute 12-16 silver metallic shavings smoothly along the moving scratch tip
                 const desiredSpawned = Math.min(
                   anim.targetShavings,
                   Math.floor(easedT * anim.targetShavings) + 1,
@@ -703,7 +662,6 @@ export const CoinScratchOverlayCanvas = memo(
           const anchor = coinAnchorRef.current;
           const drawCx = anchor.valid ? anchor.cx : width * 0.5;
           const drawCy = anchor.valid ? anchor.cy : height * 0.335;
-          // Pad radius by +1.4px so silver foil neatly covers the outer antialiased rim of the 3D coin
           const drawRadius = anchor.valid && anchor.radiusPx > 10 ? anchor.radiusPx + 1.4 : 79.4;
           const coinScaleX = anchor.valid && anchor.scaleX !== undefined ? anchor.scaleX : 1;
           const coinScaleY = anchor.valid && anchor.scaleY !== undefined ? anchor.scaleY : 1;
@@ -724,7 +682,6 @@ export const CoinScratchOverlayCanvas = memo(
             anchor.irisInnerR !== undefined &&
             anchor.irisInnerR > 1;
 
-          // 2. Draw circular clip-masked brushed silver-platinum foil locked pixel-perfectly to 3D coin
           if (
             isStageActive &&
             !coinHidden &&
@@ -767,7 +724,6 @@ export const CoinScratchOverlayCanvas = memo(
               ctx.drawImage(foilBuf, dx, dy, diameter, diameter);
             }
 
-            // Progressively darken silver foil in lockstep as the coin tumbles into the dark obsidian vault pit
             if (coinDarken > 0.01) {
               ctx.globalCompositeOperation = 'source-atop';
               ctx.fillStyle = `rgba(5, 5, 7, ${(coinDarken * 0.88).toFixed(3)})`;
@@ -777,7 +733,6 @@ export const CoinScratchOverlayCanvas = memo(
             ctx.restore();
           }
 
-          // 3. Draw crisp diagonal golden specular sheen sweep across uncovered 1 Tiyin coin
           if (isStageActive && !coinHidden && sheenRef.current.active) {
             const u = (nowMs - sheenRef.current.startMs) / sheenRef.current.durationMs;
             if (u >= 1) {
@@ -806,9 +761,6 @@ export const CoinScratchOverlayCanvas = memo(
             }
           }
 
-          // 3.5. Strict Circular Mechanical Iris Clip Mask (Beat 2 Vault Drop)
-          // Clips the falling 3D WebGL coin strictly inside the live inner radius of the open 8-blade iris
-          // so it visibly passes beneath the retracted titanium blades and never overlaps the white stage or keypad.
           if (irisClipActive) {
             drawIrisForegroundClipMask(
               ctx,
@@ -820,7 +772,6 @@ export const CoinScratchOverlayCanvas = memo(
             );
           }
 
-          // 4. Update & draw falling irregular metallic silver foil shavings (vy += 0.35 gravity + spin + fade)
           if (shavingsRef.current.length > 0) {
             for (let i = shavingsRef.current.length - 1; i >= 0; i--) {
               const p = shavingsRef.current[i];
@@ -830,7 +781,7 @@ export const CoinScratchOverlayCanvas = memo(
                 continue;
               }
               p.vx *= Math.pow(0.985, dt60);
-              p.vy += 0.35 * dt60; // Tactile downward gravity
+              p.vy += 0.35 * dt60;
               p.x += p.vx * dt60;
               p.y += p.vy * dt60;
               p.angle += p.vr * dt60;
@@ -844,7 +795,6 @@ export const CoinScratchOverlayCanvas = memo(
               ctx.globalAlpha = Math.max(0, alpha);
               ctx.fillStyle = p.color;
 
-              // Irregular 4-vertex shaved metallic sliver polygon
               const w = p.size;
               const h = p.size * p.aspect;
               const skew = (p.shapeSeed - 0.5) * w * 0.55;
@@ -856,7 +806,6 @@ export const CoinScratchOverlayCanvas = memo(
               ctx.closePath();
               ctx.fill();
 
-              // Crisp tiny metallic highlight edge on flake
               ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
               ctx.fillRect(-w * 0.35, -h * 0.3, w * 0.55, Math.max(0.7, h * 0.25));
               ctx.restore();
@@ -911,10 +860,8 @@ export const CoinScratchOverlayCanvas = memo(
             window.cancelAnimationFrame(rafId);
           }
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
       }, []);
 
-      // Wake loop cleanly whenever active toggles
       useEffect(() => {
         if (active) {
           wakeRafRef.current?.();

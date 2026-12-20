@@ -308,7 +308,6 @@ internal fun PinLockScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // 6-dot PIN progress indicator
             Row(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -335,7 +334,6 @@ internal fun PinLockScreen(
                 }
             }
 
-            // Status / error message area
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,7 +356,6 @@ internal fun PinLockScreen(
                 }
             }
 
-            // 3x4 PIN Keypad
             val backspaceCd = stringResource(R.string.cd_backspace)
             val biometricCd = stringResource(R.string.cd_pin_biometric)
             val resetLabel = stringResource(R.string.pin_reset_input)

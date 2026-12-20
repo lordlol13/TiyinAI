@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -114,7 +115,6 @@ class MainActivity : FragmentActivity() {
         viewModel = ViewModelProvider(this)[WalletViewModel::class.java]
         handleIncomingShareIntent(intent)
 
-        // Неблокирующее сохранение времени запуска через apply()
         val prefs = getPreferences(Context.MODE_PRIVATE)
         prefs.edit().putLong("last_app_launch_ts", System.currentTimeMillis()).apply()
 
@@ -160,8 +160,6 @@ class MainActivity : FragmentActivity() {
                             val lockMode = lockScreenModeFor(uiState.lockState)
                             val locked = lockMode != null
                             Box(modifier = Modifier.fillMaxSize()) {
-                                // The wallet stays composed so the WebView is not reloaded on every
-                                // unlock, but it is hidden from accessibility while the lock is shown.
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -191,8 +189,6 @@ class MainActivity : FragmentActivity() {
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .background(Color(0xFFFAFAFC))
-                                            // Swallow every touch the lock screen itself does not use so
-                                            // nothing reaches the wallet underneath.
                                             .pointerInput(Unit) {
                                                 awaitPointerEventScope {
                                                     while (true) {
@@ -203,8 +199,6 @@ class MainActivity : FragmentActivity() {
                                                 }
                                             }
                                     ) {
-                                        // Composed after the WebView's handler, so it wins: Back on the
-                                        // lock screen leaves the app instead of navigating the wallet.
                                         androidx.activity.compose.BackHandler(enabled = true) {
                                             moveTaskToBack(true)
                                         }
@@ -256,7 +250,6 @@ class MainActivity : FragmentActivity() {
     @VisibleForTesting
     internal fun onBackgroundStop() {
         if (!isChangingConfigurations) {
-            // Выгружаем веса локальной LLM и нативные ONNX/Sherpa-сессии при уходе приложения в фон.
             EngineHolder.releaseNativeMemory()
             if (::viewModel.isInitialized) {
                 viewModel.lockAppIfPinSet()
@@ -273,10 +266,6 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-/**
- * Экран плавной загрузки при холодном старте приложения.
- * Отображается, пока ArgonCore и зашифрованная БД инициализируются на Dispatchers.IO.
- */
 @Composable
 fun StartupSplashLoadingScreen(
     errorMessage: String? = null,
@@ -284,7 +273,7 @@ fun StartupSplashLoadingScreen(
     canResetLocalData: Boolean = false,
     onResetLocalData: (() -> Unit)? = null
 ) {
-    var resetConfirmStep by remember { mutableStateOf(0) }
+    var resetConfirmStep by remember { mutableIntStateOf(0) }
     if (resetConfirmStep == 1) {
         AlertDialog(
             onDismissRequest = { resetConfirmStep = 0 },

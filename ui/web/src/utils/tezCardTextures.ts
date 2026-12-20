@@ -54,10 +54,6 @@ function createTezMicroGrain(): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Draws the custom vector "Tez" brand wordmark in the exact top-left placement
- * and geometric proportions of the reference card (x ~ 8.3%..23.2%, y ~ 12.2%..22.5%).
- */
 function drawTezWordmark(
   colorCtx: CanvasRenderingContext2D,
   roughCtx: CanvasRenderingContext2D,
@@ -72,76 +68,56 @@ function drawTezWordmark(
     ctx.scale(scale, scale);
     ctx.fillStyle = fill;
 
-    // 1. Capital "T": bold crisp geometric crossbar + centered stem
     ctx.fillRect(0, 0, 96, 22);
     ctx.fillRect(36, 20, 24, 98);
 
-    // 2. Lowercase "e": circular geometric bowl with crisp horizontal bar & angled open counter
     ctx.beginPath();
-    // Outer circle (center 145, 76; radius 44) with open bottom-right mouth
     ctx.arc(145, 76, 44, Math.PI * 0.24, Math.PI * 2.02, false);
-    // Horizontal inner crossbar entry
     ctx.lineTo(123, 83);
     ctx.lineTo(123, 68);
     ctx.lineTo(168, 68);
-    // Inner top arch
     ctx.arc(145, 76, 23, -Math.PI * 0.14, Math.PI * 1.15, true);
     ctx.closePath();
 
-    // Clean full geometric "e" using even-odd upper counter + open lower right gap
     ctx.beginPath();
-    // Full outer circle with crisp bottom-right mouth cut
     const ex = 144;
     const ey = 76;
     const rOut = 44;
     const rIn = 23.5;
-    // Outer ring from bottom-right cut (angle 0.25*PI) clockwise to right-center (angle 0.04*PI)
     ctx.arc(ex, ey, rOut, 0.26 * Math.PI, 2.02 * Math.PI, false);
-    // Step horizontally inward at bottom of crossbar
     ctx.lineTo(ex - rIn + 1, ey + 7);
-    // Lower inner curve back to bottom-right cut
     ctx.arc(ex, ey, rIn, 0.92 * Math.PI, 0.24 * Math.PI, true);
     ctx.closePath();
     ctx.fill();
 
-    // Cut out crisp upper D-counter inside "e" via destination? No—draw clean solid paths without erasing background!
-    // Re-draw "e" strictly as positive filled geometry (no compositing hacks so roughness/bump stay exact):
     ctx.restore();
   };
   void paint;
 
-  // Clean positive-fill vector construction for T, e, z (safe on color, roughness, and bump maps!)
   const paintClean = (ctx: CanvasRenderingContext2D, fill: string) => {
     ctx.save();
     ctx.translate(originX, originY);
     ctx.scale(scale, scale);
     ctx.fillStyle = fill;
 
-    // --- Letter "T" (width 94, height 118) ---
     ctx.fillRect(0, 0, 94, 21.5);
     ctx.fillRect(35, 20, 24, 98);
 
-    // --- Letter "e" (center x=141, y=75, outer R=43.5, inner R=22.5) ---
-    // Built with evenodd: outer silhouette minus upper D-counter (zero background erase)
     const ex = 141;
     const ey = 75.5;
     const rOut = 43.5;
     const rIn = 22.5;
     const barBot = ey + 7.5;
     const barTop = ey - 8.5;
-    const cutAngle = 0.25 * Math.PI; // ~45 deg clean terminal cut
+    const cutAngle = 0.25 * Math.PI;
 
     ctx.beginPath();
-    // Outer contour: start at lower-right terminal, sweep clockwise all the way around to crossbar right edge
     ctx.moveTo(ex + Math.cos(cutAngle) * rOut, ey + Math.sin(cutAngle) * rOut);
     ctx.arc(ex, ey, rOut, cutAngle, 2.0 * Math.PI + 0.07, false);
-    // Step down-left into bottom of crossbar
     ctx.lineTo(ex - rIn + 0.5, barBot);
-    // Lower inner arc from left side down to bottom-right terminal
     ctx.arc(ex, ey, rIn, Math.PI - 0.34, cutAngle + 0.04, true);
     ctx.closePath();
 
-    // Inner upper D-window cutout (evenodd)
     const upperAngle = Math.asin((ey - barTop) / rIn);
     ctx.moveTo(ex - Math.cos(upperAngle) * rIn, barTop);
     ctx.lineTo(ex + Math.cos(upperAngle) * rIn, barTop);
@@ -149,7 +125,6 @@ function drawTezWordmark(
     ctx.closePath();
     ctx.fill('evenodd');
 
-    // --- Letter "z" (x=196..268, y=33.5..118) ---
     const zx = 198;
     const zy = 33.5;
     const zw = 70;
@@ -175,13 +150,9 @@ function drawTezWordmark(
   };
 
   paintClean(colorCtx, '#FFFFFF');
-  // Subtle crisp spot-UV satin-gloss on white Tez wordmark (roughness ~0.16)
   paintClean(roughCtx, 'rgb(42, 42, 42)');
-  // Slight raised silkscreen ink bump
   paintClean(bumpCtx, 'rgb(152, 152, 152)');
 }
-
-
 
 function drawTezVisaLogo(
   colorCtx: CanvasRenderingContext2D,
@@ -193,10 +164,6 @@ function drawTezVisaLogo(
   drawCanonicalVisaLogo(bumpCtx, 'rgb(150, 150, 150)', UZUM_TEX_WIDTH, UZUM_TEX_HEIGHT);
 }
 
-/**
- * Adds a subtle, physically grounded dark-teal edge vignette around the card perimeter
- * matching the stealth dark-teal rim sheen visible in tezz_28fb7edf.png.
- */
 function paintDarkTealRimSheen(ctx: CanvasRenderingContext2D, W: number, H: number) {
   ctx.save();
   drawRoundedRectPath(ctx, 4, 4, W - 8, H - 8, 92);
@@ -222,13 +189,11 @@ function buildTezBackStatic(
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Ultra-matte stealth PVC base roughness (0.86 -> rgb(219,219,219))
   rCtx.fillStyle = 'rgb(219, 219, 219)';
   rCtx.fillRect(0, 0, W, H);
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // Pitch-black matte stealth body
   ctx.fillStyle = '#010203';
   ctx.fillRect(0, 0, W, H);
 
@@ -250,14 +215,12 @@ function buildTezBackStatic(
 
   paintDarkTealRimSheen(ctx, W, H);
 
-  // Subtle support header
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
   ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('Служба поддержки 24/7  ·  +998 71 200 07 07  ·  tez.uz', 88, 92);
   ctx.restore();
 
-  // Sleek dark-graphite satin magnetic stripe (subtly smoother than ultra-matte card body)
   const stripeY = Math.round(H * 0.11);
   const stripeH = Math.round(H * 0.14);
   const stripeGrad = ctx.createLinearGradient(0, stripeY, W, stripeY + stripeH);
@@ -274,7 +237,6 @@ function buildTezBackStatic(
   bCtx.fillStyle = 'rgb(112, 112, 112)';
   bCtx.fillRect(0, stripeY, W, stripeH);
 
-  // Contactless NFC waves icon (white, right side below stripe)
   const nfcX = W - 154;
   const nfcY = Math.round(H * 0.435);
   ctx.save();
@@ -288,7 +250,6 @@ function buildTezBackStatic(
   }
   ctx.restore();
 
-  // Signature strip + crisp CVV box (exact same normalized bounds as Uzum for shared GPU CVV slots)
   const sigX = 88;
   const sigY = Math.round(H * 0.375);
   const sigW = 1044;
@@ -315,7 +276,6 @@ function buildTezBackStatic(
   rCtx.fillStyle = 'rgb(212, 212, 212)';
   rCtx.fillRect(sigX, sigY, sigW, sigH);
 
-  // White CVV box
   const cvvX = 1160;
   const cvvY = sigY;
   const cvvW = 248;
@@ -330,14 +290,12 @@ function buildTezBackStatic(
   rCtx.fillStyle = 'rgb(208, 208, 208)';
   rCtx.fillRect(cvvX, cvvY, cvvW, cvvH);
 
-  // Subtle "CVV" label above box
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
   ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('CVV', cvvX + 10, cvvY - 18);
   ctx.restore();
 
-  // Minimal Russian regulatory copy
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
   ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
@@ -353,7 +311,6 @@ function buildTezBackStatic(
   );
   ctx.restore();
 
-  // Bottom-left mini Tez vector wordmark + bottom-right domain
   drawTezWordmark(ctx, rCtx, bCtx, 88, H - 150, 0.56);
 
   ctx.save();
@@ -364,10 +321,6 @@ function buildTezBackStatic(
   ctx.restore();
 }
 
-/**
- * Builds and caches all 7 static 2048x1292 PBR maps for the ultra-matte pitch-black
- * Tez Visa card ONCE. Never re-rendered on typing.
- */
 export function getOrBuildTezStaticMaps(): UzumStaticMaps {
   if (cachedTezMaps) return cachedTezMaps;
 
@@ -386,18 +339,13 @@ export function getOrBuildTezStaticMaps(): UzumStaticMaps {
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Base PBR defaults for ultra-matte stealth black PVC:
-  // metalness = 0.0 (only EMV chip is metallic)
   mCtx.fillStyle = 'rgb(0, 0, 0)';
   mCtx.fillRect(0, 0, W, H);
-  // ultra-matte roughness ~0.88 (rgb(224,224,224)) so pitch-black never washes gray
   rCtx.fillStyle = 'rgb(224, 224, 224)';
   rCtx.fillRect(0, 0, W, H);
-  // neutral bump height
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // 1. True pitch-black ultra-matte surface (#010203 -> #020405 subtle depth)
   const bg = cCtx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0.0, '#010203');
   bg.addColorStop(0.55, '#010203');
@@ -405,7 +353,6 @@ export function getOrBuildTezStaticMaps(): UzumStaticMaps {
   cCtx.fillStyle = bg;
   cCtx.fillRect(0, 0, W, H);
 
-  // 2. Ultra-fine matte PVC bead-blast micro-grain
   const grain = createTezMicroGrain();
   const pat = cCtx.createPattern(grain, 'repeat');
   if (pat) {
@@ -428,16 +375,12 @@ export function getOrBuildTezStaticMaps(): UzumStaticMaps {
     bCtx.restore();
   }
 
-  // 3. Subtle dark-teal stealth rim aura around perimeter
   paintDarkTealRimSheen(cCtx, W, H);
 
-  // 4. Crisp custom vector "Tez" wordmark (top-left)
   drawTezWordmark(cCtx, rCtx, bCtx, 174, 156, 1.12);
 
-  // 5. Official pure white italic VISA vector logo (bottom-right)
   drawTezVisaLogo(cCtx, rCtx, bCtx);
 
-  // 7. Clean matching matte-black back face
   buildTezBackStatic(backColor, backRoughness, backBump);
 
   cachedTezMaps = {

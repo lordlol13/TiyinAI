@@ -1,4 +1,3 @@
-# Synthetic Russian speech for the opt-in instrumented test. No microphone or network.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $output = Join-Path $PSScriptRoot '..\target\TEST_DATA_speech'

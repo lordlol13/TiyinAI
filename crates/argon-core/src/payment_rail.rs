@@ -1,8 +1,3 @@
-//! Подключаемая архитектура платёжных рельс (`PaymentRail`) и генерация deep-link handoff для Click, Payme и Uzum.
-//!
-//! Инвариант безопасности: ни одна внешняя рельса не может сформировать deep-link или исполнить перевод
-//! до локальной проверки SQLCipher + криптографической подписи P-256 (`tx_pipeline::prepare_and_reserve_tx`).
-
 use crate::card::mask_pan_in_text;
 use crate::error::CoreError;
 use crate::tx_pipeline::compute_canonical_payload_hash;
@@ -87,7 +82,6 @@ impl PaymentRail for MockLedgerRail {
     }
 }
 
-/// Внешняя deep-link рельса для передачи подтверждённого платежа в приложения Click, Payme или Uzum Bank.
 #[derive(Debug, Clone)]
 pub struct ExternalDeepLinkRail {
     kind: PaymentRailKind,
@@ -112,8 +106,6 @@ impl ExternalDeepLinkRail {
         external_package_name(self.kind)
     }
 
-    /// Формирует payload для внешнего deep-link ТОЛЬКО для транзакции, уже прошедшей
-    /// локальную проверку подписи/биометрии и переведённой в `IN_FLIGHT` или `EXECUTED`.
     pub fn build_handoff_from_confirmed_tx(
         &self,
         confirmed_tx: &PendingTransaction,
@@ -192,7 +184,6 @@ impl PaymentRail for ExternalDeepLinkRail {
     }
 }
 
-/// Маршрутизатор рельс по `PaymentRailKind`.
 pub fn route_payment_rail(
     kind: PaymentRailKind,
     mock_latency_ms: u64,
@@ -212,7 +203,6 @@ pub fn route_payment_rail(
     }
 }
 
-/// Проверяет подтверждённую транзакцию и строит deep-link payload для внешней платёжной рельсы.
 pub fn build_external_payment_handoff(
     kind: PaymentRailKind,
     confirmed_tx: &PendingTransaction,
@@ -232,7 +222,6 @@ pub struct UzbekBankSpec {
     pub aliases: &'static [&'static str],
 }
 
-/// Верифицированный реестр банковских и платёжных приложений Узбекистана.
 pub const UZBEK_BANK_REGISTRY: &[UzbekBankSpec] = &[
     UzbekBankSpec {
         id: "UZUM",
@@ -382,10 +371,6 @@ pub fn normalize_bank_identity(raw: &str) -> BankIdentity {
     BankIdentity::Other(lower)
 }
 
-/// Оценивает совместимость целевого банка `PENDING_HANDOFF` и входящего уведомления:
-/// - 3: точное совпадение банка (`Uzum Bank` == `uz.kapitalbank.android`)
-/// - 2: wildcard в заявке (`""`/`*`) или универсальный канал карты (`HUMO`/`UZCARD`/SMS)
-/// - 1: пользователь открыл другой банк из picker-меню для перевода той же суммы
 pub fn bank_compatibility_score(pending_target_bank: &str, incoming_bank: &str) -> u8 {
     let pending_id = normalize_bank_identity(pending_target_bank);
     let incoming_id = normalize_bank_identity(incoming_bank);
@@ -399,9 +384,6 @@ pub fn bank_compatibility_score(pending_target_bank: &str, incoming_bank: &str) 
     }
 }
 
-/// Строит инструкцию Smart Handoff для подтверждённого `PendingTransaction` (`PENDING_HANDOFF`).
-/// Номера карт в URL всегда маскируются; полный токен карты/телефона передаётся в `recipient_card_or_phone`
-/// исключительно для локального буфера обмена (`EXTRA_IS_SENSITIVE = true`).
 pub fn build_handoff_instruction(
     pending_tx: &PendingTransaction,
     target_bank: Option<&str>,

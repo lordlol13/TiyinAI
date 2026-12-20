@@ -47,11 +47,6 @@ enum class AppLockState {
     UNLOCKED_DEMO
 }
 
-/**
- * Which lock screen must cover the wallet UI, or `null` when the wallet may be shown.
- * Both the WebView and the native fallback stay hidden (and the JS bridge refuses requests)
- * whenever this is non-null.
- */
 internal fun lockScreenModeFor(state: AppLockState): PinLockMode? = when (state) {
     AppLockState.PIN_REQUIRED -> PinLockMode.UNLOCK
     AppLockState.PIN_SETUP_PROMPT -> PinLockMode.SETUP
@@ -207,10 +202,6 @@ class WalletViewModel : ViewModel() {
         _uiState.update { it.copy(lockState = AppLockState.UNLOCKED_PIN, isPinSet = true) }
     }
 
-    /**
-     * Opens PIN setup from settings (web or native). Only allowed while no PIN exists: the setup
-     * screen offers "skip", which would otherwise mark an existing PIN as unset and disable locking.
-     */
     fun requestPinSetup() {
         _uiState.update { state ->
             if (!state.isPinSet && state.lockState == AppLockState.UNLOCKED_DEMO) {
@@ -250,7 +241,6 @@ class WalletViewModel : ViewModel() {
     internal fun returnToForeground(nowMs: Long) {
         val since = backgroundSinceMs ?: return
         backgroundSinceMs = null
-        // Allow short round trips to the system recognizer or document picker.
         if (nowMs - since !in 0L until 30_000L) lockAppIfPinSet()
     }
 
@@ -446,11 +436,6 @@ class WalletViewModel : ViewModel() {
         }
     }
 
-    /**
-     * Оптимизированное переключение активной карты:
-     * выполняет только `setDefaultCard` + `listUserCards` на Dispatchers.IO вместо
-     * полного перечитывания 9 таблиц (`readFullWalletSnapshotSync`) при каждом свайпе.
-     */
     fun selectCard(newIdx: Int, revealBalance: Boolean) {
         val currentCards = _uiState.value.cards
         val selected = currentCards.getOrNull(newIdx) ?: return
@@ -502,7 +487,10 @@ class WalletViewModel : ViewModel() {
                         sourceCardId = fromCardId,
                         contactId = recipientId,
                         amountTiyin = amountTiyin,
-                        rawSourceText = description.ifBlank { "Перевод из Pay" },
+                        rawSourceText = uz.tingeai.argon.ui.web.TiyinWebAssets.manualTransferSourceText(
+                            amountTiyin,
+                            description
+                        ),
                         origin = TxOrigin.TEXT,
                         nowTs = System.currentTimeMillis() / 1000L
                     )

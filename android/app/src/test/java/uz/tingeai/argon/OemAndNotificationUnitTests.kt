@@ -54,13 +54,11 @@ class OemAndNotificationUnitTests {
             assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, specs.last().action)
         }
 
-        // Verify fallback behavior when primary OEM activities are absent or throw SecurityException
         val launched = mutableListOf<OemIntentSpec>()
         val xiaomiSpecs = OemBackgroundHelper.buildOemAutostartSpecs(OemVendor.XIAOMI, pkg)
         val ok = OemBackgroundHelper.launchFirstResolvableSpec(
             candidates = xiaomiSpecs,
             canResolve = { spec ->
-                // Simulate MIUI security center first entry present (but throws), second absent, fallback present
                 spec.componentClass == "com.miui.permcenter.autostart.AutoStartManagementActivity" ||
                     spec.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS
             },
@@ -75,7 +73,6 @@ class OemAndNotificationUnitTests {
         assertEquals(1, launched.size)
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, launched[0].action)
 
-        // When ActivityNotFoundException is thrown for all candidates, returns false cleanly without crashing
         val noneLaunched = OemBackgroundHelper.launchFirstResolvableSpec(
             candidates = batterySpecs,
             canResolve = { true },
@@ -161,7 +158,6 @@ class OemAndNotificationUnitTests {
             }
         } as ArgonCoreInterface
 
-        // 1. Uzbek bank SMS (UZCARD / Kapitalbank)
         assertTrue(
             service.processNotificationFields(
                 sourcePackage = "com.google.android.apps.messaging",
@@ -175,7 +171,6 @@ class OemAndNotificationUnitTests {
             )
         )
 
-        // 2. Telegram BigTextStyle message (@PaymeBot)
         assertTrue(
             service.processNotificationFields(
                 sourcePackage = "org.telegram.messenger",
@@ -189,7 +184,6 @@ class OemAndNotificationUnitTests {
             )
         )
 
-        // 3. Click notification
         assertTrue(
             service.processNotificationFields(
                 sourcePackage = "air.com.ssdsoftwaresolutions.clickuz",
@@ -203,7 +197,6 @@ class OemAndNotificationUnitTests {
             )
         )
 
-        // 4. Uzum Bank grouped InboxStyle (EXTRA_TEXT_LINES) with 2 lines
         assertTrue(
             service.processNotificationFields(
                 sourcePackage = "uz.uzum.app",
@@ -220,7 +213,6 @@ class OemAndNotificationUnitTests {
             )
         )
 
-        // 5. Payme native app notification
         assertTrue(
             service.processNotificationFields(
                 sourcePackage = "uz.dida.payme",
@@ -248,7 +240,6 @@ class OemAndNotificationUnitTests {
 
     @Test
     fun shareReceiverActivityRoutesTextPlainFromSmsTelegramClickPaymeUzumWithoutLlmLoad() {
-        // 1. HUMO SMS shared from Messages -> always forwarded as draft
         val smsDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "text/plain; charset=utf-8",
@@ -259,7 +250,6 @@ class OemAndNotificationUnitTests {
         assertNull(smsDecision.toastMsg)
         assertEquals("SMS", smsDecision.channel)
 
-        // 2. Payme bill shared from Telegram -> forwarded as draft
         val tgDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "text/plain",
@@ -270,7 +260,6 @@ class OemAndNotificationUnitTests {
         assertNull(tgDecision.toastMsg)
         assertEquals("Telegram", tgDecision.channel)
 
-        // 3. Click receipt shared from WhatsApp -> forwarded as draft (never directly ingested)
         val waDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "text/plain",
@@ -281,7 +270,6 @@ class OemAndNotificationUnitTests {
         assertNull(waDecision.toastMsg)
         assertEquals("WhatsApp", waDecision.channel)
 
-        // 4. Non-text/plain or empty input ignored safely
         val badMimeDecision = ShareReceiverActivity.handleShareFields(
             action = Intent.ACTION_SEND,
             mimeType = "image/png",

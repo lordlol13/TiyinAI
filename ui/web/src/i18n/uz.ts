@@ -1,14 +1,11 @@
-// Machine-translated Uzbek (Latin) strings — native speaker review required before production release.
 import type { TranslationDict } from './ru.ts';
 
 export const uz: TranslationDict = {
-  // Language & Settings
   'settings.language.title': 'Interfeys tili',
   'settings.language.ru': 'Русский',
   'settings.language.uz': 'O‘zbek (Lotin)',
   'settings.pin.set': 'PIN o‘rnatish',
 
-  // Common
   'common.back': 'Orqaga',
   'common.cancel': 'Bekor qilish',
   'common.save': 'Saqlash',
@@ -19,36 +16,29 @@ export const uz: TranslationDict = {
   'common.done': 'Tayyor',
   'common.error.generic': 'Xatolik yuz berdi',
 
-  // App
   'app.error.interface': 'Interfeys xatosi',
   'app.error.renderFailed': 'Ekranni ko‘rsatib bo‘lmadi',
   'app.error.openWallet': 'Hamyonni ochish',
   'app.loading.scene3d': '3D sahna yuklanmoqda…',
 
-  // DeviceShell
   'shell.ariaLabel': 'Tiyin Hamyon',
 
-  // DockedCardScene3D
   'scene3d.dockedAriaLabel': 'Interaktiv 3D bank kartasi va 1 tiyin tangasi',
 
-  // NativeNumericKeyboard
   'kbd.field.number': 'Karta raqami',
   'kbd.field.expiry': 'Amal qilish muddati',
   'kbd.hide': 'Klaviaturani yashirish',
   'kbd.digit': 'Raqam {digit}',
   'kbd.delete': 'O‘chirish',
 
-  // HoldToConfirmButton
   'hold.completed': 'Bajarildi',
   'hold.hint': 'Ushlab turing...',
 
-  // SpendingWaveSection
   'wave.opsCount': '{count} ta amal',
   'wave.noSpend': 'Xarajatlar yo‘q',
   'wave.ariaLabel': 'Davr bo‘yicha xarajatlar',
   'wave.cardSpend': 'Karta xarajatlari',
 
-  // SpendingCategoriesChart
   'spend.cat.groceries': 'Oziq-ovqat',
   'spend.cat.dining': 'Kafe va taom',
   'spend.cat.diningHint': 'Evos, restoranlar',
@@ -77,7 +67,6 @@ export const uz: TranslationDict = {
   'spend.allSpend': 'Barcha xarajatlar',
   'spend.askTiyin': 'Tiyin tahlili',
 
-  // LocalSetupStep4
   'setup.pin.create': 'Kod-parolni o‘rnating',
   'setup.pin.confirm': 'Kod-parolni takrorlang',
   'setup.pin.stepAria': '2 dan {step}-qadam',
@@ -94,7 +83,6 @@ export const uz: TranslationDict = {
   'setup.perms.start': 'Ishni boshlash',
   'setup.done.title': 'Tiyin tayyor',
 
-  // MainAnalyticsScreen
   'analytics.weekShort': '{n} haf',
   'analytics.backAria': 'Hamyonga qaytish',
   'analytics.title': 'Tahlil',
@@ -107,7 +95,6 @@ export const uz: TranslationDict = {
   'analytics.weeklyTitle': 'Haftalar bo‘yicha dinamika',
   'analytics.days28': '28 kun',
 
-  // MainTransactionsScreen
   'history.title': 'Tarix',
   'history.closeSearchAria': 'Qidiruvni yopish',
   'history.openSearchAria': 'Amallarni qidirish',
@@ -119,14 +106,14 @@ export const uz: TranslationDict = {
   'history.group.yesterday': 'Kecha',
   'history.group.earlier': 'Avval',
 
-  // VoiceCoinOverlay
   'voice.error.unrecognized': 'Nutqni aniqlab bo‘lmadi',
   'voice.error.mic': 'Mikrofon xatosi',
+  'voice.error.unavailable': 'Ovozli kiritish mavjud emas — buyruqni qo‘lda kiriting',
+  'voice.error.empty': 'Nutq aniqlanmadi — qayta urining yoki matn kiriting',
   'voice.listening': 'Tiyin tinglamoqda…',
   'voice.promptRu': 'Buyruqni rus tilida ayting…',
   'voice.releaseHint': 'Buyruqni tayyorlash uchun tangani qo‘yib yuboring',
 
-  // TiyinMainApp
   'main.error.connect': 'ArgonCore ga ulanib bo‘lmadi',
   'main.loading.core': 'Himoyalangan yadro yuklanmoqda…',
   'main.error.title': 'Ulanish xatosi',
@@ -137,7 +124,6 @@ export const uz: TranslationDict = {
   'main.nav.wallet': 'Hamyon',
   'main.nav.tiyinTitle': 'Chat uchun bosing yoki ovoz uchun ushlab turing',
 
-  // MainTransferScreen
   'transfer.title': 'O‘tkazmalar',
   'transfer.error.timeout': 'Javob kechikmoqda. Qayta urinib ko‘ring — takroriy o‘tkazma yaratilmaydi.',
   'transfer.error.failed': 'O‘tkazmani bajarib bo‘lmadi',
@@ -148,6 +134,15 @@ export const uz: TranslationDict = {
   'transfer.change': 'O‘zgartirish',
   'transfer.add': 'Qo‘shish',
   'transfer.done': 'O‘tkazma bajarildi',
+  'transfer.doneDemo': 'Demo o‘tkazma bajarildi',
+  'transfer.demoRetried': 'Demo o‘tkazma allaqachon bajarilgan (takror inobatga olindi)',
+  'transfer.processing': 'O‘tkazma qayta ishlanmoqda · tarixni tekshiring',
+  'transfer.pendingConfirmation': 'Tasdiqlash kutilmoqda · bank ilovasini tekshiring',
+  'transfer.handoffOpened': 'Bank ilovasi ochildi · yechib olish hali tasdiqlanmagan',
+  'transfer.handoffBank': '{bank} ochildi · yechib olish hali tasdiqlanmagan',
+  'transfer.handoffNeedsBank': 'Rekvizitlar nusxalandi · bankni tanlab o‘tkazmani yakunlang',
+  'transfer.handoffFailed': 'Bank ilovasini ochib bo‘lmadi · qayta urining yoki bekor qiling',
+  'transfer.demoBadge': 'DEMO · sinov balansi',
   'transfer.insufficientFunds': 'Mablag‘ yetarli emas · {balance}',
   'transfer.balance': 'Balans: {balance}',
   'transfer.notePlaceholder': 'Izoh',
@@ -164,7 +159,6 @@ export const uz: TranslationDict = {
   'transfer.saving': 'Saqlanmoqda…',
   'transfer.saveContact': 'Kontaktni saqlash',
 
-  // WelcomePart1View
   'welcome.cardDefault': 'Karta',
   'welcome.cardSyncError': 'Karta ArgonCore tekshiruvidan o‘tmadi',
   'welcome.subtitle.cvv': 'Orqa tarafdagi 3 xonali kodni kiriting',
@@ -195,13 +189,15 @@ export const uz: TranslationDict = {
   'welcome.continue': 'Davom etish',
   'welcome.voiceSkip': 'Ovoz sozlamasini o‘tkazib yuborish',
 
-  // MainTiyinChatScreen
   'chat.quick.sendPapa': '«Dadaga 50 000 so‘m o‘tkaz»',
   'chat.quick.spendMonth': '«Bir oyda qancha sarfladim?»',
   'chat.quick.scheduleBill': '«15-sanada internet haqida eslat»',
   'chat.bill.defaultTitle': 'Muntazam to‘lov',
   'chat.error.command': 'Buyruqni qayta ishlab bo‘lmadi',
   'chat.error.confirm': 'Tasdiqlash xatosi',
+  'chat.error.cancel': 'To‘lovni bekor qilib bo‘lmadi',
+  'settings.cloud.consentLabel': 'Niqoblangan matnni bulutli AI ga yuborishga ruxsat berish',
+  'settings.cloud.consentHint': 'Standart holatda o‘chiq. Karta raqamlari va summalar mahalliy yashiriladi.',
   'chat.error.selectContact': 'Kontaktni tanlab bo‘lmadi',
   'chat.error.saveBill': 'Eslatmani saqlab bo‘lmadi',
   'chat.error.process': 'Qayta ishlash xatosi',
@@ -234,7 +230,6 @@ export const uz: TranslationDict = {
   'chat.sendAria': 'Xabarni yuborish',
   'chat.voiceAria': 'Ovozli buyruq',
 
-  // MainWalletHome
   'wallet.settingsAria': 'Parametrlar va sozlamalar',
   'wallet.balanceLabel': 'Balans',
   'wallet.searchAria': 'Tarix bo‘yicha qidirish',

@@ -140,9 +140,6 @@ internal fun AssistantScreen(
     var inputText by remember {
         mutableStateOf(initialSharedText ?: "Узум, скинь папе 50 тысяч сум")
     }
-    // SECURITY: Track whether current inputText came strictly from speech recognition.
-    // Typed text, preset chips, and shared drafts MUST use TxOrigin.TEXT so they can
-    // never bypass biometric confirmation via the voice-origin confirmation limit.
     var lastInputWasVoice by remember { mutableStateOf(false) }
 
     LaunchedEffect(openAssistantTick, initialSharedChannel, initialSharedText) {
@@ -169,7 +166,6 @@ internal fun AssistantScreen(
     var voiceConfirmTarget by remember { mutableStateOf<PendingTransaction?>(null) }
     var voiceReview by remember { mutableStateOf<PendingTransaction?>(null) }
 
-    // Push-to-talk owner voice check state (F8)
     var isRecordingSpeakerCheck by remember { mutableStateOf(false) }
     var speakerCheckBanner by remember { mutableStateOf<String?>(null) }
     val pttActiveFlag = remember { AtomicBoolean(false) }
@@ -374,7 +370,6 @@ internal fun AssistantScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Local Qwen3-1.7B Status & Runtime Metrics Panel
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -533,7 +528,6 @@ internal fun AssistantScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Data source selector
         Text(stringResource(R.string.assistant_source_label), fontSize = 13.sp, color = Color.Gray)
         Spacer(modifier = Modifier.height(6.dp))
         Row(
@@ -847,7 +841,6 @@ internal fun AssistantScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Proactive Triggers & Assistant Feed (F5)
         val refreshLabel = stringResource(R.string.assistant_refresh)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1008,7 +1001,6 @@ internal fun AssistantScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Scheduled Recurring Bills (F5)
         Text(
             text = stringResource(R.string.assistant_recurring_header, recurringBills.size),
             fontSize = 14.sp,

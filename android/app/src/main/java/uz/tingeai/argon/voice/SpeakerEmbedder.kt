@@ -24,24 +24,16 @@ data class SpeakerEmbeddingResult(
     val isNeuralOnnx: Boolean
 )
 
-/**
- * F8.2: Гибридный локальный извлекатель эмбеддингов говорящего (строго в RAM, без записи аудио на диск):
- * - При наличии скачанной ONNX-модели CAM++ (`wespeaker_en_voxceleb_CAM++_LM.onnx` или
- *   `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`) и нативного рантайма `sherpa-onnx`
- *   использует нейросетевую модель [extractEmbeddingWithMetadata].
- * - В JVM unit-тестах и до загрузки ONNX-весов честно работает на детерминированном
- *   256-мерном спектрально-кепстральном дескрипторе ([IS_NEURAL_ONNX_MODEL] == `false`).
- */
 object SpeakerEmbedder {
     const val DEFAULT_MODEL_ID: String = "spectral-cepstral-heuristic-v1"
     const val IS_NEURAL_ONNX_MODEL: Boolean = false
     const val EMBEDDING_DIM: Int = 256
 
     private const val SAMPLE_RATE_HZ: Int = 16_000
-    private const val FRAME_LEN: Int = 400 // 25 мс при 16 кГц
-    private const val HOP_LEN: Int = 160 // 10 мс шаг (60 % перекрытие)
+    private const val FRAME_LEN: Int = 400
+    private const val HOP_LEN: Int = 160
     private const val FFT_SIZE: Int = 512
-    private const val SPECTRUM_BINS: Int = FFT_SIZE / 2 + 1 // 257 бинов (0..8000 Гц)
+    private const val SPECTRUM_BINS: Int = FFT_SIZE / 2 + 1
     private const val NUM_MEL_BANDS: Int = 60
     private const val NUM_CEPSTRAL: Int = 30
     private const val PRE_EMPHASIS: Double = 0.97
@@ -116,7 +108,6 @@ object SpeakerEmbedder {
     private val zeroEmbeddingArray: FloatArray = FloatArray(EMBEDDING_DIM)
     private val zeroEmbeddingList: List<Float> = FloatArrayList(zeroEmbeddingArray)
 
-    // Границы частотных диапазонов в индексах бинов БПФ (шаг 16000 / 512 = 31.25 Гц)
     private val lowBandMaxBin: Int = (500.0 * FFT_SIZE / SAMPLE_RATE_HZ).roundToInt().coerceIn(1, SPECTRUM_BINS - 1)
     private val midBandMaxBin: Int = (2500.0 * FFT_SIZE / SAMPLE_RATE_HZ).roundToInt().coerceIn(lowBandMaxBin + 1, SPECTRUM_BINS - 1)
 
@@ -160,10 +151,6 @@ object SpeakerEmbedder {
         return sample
     }
 
-    /**
-     * Извлекает эмбеддинг с использованием загруженной ONNX-модели CAM++ (если доступна) или
-     * безопасным фолбэком на 256-мерный спектрально-кепстральный дескриптор.
-     */
     fun extractEmbeddingWithMetadata(
         pcmFloatMono16k: FloatArray,
         context: Context? = null
@@ -202,31 +189,22 @@ object SpeakerEmbedder {
         )
     }
 
-    /**
-     * Извлекает 256-мерный L2-нормализованный вектор признаков говорящего строго в памяти.
-     * Для пустого или полностью тихого буфера возвращает нулевой вектор длины [EMBEDDING_DIM].
-     */
     fun extractEmbeddingInMemory(pcmFloatMono16k: FloatArray): List<Float> {
         val raw = extractEmbeddingArrayInMemory(pcmFloatMono16k)
         return if (raw === zeroEmbeddingArray) zeroEmbeddingList else FloatArrayList(raw)
     }
 
-    /**
-     * Примитивный вариант [extractEmbeddingInMemory] без боксинга 256 `Float` в `List<Float>`.
-     */
     fun extractEmbeddingArrayInMemory(pcmFloatMono16k: FloatArray): FloatArray {
         if (pcmFloatMono16k.isEmpty()) {
             return zeroEmbeddingArray
         }
 
-        // Формируем число 25 мс кадров с шагом 10 мс без лишней аллокации IntArray
         val frameCount = if (pcmFloatMono16k.size <= FRAME_LEN) {
             1
         } else {
             (pcmFloatMono16k.size - FRAME_LEN) / HOP_LEN + 1
         }
 
-        // Вычисляем энергию каждого кадра, чтобы отсечь тишину (инвариантность к паузам и сдвигам)
         val frameEnergies = DoubleArray(frameCount)
         var maxEnergy = 0.0
         for (f in 0 until frameCount) {
@@ -250,7 +228,6 @@ object SpeakerEmbedder {
 
         val energyThreshold = maxOf(MIN_ACTIVE_ENERGY, maxEnergy * RELATIVE_ENERGY_FLOOR)
 
-        // Статистики по активным кадрам (алгоритм Уэлфорда / накопление сумм и сумм квадратов)
         val melSum = DoubleArray(NUM_MEL_BANDS)
         val melSqSum = DoubleArray(NUM_MEL_BANDS)
         val melDeltaSum = DoubleArray(NUM_MEL_BANDS)
@@ -261,7 +238,6 @@ object SpeakerEmbedder {
         val mfccSum = DoubleArray(NUM_CEPSTRAL)
         val mfccSqSum = DoubleArray(NUM_CEPSTRAL)
 
-        // 8 скалярных акустических признаков на кадр
         val statSum = DoubleArray(8)
         val statSqSum = DoubleArray(8)
 
@@ -282,7 +258,6 @@ object SpeakerEmbedder {
             val start = f * HOP_LEN
             val limit = minOf(FRAME_LEN, pcmFloatMono16k.size - start)
 
-            // 1. ZCR по сырому кадру + предыскажение и окно Ханна для БПФ
             var zcrCrossings = 0
             var prevRaw = 0.0
             for (i in 0 until FFT_SIZE) {
@@ -300,10 +275,8 @@ object SpeakerEmbedder {
             }
             val zcr = if (limit > 1) zcrCrossings.toDouble() / (limit - 1).toDouble() else 0.0
 
-            // 2. 512-точечное БПФ (in-place Radix-2 Cooley-Tukey)
             fftInPlace(fftRe, fftIm)
 
-            // 3. Спектр мощности и глобальные спектральные характеристики
             var totalPower = 0.0
             var weightedBinSum = 0.0
             var lowPower = 0.0
@@ -365,7 +338,6 @@ object SpeakerEmbedder {
             accumulateStat(statSum, statSqSum, 6, midRatio)
             accumulateStat(statSum, statSqSum, 7, highRatio)
 
-            // 4. 60-полосный разреженный мел-фильтрбанк по заранее вычисленным [minBin..maxBin]
             var melBandPowerSum = 0.0
             for (m in 0 until NUM_MEL_BANDS) {
                 val minBin = melMinBins[m]
@@ -397,7 +369,6 @@ object SpeakerEmbedder {
             }
             hasPrevMel = true
 
-            // 5. DCT-II кепстральные коэффициенты (MFCC 1..30)
             for (c in 0 until NUM_CEPSTRAL) {
                 val row = dctMatrix[c]
                 var acc = 0.0
@@ -417,10 +388,6 @@ object SpeakerEmbedder {
         val invFrames = 1.0 / activeFrames.toDouble()
         val invDeltas = if (deltaCount > 0) 1.0 / deltaCount.toDouble() else 0.0
 
-        // Заполняем 256 измерений:
-        // [0..59]: среднее лог-энергий мел-полос
-        // [60..119]: СКО лог-энергий мел-полос
-        // [120..179]: средний модуль дельты мел-полос
         for (m in 0 until NUM_MEL_BANDS) {
             val mean = melSum[m] * invFrames
             val variance = (melSqSum[m] * invFrames - mean * mean).coerceAtLeast(0.0)
@@ -429,8 +396,6 @@ object SpeakerEmbedder {
             out[120 + m] = (melDeltaSum[m] * invDeltas).toFloat()
         }
 
-        // [180..209]: среднее MFCC 1..30
-        // [210..239]: СКО MFCC 1..30
         for (c in 0 until NUM_CEPSTRAL) {
             val mean = mfccSum[c] * invFrames
             val variance = (mfccSqSum[c] * invFrames - mean * mean).coerceAtLeast(0.0)
@@ -438,7 +403,6 @@ object SpeakerEmbedder {
             out[210 + c] = sqrt(variance).toFloat()
         }
 
-        // [240..255]: 8 глобальных акустических статистик (среднее и СКО)
         for (s in 0 until 8) {
             val mean = statSum[s] * invFrames
             val variance = (statSqSum[s] * invFrames - mean * mean).coerceAtLeast(0.0)
@@ -449,9 +413,6 @@ object SpeakerEmbedder {
         return l2Normalize(out) ?: zeroEmbeddingArray
     }
 
-    /**
-     * Косинусное сходство двух векторов одинаковой размерности (в диапазоне [-1, 1]).
-     */
     fun cosineSimilarity(a: List<Float>, b: List<Float>): Float {
         if (a is FloatArrayList && b is FloatArrayList) {
             return cosineSimilarityArray(a.rawArray(), b.rawArray())
@@ -471,9 +432,6 @@ object SpeakerEmbedder {
         return if (denom > 1e-12) (dot / denom).toFloat() else 0f
     }
 
-    /**
-     * Косинусное сходство двух примитивных `FloatArray` без боксинга элементов.
-     */
     fun cosineSimilarityArray(a: FloatArray, b: FloatArray): Float {
         if (a.isEmpty() || a.size != b.size) return 0f
         var dot = 0.0
@@ -646,7 +604,7 @@ object SpeakerEmbedder {
     private fun buildDctMatrix(): Array<DoubleArray> {
         val scale = sqrt(2.0 / NUM_MEL_BANDS.toDouble())
         return Array(NUM_CEPSTRAL) { c ->
-            val k = (c + 1).toDouble() // c_1..c_30 (пропускаем постоянную составляющую c_0)
+            val k = (c + 1).toDouble()
             DoubleArray(NUM_MEL_BANDS) { m ->
                 scale * cos(PI * k * (m + 0.5) / NUM_MEL_BANDS.toDouble())
             }

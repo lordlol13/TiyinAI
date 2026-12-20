@@ -84,12 +84,6 @@ internal data class PreparedImageTensor(
     val height: Int
 )
 
-/**
- * Независимый от UI движок локального распознавания фискальных чеков и счетов:
- * 1. Декодирование фискальных QR-кодов Soliq.uz (`ML Kit Barcode Scanning` + pure-JVM `ZXing` фолбэк).
- * 2. Распознавание кириллического текста чеков (`PP-OCRv5 Mobile Det + Cyrillic Rec` через `ONNX Runtime`).
- * 3. Маскирование номеров карт и передача очищенных данных в `ArgonCoreInterface` (Tier 0 / Tier 1).
- */
 object BillOcrEngine {
     const val MODEL_DET_ID: String = "pp-ocrv5-mobile-det"
     const val MODEL_REC_ID: String = "pp-ocrv5-cyrillic-mobile-rec"
@@ -204,13 +198,6 @@ object BillOcrEngine {
         ocrSlot.release()
     }
 
-    /**
-     * Классифицирует любой QR-код из Узбекистана:
-     * - фискальный чек Soliq.uz (`SOLIQ_FISCAL`)
-     * - платёжный QR Payme / Click / Uzum / HUMO EMVCo (`UZBEK_PAYMENT_QR`)
-     * - номер карты 16 цифр (`CARD_PAN`)
-     * - произвольный QR (`GENERIC_QR`)
-     */
     fun parsePaymentQrPayload(rawQr: String): ParsedPaymentQr {
         val trimmed = rawQr.trim()
         val soliq = parseSoliqQrUrl(trimmed)
@@ -236,7 +223,6 @@ object BillOcrEngine {
             else -> null
         }
 
-        // EMVCo Merchant Presented QR (starts with "000201")
         if (trimmed.startsWith("000201") && trimmed.length >= 16) {
             val tlv = parseEmvTlvTags(trimmed)
             val merchant = tlv["59"]?.trim()?.ifEmpty { null } ?: provider ?: "HUMO / Uzcard QR"
@@ -260,14 +246,12 @@ object BillOcrEngine {
             )
         }
 
-        // URL / deep link with Payme / Click / Uzum amount query param
         if (provider != null) {
             val queryAmount = Regex("""(?i)(?:^|[?&#])(?:amount|a|sum|s)=([0-9]+(?:[.,][0-9]{1,2})?)""")
                 .find(trimmed)?.groupValues?.getOrNull(1)
             val amountTiyin = queryAmount?.let { s ->
                 runCatching {
                     val bd = BigDecimal(s.replace(',', '.'))
-                    // Payme links often pass amount in tiyin if >= 100_000 and integer, otherwise soums
                     val rawLong = bd.toLong()
                     if (!s.contains('.') && !s.contains(',') && lower.contains("payme") && rawLong >= 100_000L) {
                         rawLong
@@ -328,10 +312,6 @@ object BillOcrEngine {
         return out
     }
 
-    /**
-     * Разбирает содержимое фискального QR-кода Soliq.uz (`https://ofd.soliq.uz/check?...`
-     * или `t=...&s=85000.00&i=...&f=...`) без потери точности при переводе сумов в тийины.
-     */
     fun parseSoliqQrUrl(rawQr: String): SoliqQrPayload? {
         val trimmed = rawQr.trim()
         if (trimmed.isEmpty()) return null
@@ -681,10 +661,6 @@ object BillOcrEngine {
         throw lastError ?: IllegalStateException("Не удалось инициализировать ONNX Runtime сессию")
     }
 
-    /**
-     * Маскирует полные 13–19-значные PAN-номера карт перед передачей распознанного текста чека,
-     * не затрагивая 20-значные расчётные банковские счета.
-     */
     internal fun maskSensitiveReceiptNumbers(raw: String): String {
         return PAN_REGEX.replace(raw) { m ->
             val digits = m.value.filter(Char::isDigit)
@@ -755,7 +731,6 @@ object BillOcrEngine {
                 val g = ((argb ushr 8) and 0xFF) / 255.0f
                 val b = (argb and 0xFF) / 255.0f
                 val idx = y * dstW + x
-                // BGR order matching PP-OCRv5_mobile_det_onnx/inference.yml
                 chw[idx] = (b - DET_MEAN[0]) / DET_STD[0]
                 chw[planeSize + idx] = (g - DET_MEAN[1]) / DET_STD[1]
                 chw[2 * planeSize + idx] = (r - DET_MEAN[2]) / DET_STD[2]
@@ -883,9 +858,6 @@ object BillOcrEngine {
         return PreparedImageTensor(chw, tensorW, targetHeight)
     }
 
-    /**
-     * Жадное CTC-декодирование выходного тензора `[T, V]` модели `cyrillic_PP-OCRv5_mobile_rec`.
-     */
     internal fun decodeCtcLogits(logits: Array<FloatArray>): Pair<String, Float> {
         if (logits.isEmpty()) return "" to 0f
         val dict = PpOcrV5CyrillicDict.CHARACTERS

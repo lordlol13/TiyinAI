@@ -1,9 +1,3 @@
-/**
- * Zero-allocation damped harmonic spring solver for 60 FPS Three.js kinematics.
- * Safely sub-steps at dt <= 0.016s so frame spikes or software-WebGL frames
- * remain unconditionally stable with full velocity carry-over on interruption.
- */
-
 export interface SpringState {
   value: number;
   velocity: number;
@@ -27,10 +21,6 @@ export function impulseSpring(state: SpringState, deltaVelocity: number): void {
   state.velocity += deltaVelocity;
 }
 
-/**
- * Advances a damped harmonic spring in-place using semi-implicit Euler sub-steps
- * (dt <= 0.016s) and returns the updated spring value.
- */
 export function stepSpring(
   state: SpringState,
   target: number,

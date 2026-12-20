@@ -57,18 +57,10 @@ function createAvoMicroGrain(): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Custom vector Path2D builders for the signature AVO rounded-geometric letterforms
- * in a centered normalized coordinate box (width ~100, height ~100, centered at 0,0).
- * Used both filled (for the top-right royal-indigo AVO wordmark) and hollow-stroked
- * (for the 3 concentric radial rings on the brushed gunmetal left half).
- */
 function createAvoLetterPath(letter: 'A' | 'V' | 'O'): Path2D {
   const p = new Path2D();
 
   if (letter === 'A') {
-    // Signature AVO stylized A: smooth rounded pill-like apex, sweeping curved left leg,
-    // and distinctive curved upward-sweeping diagonal crossbar (not a sharp standard triangle).
     p.moveTo(-47, 36);
     p.bezierCurveTo(-36, 10, -24, -18, -15, -38);
     p.bezierCurveTo(-9, -51, 9, -51, 15, -38);
@@ -77,20 +69,17 @@ function createAvoLetterPath(letter: 'A' | 'V' | 'O'): Path2D {
     p.lineTo(31, 47);
     p.quadraticCurveTo(24, 47, 21, 39);
     p.lineTo(15, 25);
-    // Curved upward-arcing crossbar sweeping smoothly from right leg down-left into rounded foot
     p.quadraticCurveTo(-5, 31, -30, 45);
     p.quadraticCurveTo(-39, 49, -45, 45);
     p.quadraticCurveTo(-49, 41, -47, 36);
     p.closePath();
 
-    // Soft curved inner counter cutout echoing the rounded apex and curved crossbar
     p.moveTo(-17, 19);
     p.quadraticCurveTo(-4, 12, 8, 9);
     p.quadraticCurveTo(4, -5, 0, -17);
     p.quadraticCurveTo(-9, 1, -17, 19);
     p.closePath();
   } else if (letter === 'V') {
-    // Bold rounded-bottom AVO V
     p.moveTo(-48, -39);
     p.quadraticCurveTo(-51, -47, -43, -48);
     p.lineTo(-29, -48);
@@ -104,7 +93,6 @@ function createAvoLetterPath(letter: 'A' | 'V' | 'O'): Path2D {
     p.bezierCurveTo(9, 51, -9, 51, -14, 39);
     p.closePath();
   } else {
-    // Bold rounded circular-oval AVO O (outer + counter ring)
     p.ellipse(0, 0, 48, 49, 0, 0, Math.PI * 2);
     p.moveTo(24, 0);
     p.ellipse(0, 0, 24, 25, 0, 0, Math.PI * 2, true);
@@ -119,11 +107,6 @@ interface AvoRingSpec {
   lineWidth: number;
 }
 
-/**
- * Builds 3 concentric card-space Path2D rings of hollow-outlined "AVO" letters
- * centered around (19.2%, 41.5%) with proportional stroke weights so the inner ring
- * stays delicate and the giant outer ring stays bold right up to the diagonal split.
- */
 function buildConcentricAvoRings(W: number, H: number): AvoRingSpec[] {
   const pathA = createAvoLetterPath('A');
   const pathV = createAvoLetterPath('V');
@@ -134,7 +117,6 @@ function buildConcentricAvoRings(W: number, H: number): AvoRingSpec[] {
   const pivotX = W * 0.2;
   const pivotY = H * 0.44;
 
-  // 3 tightly packed progressive concentric rings bleeding organically off top, left, and bottom edges
   const rings: ReadonlyArray<{
     radius: number;
     count: number;
@@ -167,10 +149,6 @@ function buildConcentricAvoRings(W: number, H: number): AvoRingSpec[] {
   });
 }
 
-/**
- * Draws the clipped brushed metallic gunmetal left half (0..52% top -> 0..68% bottom)
- * with authentic horizontal brushed-metal micro-streaks and 3 concentric AVO outline rings.
- */
 function drawAvoBrushedLeftHalf(
   colorCtx: CanvasRenderingContext2D,
   metalCtx: CanvasRenderingContext2D,
@@ -192,11 +170,9 @@ function drawAvoBrushedLeftHalf(
     ctx.clip();
   };
 
-  // --- 1. Diffuse Color Map (Metallic Gunmetal-Silver Base + Horizontal Brushed Streaks) ---
   colorCtx.save();
   clipLeft(colorCtx);
 
-  // Naturally darker gunmetal toward bottom-left (#3C414F -> #8990A2 mid-top) so bare white digits pop with zero box
   const metalGrad = colorCtx.createLinearGradient(W * 0.08, H * 0.94, xBot * 0.88, H * 0.04);
   metalGrad.addColorStop(0.0, '#3C414F');
   metalGrad.addColorStop(0.36, '#484E5E');
@@ -206,7 +182,6 @@ function drawAvoBrushedLeftHalf(
   colorCtx.fillStyle = metalGrad;
   colorCtx.fillRect(0, 0, xBot + 4, H);
 
-  // Subtle vertical specular studio sheen + natural bottom-left darkening for crisp bare white digits
   const studioSheen = colorCtx.createLinearGradient(0, 0, xBot, H * 0.8);
   studioSheen.addColorStop(0.0, 'rgba(255, 255, 255, 0.06)');
   studioSheen.addColorStop(0.36, 'rgba(255, 255, 255, 0.11)');
@@ -215,7 +190,6 @@ function drawAvoBrushedLeftHalf(
   colorCtx.fillStyle = studioSheen;
   colorCtx.fillRect(0, 0, xBot + 4, H);
 
-  // Soft natural radial darkening across lower-left digit & MM/YY zone (x: 0..63%, y: 50..88%, zero box)
   const digitZoneShade = colorCtx.createRadialGradient(
     W * 0.3,
     H * 0.7,
@@ -230,7 +204,6 @@ function drawAvoBrushedLeftHalf(
   colorCtx.fillStyle = digitZoneShade;
   colorCtx.fillRect(0, 0, xBot + 4, H);
 
-  // Hundreds of fine horizontal brushed-metal micro-streaks across the entire left half
   let seed = 19482713;
   const nextRand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -247,7 +220,6 @@ function drawAvoBrushedLeftHalf(
     colorCtx.fillRect(0, y, xBot + 4, 1 + (r > 0.82 ? 1 : 0));
   }
 
-  // Longer subtle horizontal brush bands for realistic machined aluminum grain
   for (let i = 0; i < 180; i++) {
     const y = Math.floor(nextRand() * H);
     const x0 = Math.floor(nextRand() * xBot * 0.65);
@@ -257,16 +229,15 @@ function drawAvoBrushedLeftHalf(
     colorCtx.fillRect(x0, y, len, 1.5);
   }
 
-  // --- 2. PBR Metalness (0.82 brushed metal), Roughness (0.26..0.38 horizontal streaks), Bump ---
   metalCtx.save();
   clipLeft(metalCtx);
-  metalCtx.fillStyle = 'rgb(209, 209, 209)'; // metalness ~ 0.82
+  metalCtx.fillStyle = 'rgb(209, 209, 209)';
   metalCtx.fillRect(0, 0, xBot + 4, H);
   metalCtx.restore();
 
   roughCtx.save();
   clipLeft(roughCtx);
-  roughCtx.fillStyle = 'rgb(80, 80, 80)'; // base brushed metal roughness ~0.31
+  roughCtx.fillStyle = 'rgb(80, 80, 80)';
   roughCtx.fillRect(0, 0, xBot + 4, H);
 
   let rSeed = 51829311;
@@ -275,7 +246,7 @@ function drawAvoBrushedLeftHalf(
     return (rSeed >>> 8) / 0xffffff;
   };
   for (let y = 0; y < H; y += 2) {
-    const v = 66 + Math.floor(nextRRand() * 32); // 0.26 .. 0.38 horizontal brushed roughness variation
+    const v = 66 + Math.floor(nextRRand() * 32);
     roughCtx.fillStyle = `rgb(${v}, ${v}, ${v})`;
     roughCtx.fillRect(0, y, xBot + 4, 2);
   }
@@ -292,12 +263,8 @@ function drawAvoBrushedLeftHalf(
   }
   bumpCtx.restore();
 
-  // --- 3. Concentric Hollow-Outlined "AVO" Rings ---
-  // Vivid neon yellow (#FAF500) across upper/center/right arcs, smoothly fading into
-  // whisper-subtle silver rgba(210, 216, 228, 0.16) across lower-left digit zone (x: 0..63%, y: 50..88%)
   const rings = buildConcentricAvoRings(W, H);
 
-  // Base subtle silver layer across the entire left half (remains whisper-subtle behind lower-left digits)
   for (const ring of rings) {
     colorCtx.strokeStyle = 'rgba(210, 216, 228, 0.16)';
     colorCtx.lineWidth = ring.lineWidth;
@@ -306,7 +273,6 @@ function drawAvoBrushedLeftHalf(
     colorCtx.stroke(ring.path);
   }
 
-  // Vivid neon-yellow layer + etched depth shadow on an offscreen canvas, softly masked out over lower-left digit zone
   const yellowLayer = createOffscreen(W, H);
   const yCtx = yellowLayer.getContext('2d')!;
   for (const ring of rings) {
@@ -326,7 +292,6 @@ function drawAvoBrushedLeftHalf(
     yCtx.stroke(ring.path);
   }
 
-  // Smoothly punch out neon yellow across lower-left digit & MM/YY zone (x: 0..63%, y: 50..88%)
   yCtx.save();
   yCtx.globalCompositeOperation = 'destination-out';
   const fadeMask = yCtx.createRadialGradient(
@@ -348,10 +313,9 @@ function drawAvoBrushedLeftHalf(
   colorCtx.drawImage(yellowLayer, 0, 0);
   colorCtx.restore();
 
-  // Crisp satin sheen + subtle raised micro-relief on the AVO outline strokes
   metalCtx.save();
   clipLeft(metalCtx);
-  metalCtx.strokeStyle = 'rgb(74, 74, 74)'; // painted neon outline less metallic than raw gunmetal
+  metalCtx.strokeStyle = 'rgb(74, 74, 74)';
   metalCtx.lineJoin = 'round';
   for (const ring of rings) {
     metalCtx.lineWidth = ring.lineWidth;
@@ -380,9 +344,6 @@ function drawAvoBrushedLeftHalf(
   bumpCtx.restore();
 }
 
-/**
- * Draws the vivid electric neon lemon-yellow satin right half (52% top -> 68% bottom to 100%).
- */
 function drawAvoYellowRightHalf(
   colorCtx: CanvasRenderingContext2D,
   metalCtx: CanvasRenderingContext2D,
@@ -403,7 +364,6 @@ function drawAvoYellowRightHalf(
     ctx.closePath();
   };
 
-  // Vivid electric neon lemon-yellow (#FCF600 -> #F3EC00) calibrated for studio lights
   colorCtx.save();
   traceRight(colorCtx);
   const yGrad = colorCtx.createLinearGradient(xTop, 0, W, H);
@@ -414,7 +374,6 @@ function drawAvoYellowRightHalf(
   colorCtx.fill();
   colorCtx.clip();
 
-  // Ultra-fine satin PVC grain on yellow right half
   const grain = createAvoMicroGrain();
   const pat = colorCtx.createPattern(grain, 'repeat');
   if (pat) {
@@ -424,21 +383,18 @@ function drawAvoYellowRightHalf(
   }
   colorCtx.restore();
 
-  // Low-metalness satin PVC (0.05 -> rgb(13)) vs metallic left half (0.82)
   metalCtx.save();
   traceRight(metalCtx);
   metalCtx.fillStyle = 'rgb(13, 13, 13)';
   metalCtx.fill();
   metalCtx.restore();
 
-  // Smooth satin roughness (0.30 -> rgb(76))
   roughCtx.save();
   traceRight(roughCtx);
   roughCtx.fillStyle = 'rgb(76, 76, 76)';
   roughCtx.fill();
   roughCtx.restore();
 
-  // Crisp subtle seam along the slanted split edge in bumpMap
   bumpCtx.save();
   bumpCtx.beginPath();
   bumpCtx.moveTo(xTop, 0);
@@ -449,10 +405,6 @@ function drawAvoYellowRightHalf(
   bumpCtx.restore();
 }
 
-/**
- * Draws the custom vector royal-indigo "AVO" + "platinum" lockup in the top-right corner
- * (x: 59%..89%, y: 9%..35%).
- */
 function drawAvoWordmarkLockup(
   colorCtx: CanvasRenderingContext2D,
   roughCtx: CanvasRenderingContext2D,
@@ -473,23 +425,19 @@ function drawAvoWordmarkLockup(
     ctx.scale(scale, scale);
     ctx.fillStyle = fill;
 
-    // Slight forward kinetic italic slant matching the reference AVO brand mark
     ctx.save();
     ctx.transform(1, 0, -0.075, 1, 0, 0);
 
-    // "A" centered at (50, 50)
     ctx.save();
     ctx.translate(50, 50);
     ctx.fill(pathA, 'evenodd');
     ctx.restore();
 
-    // "V" centered at (147, 50)
     ctx.save();
     ctx.translate(147, 50);
     ctx.fill(pathV);
     ctx.restore();
 
-    // "O" centered at (243, 50)
     ctx.save();
     ctx.translate(243, 50);
     ctx.fill(pathO, 'evenodd');
@@ -498,7 +446,6 @@ function drawAvoWordmarkLockup(
     ctx.restore();
 
     if (includePlatinum) {
-      // Clean rounded geometric lowercase "platinum" right-aligned directly under "VO" flush with right margin
       ctx.font = '700 41px "Plus Jakarta Sans", "Space Grotesk", sans-serif';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
@@ -513,9 +460,6 @@ function drawAvoWordmarkLockup(
   paint(bumpCtx, 'rgb(154, 154, 154)');
 }
 
-/**
- * Crisp black 4-arc contactless NFC icon aligned tight to the right safe margin.
- */
 function drawAvoContactlessIcon(
   colorCtx: CanvasRenderingContext2D,
   roughCtx: CanvasRenderingContext2D,
@@ -546,10 +490,6 @@ function drawAvoContactlessIcon(
   paint(bumpCtx, 'rgb(150, 150, 150)');
 }
 
-/**
- * Official interlocking Mastercard red (#EB001B) + golden-orange (#F79E1B) circles
- * with exact bright orange-red intersection lens (#FF5F00) anchored tight in the bottom-right corner.
- */
 function drawAvoMastercardLogo(
   colorCtx: CanvasRenderingContext2D,
   roughCtx: CanvasRenderingContext2D,
@@ -560,10 +500,6 @@ function drawAvoMastercardLogo(
   drawCanonicalMastercardMask(bumpCtx, 'rgb(146, 146, 146)', UZUM_TEX_WIDTH, UZUM_TEX_HEIGHT);
 }
 
-/**
- * Clean deep royal indigo-purple AVO back face (#220B4F -> #2E126B)
- * with matte charcoal magnetic stripe, neon-yellow AVO mark, and crisp white CVV box.
- */
 function buildAvoBackStatic(
   backColor: HTMLCanvasElement,
   backRoughness: HTMLCanvasElement,
@@ -575,13 +511,11 @@ function buildAvoBackStatic(
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Satin PVC base roughness (~0.36 -> rgb(92))
   rCtx.fillStyle = 'rgb(92, 92, 92)';
   rCtx.fillRect(0, 0, W, H);
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // Deep AVO royal indigo-purple gradient
   const bg = ctx.createLinearGradient(0, H, W, 0);
   bg.addColorStop(0.0, '#1D0845');
   bg.addColorStop(0.55, '#270D5C');
@@ -605,14 +539,12 @@ function buildAvoBackStatic(
     bCtx.restore();
   }
 
-  // Top support header
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.64)';
   ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('Служба поддержки 24/7  ·  +998 78 888 78 88  ·  avo.uz', 88, 92);
   ctx.restore();
 
-  // Matte charcoal magnetic stripe
   const stripeY = Math.round(H * 0.11);
   const stripeH = Math.round(H * 0.14);
   const stripeGrad = ctx.createLinearGradient(0, stripeY, W, stripeY + stripeH);
@@ -629,11 +561,9 @@ function buildAvoBackStatic(
   bCtx.fillStyle = 'rgb(112, 112, 112)';
   bCtx.fillRect(0, stripeY, W, stripeH);
 
-  // Subtle neon-yellow accent hairline below stripe
   ctx.fillStyle = 'rgba(246, 242, 0, 0.72)';
   ctx.fillRect(0, stripeY + stripeH, W, 4);
 
-  // Contactless NFC waves (white)
   const nfcX = W - 154;
   const nfcY = Math.round(H * 0.435);
   ctx.save();
@@ -647,7 +577,6 @@ function buildAvoBackStatic(
   }
   ctx.restore();
 
-  // Signature strip + crisp white CVV box (exact shared normalized coordinates)
   const sigX = 88;
   const sigY = Math.round(H * 0.375);
   const sigW = 1044;
@@ -688,14 +617,12 @@ function buildAvoBackStatic(
   rCtx.fillStyle = 'rgb(210, 210, 210)';
   rCtx.fillRect(cvvX, cvvY, cvvW, cvvH);
 
-  // Crisp "CVV" label above box
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
   ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('CVV', cvvX + 10, cvvY - 18);
   ctx.restore();
 
-  // Minimal Russian regulatory copy
   ctx.save();
   ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
   ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
@@ -711,7 +638,6 @@ function buildAvoBackStatic(
   );
   ctx.restore();
 
-  // Bottom-left neon-yellow AVO accent mark + bottom-right domain
   drawAvoWordmarkLockup(ctx, rCtx, bCtx, 88, H - 154, 0.62, '#F6F200', false);
 
   ctx.save();
@@ -722,10 +648,6 @@ function buildAvoBackStatic(
   ctx.restore();
 }
 
-/**
- * Builds and caches all 7 static 2048x1292 dual-material PBR maps for the
- * AVO platinum card ONCE. Zero EMV chip, never re-rendered on typing.
- */
 export function getOrBuildAvoStaticMaps(): UzumStaticMaps {
   if (cachedAvoMaps) return cachedAvoMaps;
 
@@ -744,7 +666,6 @@ export function getOrBuildAvoStaticMaps(): UzumStaticMaps {
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Base neutral defaults
   mCtx.fillStyle = 'rgb(0, 0, 0)';
   mCtx.fillRect(0, 0, W, H);
   rCtx.fillStyle = 'rgb(80, 80, 80)';
@@ -752,22 +673,16 @@ export function getOrBuildAvoStaticMaps(): UzumStaticMaps {
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // 1. Left half: brushed metallic gunmetal-silver + 3 concentric outlined AVO rings
   drawAvoBrushedLeftHalf(cCtx, mCtx, rCtx, bCtx);
 
-  // 2. Right half: electric neon lemon-yellow satin PVC
   drawAvoYellowRightHalf(cCtx, mCtx, rCtx, bCtx);
 
-  // 3. Top-right custom vector royal-indigo "AVO" + "platinum" lockup anchored cleanly to top-right safe margin
   drawAvoWordmarkLockup(cCtx, rCtx, bCtx, W * 0.618, H * 0.08, 2.24, '#2D106B', true);
 
-  // 4. Right-side crisp black 4-arc contactless NFC waves
   drawAvoContactlessIcon(cCtx, rCtx, bCtx);
 
-  // 5. Bottom-right official interlocking Mastercard circles
   drawAvoMastercardLogo(cCtx, rCtx, bCtx);
 
-  // 6. Clean matching deep royal indigo-purple back face
   buildAvoBackStatic(backColor, backRoughness, backBump);
 
   cachedAvoMaps = {

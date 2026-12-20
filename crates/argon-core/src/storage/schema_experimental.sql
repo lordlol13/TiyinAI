@@ -1,5 +1,3 @@
--- Экспериментальные таблицы (вне MVP, применяются только при сборке с `--features experimental`)
-
 CREATE TABLE IF NOT EXISTS savings_goals (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

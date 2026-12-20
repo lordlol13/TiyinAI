@@ -13,7 +13,6 @@
     <string name="btn_back">← Назад</string>
     <string name="demo_mode_badge">Демо-режим</string>
 
-    <!-- Accessibility descriptions -->
     <string name="cd_back">Назад</string>
     <string name="cd_close_banner">Закрыть уведомление</string>
     <string name="cd_open_settings">Открыть настройки и приватность</string>
@@ -36,7 +35,6 @@
     <string name="cd_pin_digit">Цифра %1$s</string>
     <string name="cd_pin_biometric">Разблокировать по биометрии</string>
 
-    <!-- WalletScreen -->
     <string name="wallet_settings_title">Сейф и приватность</string>
     <string name="wallet_voice_owner_ready">Голос владельца ✓</string>
     <string name="wallet_settings_subtitle">Настройки</string>
@@ -51,7 +49,6 @@
     <string name="wallet_quick_parse_title">Быстрый разбор СМС / чека</string>
     <string name="wallet_quick_parse_btn">Разобрать</string>
 
-    <!-- PayScreen -->
     <string name="pay_title">Перевод</string>
     <string name="pay_add_card_prompt">Добавьте карту для перевода</string>
     <string name="pay_change_recipient">Сменить</string>
@@ -64,7 +61,6 @@
     <string name="pay_select_recipient">Выберите получателя</string>
     <string name="pay_contacts_title">Контакты получателей</string>
 
-    <!-- TransactionsScreen -->
     <string name="transactions_title">История и расходы</string>
     <string name="transactions_search_placeholder">Поиск: получатель, категория, последние 4 цифры</string>
     <string name="transactions_search_reset">Сброс</string>
@@ -74,7 +70,6 @@
     <string name="transactions_empty_query">По запросу «%1$s» транзакций не найдено</string>
     <string name="transactions_empty_filter">Нет операций по выбранному фильтру карты</string>
 
-    <!-- AssistantScreen -->
     <string name="assistant_title">Ассистент Tiyin</string>
     <string name="assistant_source_label">Источник сообщения:</string>
     <string name="assistant_presets_label">Быстрые сценарии (RU):</string>
@@ -86,7 +81,6 @@
     <string name="assistant_refresh">Обновить</string>
     <string name="assistant_recurring_header">Регулярные напоминания о счетах (%1$d)</string>
 
-    <!-- SettingsPrivacyScreen -->
     <string name="settings_title">Приватность и Сейф</string>
     <string name="settings_vault_title">Argon Encrypted Vault</string>
     <string name="settings_vault_desc">Шифрование БД (AES-256) + ключи ECDSA P-256 в Android Keystore • Исключено из облачного бэкапа.</string>
@@ -121,7 +115,6 @@
     <string name="settings_rail_mode_demo_desc">Переводы выполняются мгновенно во внутреннем демо-реестре без открытия банковских приложений.</string>
     <string name="settings_rail_mode_smart_desc">Копирование реквизитов, запуск выбранного банка Узбекистана и автоподтверждение по уведомлению.</string>
 
-    <!-- Smart Bank Handoff & Bank Picker -->
     <string name="bank_picker_title">Выберите банк для перевода</string>
     <string name="bank_picker_subtitle">Реквизиты скопированы в буфер · %1$s</string>
     <string name="bank_picker_target_missing">Приложение %1$s не установлено. Выберите установленный банк или откройте Google Play:</string>
@@ -129,7 +122,6 @@
     <string name="bank_picker_open_app">Открыть</string>
     <string name="bank_picker_google_play">Открыть %1$s в Google Play</string>
 
-    <!-- PinLockScreen -->
     <string name="pin_unlock_title">Вход в Tiyin</string>
     <string name="pin_unlock_subtitle">Введите 6-значный локальный PIN</string>
     <string name="pin_setup_title">Защита кошелька</string>

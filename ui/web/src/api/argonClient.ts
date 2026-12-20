@@ -104,6 +104,7 @@ export interface ArgonAiStatus {
   storage_required_bytes: number;
   storage_sufficient: boolean;
   cloud_configured: boolean;
+  cloud_consent_enabled?: boolean;
   cloud_base_url: string;
   cloud_model: string;
   cloud_key_masked: string;
@@ -167,6 +168,9 @@ export interface ArgonSpeakerStatus {
   } | null;
   onnx_installed: boolean;
   onnx_ready: boolean;
+  neural_installed?: boolean;
+  neural_ready?: boolean;
+  samples_required?: number;
   active_model_id: string;
 }
 
@@ -217,15 +221,42 @@ export interface ArgonCommandResponse {
   alias?: string;
   candidates?: ArgonContactCandidate[];
   amount_tiyin?: number;
+  title?: string;
+  recipient_display?: string;
+  recipient_token?: string;
+  due_day_of_month?: number;
   request_id?: string | null;
   model?: string | null;
   a2ui_messages?: unknown[];
 }
 
+export type ArgonTransferState =
+  | 'DEMO_EXECUTED'
+  | 'BANK_OPENED'
+  | 'PENDING_CONFIRMATION'
+  | 'PROCESSING'
+  | 'NEEDS_BANK_PICKER'
+  | 'LAUNCH_FAILED';
+
 export interface ArgonA2UiActionResponse {
   ok?: boolean;
   kind?: string;
   summary_ru?: string;
+  transfer_state?: ArgonTransferState;
+  demo_mode?: boolean;
+  execution_mode?: 'DEMO' | 'SMART_HANDOFF' | string;
+  handoff_status?: string;
+  handoff_bank?: string;
+  handoff_message?: string;
+  bank_launched?: boolean;
+  settlement_verified?: boolean;
+  pending_status?: string;
+  installed_banks?: string[];
+  copied_to_clipboard?: boolean;
+  pending_tx_id?: string;
+  already_executed?: boolean;
+  already_in_progress?: boolean;
+  already_submitted?: boolean;
   pending_tx?: ArgonPendingTx;
   bill?: ArgonRecurringBill;
   receipt?: {
@@ -234,7 +265,7 @@ export interface ArgonA2UiActionResponse {
     amount_tiyin: number;
     new_balance_tiyin: number;
     executed_at: number;
-  };
+  } | null;
   state?: ArgonWalletState;
   a2ui_messages?: unknown[];
 }
@@ -446,7 +477,6 @@ if (typeof window !== 'undefined') {
       try {
         listener(event);
       } catch {
-        // Ignore listener errors
       }
     });
   };
@@ -483,11 +513,6 @@ export function isNativeAndroidBridge(): boolean {
   );
 }
 
-/**
- * Rejection used when the native bridge did not answer in time. The native side may still finish
- * the request (e.g. a transfer waiting on the biometric prompt), so callers that retry must reuse
- * their idempotency key.
- */
 export class NativeTimeoutError extends Error {
   constructor() {
     super('Превышено время ожидания ответа ArgonCore');
@@ -496,7 +521,6 @@ export class NativeTimeoutError extends Error {
 }
 
 const LONG_NATIVE_TIMEOUT_PATHS = new Set([
-  // Transfers wait on the system biometric / screen-lock prompt.
   '/api/transfer',
   '/api/a2ui/action',
   '/api/ai/load',
@@ -619,16 +643,32 @@ export function executeTransferApi(payload: {
   contact_id: string;
   amount_tiyin: number;
   note?: string;
-  /** One id per user attempt; reuse it when retrying so the transfer is never created twice. */
   client_request_id?: string;
 }): Promise<{
-  receipt: {
+  kind?: string;
+  transfer_state?: ArgonTransferState;
+  demo_mode?: boolean;
+  execution_mode?: 'DEMO' | 'SMART_HANDOFF' | string;
+  handoff_status?: string;
+  handoff_bank?: string;
+  handoff_message?: string;
+  bank_launched?: boolean;
+  settlement_verified?: boolean;
+  pending_status?: string;
+  installed_banks?: string[];
+  copied_to_clipboard?: boolean;
+  pending_tx_id?: string;
+  already_executed?: boolean;
+  already_in_progress?: boolean;
+  already_submitted?: boolean;
+  summary_ru?: string;
+  receipt?: {
     transaction_id: string;
     pending_tx_id: string;
     amount_tiyin: number;
     new_balance_tiyin: number;
     executed_at: number;
-  };
+  } | null;
   state: ArgonWalletState;
 }> {
   return apiRequest('/api/transfer', {
@@ -896,6 +936,7 @@ export function saveCloudAiConfigApi(payload: {
   api_key?: string;
   base_url?: string;
   model?: string;
+  consent_enabled?: boolean;
 }): Promise<ArgonAiStatus> {
   return apiRequest<ArgonAiStatus>('/api/ai/cloud-config', {
     method: 'POST',

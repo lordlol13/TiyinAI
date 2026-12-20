@@ -23,7 +23,6 @@ export interface CardBrandSpec {
   name: string;
   swatchBg: string;
   swatchRing: string;
-  // Extruded 3D PVC edge core material properties
   edgeColor: string;
   edgeEmissive: string;
   edgeEmissiveIntensity: number;
@@ -32,7 +31,6 @@ export interface CardBrandSpec {
   edgeClearcoat: number;
   edgeClearcoatRoughness: number;
   edgeEnvMapIntensity: number;
-  // Front & back physical surface material finish
   frontClearcoat: number;
   frontClearcoatRoughness: number;
   frontEnvMapIntensity: number;
@@ -42,7 +40,6 @@ export interface CardBrandSpec {
   backClearcoatRoughness: number;
   backEnvMapIntensity: number;
   backSpecularIntensity: number;
-  // Static GPU front digit atlas theme, safe zone placement, and legibility backdrop
   digitTheme: FrontDigitTheme;
   underlineColor: number;
   frontNumStartXNorm: number;
@@ -92,7 +89,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     name: 'Tez',
     swatchBg: '#030506',
     swatchRing: '#0B4A4F',
-    // Stealth dark-teal PVC edge core with subtle rim glow
     edgeColor: '#06262A',
     edgeEmissive: '#083D42',
     edgeEmissiveIntensity: 0.32,
@@ -101,7 +97,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     edgeClearcoat: 0.45,
     edgeClearcoatRoughness: 0.24,
     edgeEnvMapIntensity: 0.58,
-    // Ultra-matte pitch-black PVC: low dielectric specularIntensity keeps black true pitch-black while metalness=0.95 chip gleams brightly
     frontClearcoat: 0.0,
     frontClearcoatRoughness: 0.85,
     frontEnvMapIntensity: 0.72,
@@ -126,7 +121,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     name: 'MONIX',
     swatchBg: '#71DCBE',
     swatchRing: '#113748',
-    // Smooth matching matte mint PVC edge core
     edgeColor: '#53BC9E',
     edgeEmissive: '#175A48',
     edgeEmissiveIntensity: 0.08,
@@ -135,7 +129,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     edgeClearcoat: 0.24,
     edgeClearcoatRoughness: 0.34,
     edgeEnvMapIntensity: 0.5,
-    // Smooth matte mint PVC: low dielectric glare preserves exact reference seafoam-mint and deep petrol wordmark while champagne-gold chip gleams via metalnessMap=0.95
     frontClearcoat: 0.04,
     frontClearcoatRoughness: 0.52,
     frontEnvMapIntensity: 0.56,
@@ -160,7 +153,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     name: 'TBC',
     swatchBg: '#EBE7DE',
     swatchRing: '#14B7BC',
-    // Matching warm cream satin PVC edge core
     edgeColor: '#D5CFC3',
     edgeEmissive: '#47433B',
     edgeEmissiveIntensity: 0.04,
@@ -169,7 +161,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     edgeClearcoat: 0.26,
     edgeClearcoatRoughness: 0.32,
     edgeEnvMapIntensity: 0.48,
-    // Warm cream satin PVC: calibrated low specular prevents whiteout while metallic silver chip & TBC foil gleam
     frontClearcoat: 0.06,
     frontClearcoatRoughness: 0.44,
     frontEnvMapIntensity: 0.54,
@@ -194,7 +185,6 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     name: 'AVO',
     swatchBg: '#FCF600',
     swatchRing: '#3F4452',
-    // Sleek brushed dark gunmetal-slate PVC edge core with subtle metallic sheen
     edgeColor: '#3F4452',
     edgeEmissive: '#171A24',
     edgeEmissiveIntensity: 0.1,
@@ -203,20 +193,17 @@ export const CARD_CATALOG: readonly CardBrandSpec[] = [
     edgeClearcoat: 0.35,
     edgeClearcoatRoughness: 0.28,
     edgeEnvMapIntensity: 0.72,
-    // Dual-material front: metalnessMap drives 0.82 brushed gunmetal left vs 0.05 satin neon-yellow right
     frontClearcoat: 0.12,
     frontClearcoatRoughness: 0.34,
     frontEnvMapIntensity: 0.76,
     frontBumpScale: 0.016,
     frontSpecularIntensity: 0.48,
-    // Deep AVO royal indigo-purple satin back
     backClearcoat: 0.14,
     backClearcoatRoughness: 0.36,
     backEnvMapIntensity: 0.54,
     backSpecularIntensity: 0.55,
     digitTheme: 'light-neutral',
     underlineColor: 0xffffff,
-    // Compact bare white digits (x: 6%..60%, y: 67%) inside brushed metal half with zero backing box
     frontNumStartXNorm: 0.072,
     frontNumStepScale: 0.78,
     frontNumYNorm: 0.67,
@@ -231,10 +218,6 @@ export function getCardSpec(id: CardBrandId): CardBrandSpec {
   return CARD_CATALOG.find((c) => c.id === id) ?? CARD_CATALOG[0];
 }
 
-/**
- * Bakes the static 2048x512 (2-row x 7-col) pure crisp #FFFFFF front glyph atlas
- * with a tight 1-pass dark contact edge for dark/vivid cards (Tez, AVO, HUMO, UZCARD).
- */
 export function bakeNeutralSilverFrontAtlas(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, ATLAS_WIDTH, ATLAS_HEIGHT);
@@ -284,10 +267,6 @@ export function bakeNeutralSilverFrontAtlas(canvas: HTMLCanvasElement): void {
   }
 }
 
-/**
- * Bakes the static 2048x512 (2-row x 7-col) crisp #0F1115 front glyph atlas
- * for light/pastel cards (MONIX) ONCE on mount.
- */
 export function bakeDarkPetrolFrontAtlas(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, ATLAS_WIDTH, ATLAS_HEIGHT);
@@ -327,9 +306,6 @@ export function bakeDarkPetrolFrontAtlas(canvas: HTMLCanvasElement): void {
   }
 }
 
-/**
- * Bakes the crisp dark #0F1115 static VALID THRU label ONCE on mount for light cards.
- */
 export function bakeDarkValidThruLabel(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, VALID_THRU_WIDTH, VALID_THRU_HEIGHT);
@@ -342,10 +318,6 @@ export function bakeDarkValidThruLabel(canvas: HTMLCanvasElement): void {
   ctx.restore();
 }
 
-/**
- * Bakes the static 2048x512 (2-row x 7-col) crisp #0F1115 front glyph atlas
- * for Blank and TBC Stripes cards ONCE on mount.
- */
 export function bakeDarkCharcoalFrontAtlas(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, ATLAS_WIDTH, ATLAS_HEIGHT);
@@ -385,9 +357,6 @@ export function bakeDarkCharcoalFrontAtlas(canvas: HTMLCanvasElement): void {
   }
 }
 
-/**
- * Bakes the crisp #0F1115 static VALID THRU label ONCE on mount for Blank and TBC cards.
- */
 export function bakeDarkCharcoalValidThruLabel(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, VALID_THRU_WIDTH, VALID_THRU_HEIGHT);
@@ -400,10 +369,6 @@ export function bakeDarkCharcoalValidThruLabel(canvas: HTMLCanvasElement): void 
   ctx.restore();
 }
 
-/**
- * Bakes a clean softly rounded warm-cream legibility band (rgba(243, 237, 226, 0.92))
- * ONCE on mount so dark obsidian digits pop crisply over TBC's vertical stripes.
- */
 export function bakeFrostedLegibilityStrip(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   const w = canvas.width;
@@ -435,10 +400,6 @@ export function bakeFrostedLegibilityStrip(canvas: HTMLCanvasElement): void {
   ctx.restore();
 }
 
-/**
- * Bakes a dedicated aspect-matched warm-cream legibility pill (384x168) with crisp ~10px
- * circular rounded corners behind TBC's VALID THRU / MM/YY block.
- */
 export function bakeFrostedExpiryPill(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   const w = canvas.width;
@@ -470,10 +431,6 @@ export function bakeFrostedExpiryPill(canvas: HTMLCanvasElement): void {
   ctx.restore();
 }
 
-/**
- * Bakes a sleek, softly-feathered dark translucent glass backing ONCE on mount
- * (zero per-frame uploads) for split/high-contrast cards like AVO when digits are visible.
- */
 export function bakeDarkGlassLegibilityStrip(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d')!;
   const w = canvas.width;
@@ -505,7 +462,6 @@ export function bakeDarkGlassLegibilityStrip(canvas: HTMLCanvasElement): void {
   ctx.fill();
   ctx.restore();
 
-  // Whisper-subtle crisp glass rim highlight
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(pad + r, pad);

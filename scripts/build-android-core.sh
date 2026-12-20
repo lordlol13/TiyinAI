@@ -46,7 +46,6 @@ cargo run "${BINDGEN_ARGS[@]}" -- generate \
   --metadata-no-deps \
   --no-format
 
-# Guard API 28+ Reference.reachabilityFence for minSdk 26 lint/runtime compatibility
 if grep -qE '^[[:space:]]*java\.lang\.ref\.Reference\.reachabilityFence\(this\)[[:space:]]*$' android/app/src/main/java/uniffi/argon_core/argon_core.kt; then
   tmp_kt="$(mktemp)"
   awk '{
@@ -104,13 +103,20 @@ if command -v cargo-ndk >/dev/null 2>&1 && [[ -n "$NDK_DIR" ]]; then
       fi
     fi
   done
-  if [[ -f "android/app/src/main/jniLibs/arm64-v8a/libargon_core.so" ]] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if [[ -f "android/app/src/main/jniLibs/arm64-v8a/libargon_core.so" ]]; then
     STAMP_PATH="android/app/src/main/jniLibs/arm64-v8a/libargon_core.so.source-sha256"
-    if command -v shasum >/dev/null 2>&1; then
-      git ls-tree -r HEAD crates/argon-core/src crates/argon-core/Cargo.toml Cargo.lock | shasum -a 256 | awk '{print $1}' > "$STAMP_PATH"
-    elif command -v sha256sum >/dev/null 2>&1; then
-      git ls-tree -r HEAD crates/argon-core/src crates/argon-core/Cargo.toml Cargo.lock | sha256sum | awk '{print $1}' > "$STAMP_PATH"
+    PYTHON_BIN=""
+    for cand in python3 python; do
+      if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+        PYTHON_BIN="$cand"
+        break
+      fi
+    done
+    if [[ -z "$PYTHON_BIN" ]]; then
+      echo "ERROR: No working python3 or python interpreter found for source fingerprint" >&2
+      exit 1
     fi
+    "$PYTHON_BIN" "$SCRIPT_DIR/core_source_fingerprint.py" --root "$REPO_ROOT" > "$STAMP_PATH"
     echo "    Updated $STAMP_PATH"
   fi
   echo "    Built Android JNI libraries in android/app/src/main/jniLibs"

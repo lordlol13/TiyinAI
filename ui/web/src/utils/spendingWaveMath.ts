@@ -1,7 +1,3 @@
-/**
- * Pure daily spending bucketing and Catmull-Rom cubic Bezier wave math.
- * Extracted from SpendingWaveSection.tsx for zero-dependency unit testing.
- */
 import type { WalletTransaction } from '../types/mainApp.ts';
 
 export interface DailySpendPoint {

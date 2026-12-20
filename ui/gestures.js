@@ -1,16 +1,7 @@
-/* ==========================================================================
-   Tiyin Fluid Gesture Engine (aiforui.dev/skills/gestures · emilkowalski/skills)
-   - 1:1 Pointer Tracking with Pointer Capture
-   - Multi-touch protection (ignores secondary pointers mid-gesture)
-   - Rubber-band damping past bounds: (d * dim * factor) / (dim + d * factor)
-   - Velocity-based momentum commits & dismissal (velocity > 0.11 px/ms)
-   - Connected real-time interpolation across stacked cards & sheet backdrop
-   ========================================================================== */
-
 (function (global) {
   'use strict';
 
-  const VELOCITY_DISMISS_THRESHOLD = 0.11; // px/ms
+  const VELOCITY_DISMISS_THRESHOLD = 0.11;
 
   function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
@@ -48,7 +39,7 @@
     let lastX = 0;
     let lastTime = 0;
     let instantVelocity = 0;
-    let lockedAxis = null; // null | 'x' | 'y'
+    let lockedAxis = null;
     let movedDistance = 0;
     let suppressClickUntil = 0;
     let downTarget = null;
@@ -106,7 +97,7 @@
 
     function onPointerDown(e) {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (activePointerId !== null) return; // Multi-touch protection
+      if (activePointerId !== null) return;
 
       activePointerId = e.pointerId;
       downTarget = e.target;
@@ -257,7 +248,7 @@
 
     function onPointerDown(e) {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (activePointerId !== null) return; // Multi-touch protection
+      if (activePointerId !== null) return;
       if (!canStartDragFromTarget(e.target)) return;
 
       activePointerId = e.pointerId;
@@ -285,7 +276,6 @@
 
       if (!isDragging) {
         if (Math.abs(rawDy) < 5) return;
-        // If user is scrolling down content inside sheet (swiping up while scrollable), bail
         if (rawDy < 0 && sheetEl.scrollHeight > sheetEl.clientHeight && !startedOnHandle) {
           if (typeof sheetEl.releasePointerCapture === 'function') {
             try {
@@ -312,7 +302,6 @@
       const renderedY = rawDy < 0 ? rubberBand(rawDy, 160, 0.32) : rawDy;
       sheetEl.style.transform = `translate3d(0, ${renderedY.toFixed(1)}px, 0)`;
 
-      // Connected backdrop opacity animation
       const progress = clamp(Math.max(0, rawDy) / sheetHeight, 0, 1);
       const alpha = 0.45 * (1 - progress);
       backdropEl.style.backgroundColor = `rgba(0, 0, 0, ${alpha.toFixed(3)})`;

@@ -13,17 +13,7 @@ import uz.tingeai.argon.ui.components.parseUzsToTiyinChecked
 import uz.tingeai.argon.ui.theme.CardThemeKind
 import uz.tingeai.argon.util.Money
 
-/**
- * Production JVM unit tests covering:
- * 1. [computeSafeActiveIndex] and [computeCardRelativeDepth] from CardStackCarousel.kt.
- * 2. [CardThemeKind] issuer mapping and theme integrity from WalletTheme.kt.
- * 3. [Money], [parseUzsToTiyinChecked], [formatTashkentDateLabel], and [formatTashkentDateTimeShort].
- */
 class Milestone4PerformanceStressTest {
-
-    // =========================================================================
-    // 1. CARD STACK CAROUSEL REAL INDEX & RELATIVE DEPTH MATH
-    // =========================================================================
 
     @Test
     fun computeSafeActiveIndexClampsBoundsAndHandlesEmptyStacks() {
@@ -39,7 +29,6 @@ class Milestone4PerformanceStressTest {
         assertEquals(4, computeSafeActiveIndex(5, 5))
         assertEquals(4, computeSafeActiveIndex(999, 5))
 
-        // Single card stack always resolves to 0
         assertEquals(0, computeSafeActiveIndex(-1, 1))
         assertEquals(0, computeSafeActiveIndex(0, 1))
         assertEquals(0, computeSafeActiveIndex(1, 1))
@@ -53,13 +42,10 @@ class Milestone4PerformanceStressTest {
                     computeCardRelativeDepth(i, activeIdx, cardCount)
                 }
 
-                // Active card is always on top (depth 0)
                 assertEquals(0, depths[activeIdx])
 
-                // Every depth in 0 until cardCount appears exactly once
                 assertEquals((0 until cardCount).toSet(), depths.toSet())
 
-                // Next card in stack wraps around to depth 1 when cardCount > 1
                 if (cardCount > 1) {
                     val nextIdx = (activeIdx + 1) % cardCount
                     assertEquals(1, computeCardRelativeDepth(nextIdx, activeIdx, cardCount))
@@ -89,14 +75,8 @@ class Milestone4PerformanceStressTest {
             }
         }
 
-        // Specifically verify the historical negative-remainder failure case (index=0, active=6, size=5):
-        // active clamps to 4, so depth = ((0 - 4) % 5 + 5) % 5 = 1 (never -1).
         assertEquals(1, computeCardRelativeDepth(index = 0, activeIndex = 6, cardCount = 5))
     }
-
-    // =========================================================================
-    // 2. CARD THEME KIND ISSUER RESOLUTION
-    // =========================================================================
 
     @Test
     fun cardThemeKindMapsAllKnownIssuersAndFallsBackToUzum() {
@@ -108,12 +88,10 @@ class Milestone4PerformanceStressTest {
         assertEquals(CardThemeKind.TBC, CardThemeKind.fromIssuerName("TBC Bank"))
         assertEquals(CardThemeKind.TEZ, CardThemeKind.fromIssuerName("Tez Metal"))
 
-        // Unknown, empty, and null issuers default cleanly to UZUM
         assertEquals(CardThemeKind.UZUM, CardThemeKind.fromIssuerName(null))
         assertEquals(CardThemeKind.UZUM, CardThemeKind.fromIssuerName(""))
         assertEquals(CardThemeKind.UZUM, CardThemeKind.fromIssuerName("Humo Unknown"))
 
-        // Every enum entry has a unique non-blank key, title, and subtitle
         val keys = CardThemeKind.entries.map { it.key }
         assertEquals(CardThemeKind.entries.size, keys.toSet().size)
         for (theme in CardThemeKind.entries) {
@@ -123,10 +101,6 @@ class Milestone4PerformanceStressTest {
             assertNotEquals(theme.cardSurfacePrimary, theme.cardTextColor)
         }
     }
-
-    // =========================================================================
-    // 3. INTEGER MONEY & TASHKENT DATE/TIME FORMATTING
-    // =========================================================================
 
     @Test
     fun moneyFormatsTiyinExactlyWithoutFloatingPoint() {
@@ -164,11 +138,8 @@ class Milestone4PerformanceStressTest {
 
     @Test
     fun tashkentDateTimeFormattersRespectUtcPlusFiveMidnightBoundary() {
-        // 2026-10-31T18:59:00Z == 2026-10-31 23:59 Asia/Tashkent
         val oct31LateTashkent = 1793473140L
-        // 2026-10-31T19:00:00Z == 2026-11-01 00:00 Asia/Tashkent
         val nov01MidnightTashkent = 1793473200L
-        // 2026-11-01T10:05:00Z == 2026-11-01 15:05 Asia/Tashkent
         val nov01AfternoonTashkent = 1793527500L
 
         assertEquals("31.10 23:59", formatTashkentDateTimeShort(oct31LateTashkent))

@@ -4,10 +4,11 @@ import { setLocale } from '../../i18n/index.ts';
 import type { WalletCardAccount } from '../../types/mainApp';
 import { MainTiyinChatScreen } from './MainTiyinChatScreen';
 
-const { sendCommandMock, sendA2UiActionMock, fetchChatFeedMock } = vi.hoisted(() => ({
+const { sendCommandMock, sendA2UiActionMock, fetchChatFeedMock, startNativeVoiceMock } = vi.hoisted(() => ({
   sendCommandMock: vi.fn(),
   sendA2UiActionMock: vi.fn(),
   fetchChatFeedMock: vi.fn(),
+  startNativeVoiceMock: vi.fn(),
 }));
 
 vi.mock('../../api/argonClient', async (importOriginal) => {
@@ -17,6 +18,7 @@ vi.mock('../../api/argonClient', async (importOriginal) => {
     sendCommandApi: sendCommandMock,
     sendA2UiActionApi: sendA2UiActionMock,
     fetchChatFeedApi: fetchChatFeedMock,
+    startNativeVoiceApi: startNativeVoiceMock,
   };
 });
 
@@ -40,6 +42,7 @@ describe('MainTiyinChatScreen flows', () => {
     sendCommandMock.mockReset();
     sendA2UiActionMock.mockReset();
     fetchChatFeedMock.mockReset();
+    startNativeVoiceMock.mockReset();
   });
 
   it('renders pending payment card from chat command and handles captured credit review accept/dismiss', async () => {
@@ -97,12 +100,10 @@ describe('MainTiyinChatScreen flows', () => {
       />,
     );
 
-    // 1. Captured credit review cards appear from feed
     await waitFor(() => {
       expect(screen.getAllByTestId('chat-captured-credit-review')).toHaveLength(2);
     });
 
-    // Accept first card, dismiss second card
     await act(async () => {
       fireEvent.click(screen.getAllByText('Зачислить')[0]);
     });
@@ -123,7 +124,6 @@ describe('MainTiyinChatScreen flows', () => {
     });
     expect(screen.getByText('Отклонено')).toBeTruthy();
 
-    // 2. Submit chat command -> renders pending payment card
     const input = screen.getByTestId('chat-composer-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'Скинь 50000 сум папе' } });
     await act(async () => {
@@ -134,5 +134,241 @@ describe('MainTiyinChatScreen flows', () => {
       expect(screen.getByTestId('chat-inline-transfer-card')).toBeTruthy();
     });
     expect(screen.getByTestId('chat-inline-transfer-card').textContent).toContain('Папа');
+  });
+
+  it('never dispatches a hardcoded transfer when speech recognition is unavailable', async () => {
+    fetchChatFeedMock.mockResolvedValue({ items: [] });
+    render(
+      <MainTiyinChatScreen
+        platform="android"
+        isNativeAndroid={false}
+        cards={CARDS}
+        activeCardIndex={0}
+        initialTrigger={null}
+        onConsumeTrigger={() => {}}
+        onWalletStateSync={() => {}}
+        onBack={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('chat-mic-btn'));
+    expect(sendCommandMock).not.toHaveBeenCalled();
+    expect(screen.getByText(/Голосовой ввод недоступен/)).toBeTruthy();
+  });
+
+  it('renders bill schedule direct metadata, keeps card pending on cancel error, and guards double-confirm', async () => {
+    fetchChatFeedMock.mockResolvedValue({ items: [] });
+    sendCommandMock
+      .mockResolvedValueOnce({
+        kind: 'BILL_SCHEDULE',
+        summary_ru: 'Создать напоминание',
+        title: 'Интернет Uztelecom',
+        category: 'INTERNET',
+        recipient_display: 'Uztelecom',
+        recipient_token: 'tok_uzt',
+        amount_tiyin: 15_000_000,
+        due_day_of_month: 15,
+      })
+      .mockResolvedValueOnce({
+        kind: 'PENDING_PAYMENT',
+        summary_ru: 'Подтвердите перевод',
+        pending_tx: {
+          id: 'ptx_guard_1',
+          source_origin: 'TEXT',
+          source_card_id: 'card_1',
+          recipient_contact_id: 'c_1',
+          recipient_display: 'Папа',
+          recipient_token: 'tok_1',
+          amount_tiyin: 5_000_000,
+          currency: 'UZS',
+          requires_biometric: false,
+          payload_hash: 'hash_g1',
+          status: 'AWAITING_CONFIRMATION',
+          created_at: 1_735_000_000,
+          expires_at: 1_735_000_300,
+        },
+      });
+
+    sendA2UiActionMock.mockImplementation((action: { name: string }) => {
+      if (action.name === 'cancel_payment') {
+        return Promise.reject(new Error('SQLCipher busy'));
+      }
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          resolve({
+            ok: true,
+            kind: 'TRANSFER_HANDOFF',
+            demo_mode: false,
+            execution_mode: 'SMART_HANDOFF',
+            handoff_status: 'LAUNCHED_BANK_APP',
+            handoff_bank: 'Payme',
+            handoff_message: 'Открыт Payme · ожидает подтверждения',
+          });
+        }, 50);
+      });
+    });
+
+    render(
+      <MainTiyinChatScreen
+        platform="android"
+        isNativeAndroid={false}
+        railMode="SMART_HANDOFF"
+        cards={CARDS}
+        activeCardIndex={0}
+        initialTrigger={null}
+        onConsumeTrigger={() => {}}
+        onWalletStateSync={() => {}}
+        onBack={() => {}}
+      />,
+    );
+
+    const input = screen.getByTestId('chat-composer-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Напомни платить за интернет' } });
+    await act(async () => {
+      fireEvent.submit(input.closest('form')!);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('chat-recurring-widget').textContent).toContain('Интернет Uztelecom');
+      expect(screen.getByTestId('chat-recurring-widget').textContent).toContain('15');
+    });
+
+    fireEvent.change(input, { target: { value: 'Скинь папе 50000' } });
+    await act(async () => {
+      fireEvent.submit(input.closest('form')!);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('chat-cancel-transfer-btn')).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('chat-cancel-transfer-btn'));
+    });
+    await waitFor(() => {
+      expect(screen.getByText('SQLCipher busy')).toBeTruthy();
+    });
+    expect(screen.queryByText('Платёж отменён')).toBeNull();
+
+    vi.useFakeTimers();
+    try {
+      const confirmBtn = screen.getByTestId('chat-confirm-transfer-btn');
+      await act(async () => {
+        fireEvent.pointerDown(confirmBtn);
+        fireEvent.pointerUp(confirmBtn);
+        await vi.advanceTimersByTimeAsync(1_500);
+        fireEvent.pointerDown(confirmBtn);
+        fireEvent.pointerUp(confirmBtn);
+        await vi.advanceTimersByTimeAsync(1_500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    const confirmCalls = sendA2UiActionMock.mock.calls.filter(
+      (call) => (call[0] as { name: string }).name === 'confirm_payment',
+    );
+    expect(confirmCalls).toHaveLength(1);
+    await waitFor(() => {
+      expect(screen.getByTestId('chat-transfer-handoff')).toBeTruthy();
+    });
+    expect(screen.getByTestId('chat-transfer-handoff').textContent).toContain('ожидает подтверждения');
+    expect(screen.getByTestId('chat-transfer-handoff').textContent).not.toContain('Перевод выполнен');
+  });
+
+  it('prevents delayed confirm response from overriding cancellation and handles denied native mic cleanly', async () => {
+    fetchChatFeedMock.mockResolvedValue({ items: [] });
+    startNativeVoiceMock.mockResolvedValue({
+      ok: false,
+      mode: 'permission_requested',
+      error: 'Разрешите доступ к микрофону и повторите',
+    });
+    sendCommandMock.mockResolvedValue({
+      kind: 'PENDING_PAYMENT',
+      summary_ru: 'Подтвердите перевод',
+      pending_tx: {
+        id: 'ptx_race_1',
+        source_origin: 'TEXT',
+        source_card_id: 'card_1',
+        recipient_contact_id: 'c_1',
+        recipient_display: 'Папа',
+        recipient_token: 'tok_1',
+        amount_tiyin: 5_000_000,
+        currency: 'UZS',
+        requires_biometric: false,
+        payload_hash: 'hash_race',
+        status: 'AWAITING_CONFIRMATION',
+        created_at: 1_735_000_000,
+        expires_at: 1_735_000_300,
+      },
+    });
+
+    let resolveDelayedConfirm!: (v: unknown) => void;
+    sendA2UiActionMock.mockImplementation((action: { name: string }) => {
+      if (action.name === 'confirm_payment') {
+        return new Promise((resolve) => {
+          resolveDelayedConfirm = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true, kind: 'TRANSFER_CANCELLED' });
+    });
+
+    render(
+      <MainTiyinChatScreen
+        platform="android"
+        isNativeAndroid={true}
+        railMode="SMART_HANDOFF"
+        cards={CARDS}
+        activeCardIndex={0}
+        initialTrigger={null}
+        onConsumeTrigger={() => {}}
+        onWalletStateSync={() => {}}
+        onBack={() => {}}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('chat-mic-btn'));
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Разрешите доступ к микрофону и повторите')).toBeTruthy();
+    });
+    expect(sendCommandMock).not.toHaveBeenCalled();
+
+    const input = screen.getByTestId('chat-composer-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Переведи папе 50000 сум' } });
+    await act(async () => {
+      fireEvent.submit(input.closest('form')!);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('chat-confirm-transfer-btn')).toBeTruthy();
+    });
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.pointerDown(screen.getByTestId('chat-confirm-transfer-btn'));
+        fireEvent.pointerUp(screen.getByTestId('chat-confirm-transfer-btn'));
+        await vi.advanceTimersByTimeAsync(1_500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('chat-cancel-transfer-btn'));
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Платёж отменён')).toBeTruthy();
+    });
+
+    await act(async () => {
+      resolveDelayedConfirm({
+        ok: true,
+        kind: 'TRANSFER_HANDOFF',
+        transfer_state: 'BANK_OPENED',
+        bank_launched: true,
+        handoff_message: 'Открыт Payme · списание ещё не подтверждено',
+      });
+    });
+
+    expect(screen.getByText('Платёж отменён')).toBeTruthy();
+    expect(screen.queryByTestId('chat-transfer-handoff')).toBeNull();
   });
 });

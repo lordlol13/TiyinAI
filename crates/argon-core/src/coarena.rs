@@ -1,8 +1,3 @@
-//! Клиент Coarena Free Model API (OpenAI-совместимый API + эндпоинт `/feedback`).
-//!
-//! Используется как облачный Tier 1 NLU-бэкенд и разговорный финансовый ассистент
-//! в `argon_wallet_server`, сохраняя все детерминированные инварианты безопасности `ArgonCore`.
-
 use crate::error::CoreError;
 use crate::llm::{has_prompt_injection_ru, system_prompt_qwen3_ru};
 use serde::{Deserialize, Serialize};
@@ -18,9 +13,6 @@ pub const COARENA_SHARE_WALLET_CONTEXT_ENV: &str = "COARENA_SHARE_WALLET_CONTEXT
 pub const PRIVACY_HIDDEN_WALLET_CONTEXT_RU: &str =
     "Сводка балансов скрыта настройкой приватности";
 
-/// Возвращает `true` только если пользователь явно разрешил передачу сводки балансов/карт
-/// во внешний облачный API Coarena через `COARENA_SHARE_WALLET_CONTEXT=1`.
-/// По умолчанию отключено (`false`) ради приватности финансовых данных.
 pub fn share_wallet_context_enabled() -> bool {
     parse_share_wallet_context_flag(
         std::env::var(COARENA_SHARE_WALLET_CONTEXT_ENV)
@@ -29,13 +21,10 @@ pub fn share_wallet_context_enabled() -> bool {
     )
 }
 
-/// Чистый разбор значения флага `COARENA_SHARE_WALLET_CONTEXT` (opt-in по умолчанию OFF).
 pub fn parse_share_wallet_context_flag(raw: Option<&str>) -> bool {
     matches!(raw.map(str::trim), Some("1"))
 }
 
-/// Возвращает безопасный контекст кошелька для передачи в облачный LLM:
-/// если `share_enabled == false`, балансы/банки/last4 заменяются на приватную заглушку.
 pub fn resolve_wallet_context_ru(wallet_context_ru: &str, share_enabled: bool) -> &str {
     if share_enabled {
         wallet_context_ru
@@ -69,8 +58,6 @@ impl Default for CoarenaConfig {
 }
 
 impl CoarenaConfig {
-    /// Загружает конфигурацию из переменных окружения (`COARENA_BASE_URL`, `COARENA_API_KEY`, `COARENA_MODEL`),
-    /// затем из `config/coarena.json` (если файл существует), либо использует значения по умолчанию.
     pub fn load() -> Self {
         let mut cfg = Self::default();
 
@@ -254,8 +241,6 @@ impl CoarenaClient {
         })
     }
 
-    /// Разбор русской финансовой команды в строгий JSON (`tool_call_v1` / `prompt_qwen3_ru.txt`,
-    /// включая `schedule_bill_payment` и заголовки `[SMS ...]` / `[Telegram ...]` / `[WhatsApp ...]`).
     pub fn parse_intent_v2_ru(&self, user_command_ru: &str) -> Result<CoarenaIntentResult, CoreError> {
         if has_prompt_injection_ru(user_command_ru) {
             return Err(CoreError::CommandNotUnderstood {
@@ -283,7 +268,6 @@ impl CoarenaClient {
         })
     }
 
-    /// Разговорный ответ финансового ассистента на русском языке для общих вопросов.
     pub fn chat_assistant_ru(
         &self,
         user_message: &str,
@@ -311,7 +295,6 @@ impl CoarenaClient {
         self.chat_completion(&messages, 1024, 0.3, false)
     }
 
-    /// Получает список доступных моделей через `GET /models`.
     pub fn list_models(&self) -> Result<Value, CoreError> {
         if self.config.api_key.trim().is_empty() {
             return Err(CoreError::ConfigError {
@@ -332,7 +315,6 @@ impl CoarenaClient {
         })
     }
 
-    /// Отправляет оценку ответа через `POST /feedback` (`rating`: `"up"` или `"down"`).
     pub fn send_feedback(
         &self,
         request_id: &str,
@@ -445,7 +427,6 @@ mod tests {
         assert!(!resolve_wallet_context_ru(sensitive, false).contains("20350000"));
         assert_eq!(resolve_wallet_context_ru(sensitive, true), sensitive);
 
-        // В окружении по умолчанию без COARENA_SHARE_WALLET_CONTEXT=1 передача контекста отключена
         if std::env::var(COARENA_SHARE_WALLET_CONTEXT_ENV)
             .ok()
             .as_deref()

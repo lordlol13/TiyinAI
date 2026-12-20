@@ -322,7 +322,6 @@ internal fun QrReceiptScannerOverlay(
             }
         }
 
-        // Viewfinder reticle
         Box(
             modifier = Modifier
                 .size(250.dp)
@@ -332,22 +331,17 @@ internal fun QrReceiptScannerOverlay(
                 val stroke = 4.dp.toPx()
                 val corner = 34.dp.toPx()
                 val color = if (request.mode == "ocr") Color(0xFFD4AF37) else Color(0xFF10B981)
-                // Top-left
                 drawLine(color, Offset(0f, 0f), Offset(corner, 0f), stroke, StrokeCap.Round)
                 drawLine(color, Offset(0f, 0f), Offset(0f, corner), stroke, StrokeCap.Round)
-                // Top-right
                 drawLine(color, Offset(size.width, 0f), Offset(size.width - corner, 0f), stroke, StrokeCap.Round)
                 drawLine(color, Offset(size.width, 0f), Offset(size.width, corner), stroke, StrokeCap.Round)
-                // Bottom-left
                 drawLine(color, Offset(0f, size.height), Offset(corner, size.height), stroke, StrokeCap.Round)
                 drawLine(color, Offset(0f, size.height), Offset(0f, size.height - corner), stroke, StrokeCap.Round)
-                // Bottom-right
                 drawLine(color, Offset(size.width, size.height), Offset(size.width - corner, size.height), stroke, StrokeCap.Round)
                 drawLine(color, Offset(size.width, size.height), Offset(size.width, size.height - corner), stroke, StrokeCap.Round)
             }
         }
 
-        // Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,7 +380,6 @@ internal fun QrReceiptScannerOverlay(
             }
         }
 
-        // Bottom controls
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -552,7 +545,6 @@ private fun Camera2ScannerPreview(
                     return@setOnImageAvailableListener
                 }
 
-                // Every 4th frame, try ML Kit via TextureView snapshot for reflective/rotated codes
                 mlKitTicks[0]++
                 if (mlKitTicks[0] % 4 == 0) {
                     val bmp = textureViewHolder[0]?.bitmap

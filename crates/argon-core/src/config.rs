@@ -48,8 +48,6 @@ pub struct NotificationRulesConfig {
 }
 
 impl NotificationRulesConfig {
-    /// Компилирует все regex-шаблоны один раз при загрузке конфигурации (F0.8).
-    /// Невалидный regex возвращает `CoreError::ConfigError`.
     pub fn compile_regexes(&mut self) -> Result<(), CoreError> {
         for pat in &mut self.expense_patterns {
             let re = Regex::new(&pat.regex).map_err(|e| CoreError::ConfigError {
@@ -127,11 +125,11 @@ fn default_excess_suggest_percent() -> i64 {
 }
 
 fn default_tz_offset_secs() -> i32 {
-    18_000 // UTC+5 (Ташкент)
+    18_000
 }
 
 fn default_demo_initial_balance_tiyin() -> i64 {
-    845_000_000 // 8 450 000 сум (TEST_DATA)
+    845_000_000
 }
 
 fn default_speaker_threshold() -> f32 {

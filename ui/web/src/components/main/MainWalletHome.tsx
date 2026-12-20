@@ -155,7 +155,6 @@ export function MainWalletHome({
   }, [closeSubViewNonce]);
   const [audioMuted, setAudioMuted] = useState(() => leatherFoley.isMuted());
 
-  // Settings: Rail Mode, On-Device Qwen3.5 Downloader & Optional Cloud AI Fallback
   const [railBusy, setRailBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState<ArgonAiStatus | null>(null);
   const [selectedModelId, setSelectedModelId] = useState('qwen3.5-0.8b-q4_k_m');
@@ -165,6 +164,7 @@ export function MainWalletHome({
   const [cloudKeyInput, setCloudKeyInput] = useState('');
   const [cloudBaseUrlInput, setCloudBaseUrlInput] = useState('https://coarena.ai/api/v1');
   const [cloudModelInput, setCloudModelInput] = useState('gemini-3-8-flash');
+  const [cloudConsentEnabled, setCloudConsentEnabled] = useState(false);
   const [cloudSavedNotice, setCloudSavedNotice] = useState<string | null>(null);
   const [modelTestResults, setModelTestResults] = useState<ArgonModelSelfTestItem[] | null>(null);
   const [modelTestBusy, setModelTestBusy] = useState(false);
@@ -175,6 +175,7 @@ export function MainWalletHome({
   const [speakerStatus, setSpeakerStatus] = useState<ArgonSpeakerStatus | null>(null);
   const [speakerNotice, setSpeakerNotice] = useState<string | null>(null);
   const [speakerSamplesCollected, setSpeakerSamplesCollected] = useState(0);
+  const [speakerSamplesRequired, setSpeakerSamplesRequired] = useState(5);
   const [speakerBusy, setSpeakerBusy] = useState(false);
 
   useEffect(() => {
@@ -189,6 +190,7 @@ export function MainWalletHome({
         }
         setCloudBaseUrlInput(next.cloud_base_url || 'https://coarena.ai/api/v1');
         setCloudModelInput(next.cloud_model || 'gemini-3-8-flash');
+        setCloudConsentEnabled(Boolean(next.cloud_consent_enabled));
         if (next.available_models.length > 0 && !next.available_models.some((m) => m.id === selectedModelId)) {
           setSelectedModelId(next.recommended_model_id ?? next.available_models[0].id);
         }
@@ -203,7 +205,12 @@ export function MainWalletHome({
 
     fetchSpeakerStatusApi()
       .then((sp) => {
-        if (!cancelled) setSpeakerStatus(sp);
+        if (!cancelled) {
+          setSpeakerStatus(sp);
+          if (typeof sp.samples_required === 'number' && sp.samples_required > 0) {
+            setSpeakerSamplesRequired(sp.samples_required);
+          }
+        }
       })
       .catch(() => {});
 
@@ -219,7 +226,6 @@ export function MainWalletHome({
             setAiActionError(null);
           }
         } catch {
-          // Ignore malformed progress events
         }
       };
     }
@@ -232,13 +238,11 @@ export function MainWalletHome({
     };
   }, [subView]);
 
-  // Coin-gold delta pill flash + transient live transaction delta (+500 000 UZS / −500 000 UZS)
   const [deltaFlashKey, setDeltaFlashKey] = useState(0);
   const [liveTxDelta, setLiveTxDelta] = useState<number | null>(null);
   const liveTxDeltaTimerRef = useRef<number | null>(null);
   const isWalletHeaderVisible = isActiveScreen && subView === null;
 
-  // Refs for locked 60 FPS pointer-driven 3D card hover tilt + smooth card changes (zero per-frame React re-renders)
   const cardTiltElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const cardSheenElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const activeCardIdRef = useRef<string>(activeCard.id);
@@ -260,7 +264,6 @@ export function MainWalletHome({
     vx: number;
     vy: number;
     grabRelY: number;
-    // Target 3D pose
     targetTx: number;
     targetTy: number;
     targetRx: number;
@@ -268,7 +271,6 @@ export function MainWalletHome({
     targetRz: number;
     targetScale: number;
     targetProgress: number;
-    // Current smoothed 3D pose
     tx: number;
     ty: number;
     rx: number;
@@ -308,7 +310,6 @@ export function MainWalletHome({
     onInlineSubViewChange?.(subView !== null);
   }, [onInlineSubViewChange, subView]);
 
-  // Trigger coin-gold flash + transient live transaction delta right when the visible counter begins rolling
   const handleBalanceCounterStart = (deltaUzs: number, isSameAccount: boolean) => {
     setDeltaFlashKey((k) => k + 1);
     if (liveTxDeltaTimerRef.current !== null) {
@@ -338,7 +339,6 @@ export function MainWalletHome({
     'perspective(900px) translate3d(0px, 0px, 0px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)';
   const CARD_GLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-  // Apply current 3D pose directly to active card DOM at 60 FPS (compositor-only transform/opacity, zero boxShadow repaints)
   const applySwipePoseToDom = () => {
     const p = swipePhysicsRef.current;
     const activeId = activeCardIdRef.current;
@@ -357,7 +357,6 @@ export function MainWalletHome({
       sheenEl.style.transform = `translate3d(${sheenShiftPct}%, 0, 0)`;
     }
 
-    // Gentle atmospheric parallax on aurora curtains & backstage halo during tilt/drag
     const auroraEl = auroraParallaxElRef.current;
     if (auroraEl) {
       const ax = (-p.ry * 0.72).toFixed(2);
@@ -394,7 +393,6 @@ export function MainWalletHome({
       const dtSec = Math.min(0.05, Math.max(0.001, (now - lastRafTimeRef.current) / 1000));
       lastRafTimeRef.current = now;
 
-      // Frame-rate-independent exponential smoothing (silky across 60Hz/120Hz with zero stutter)
       const speed = p.active ? 18 : p.hovering ? 10.5 : 9.5;
       const alpha = 1 - Math.exp(-speed * dtSec);
 
@@ -440,7 +438,6 @@ export function MainWalletHome({
     swipeRafRef.current = window.requestAnimationFrame(step);
   };
 
-  // Smoothly release the outgoing card's 3D tilt back to rest and let GPU CSS transitions glide all slots cleanly
   const commitCardSwitch = (nextIndex: number) => {
     if (nextIndex === activeCardIndex) return;
     stopSwipeLoop();
@@ -535,7 +532,6 @@ export function MainWalletHome({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic events
     }
     const frontEl = cardTiltElRefs.current[activeCardIdRef.current];
     if (frontEl) {
@@ -547,7 +543,6 @@ export function MainWalletHome({
   const handleFrontCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = swipePhysicsRef.current;
 
-    // 1. Calm Studio Hover Parallax 3D Tilt (±3.6deg X, ±4.8deg Y) + Specular Foil Glint
     if (!p.active) {
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
@@ -569,7 +564,6 @@ export function MainWalletHome({
       return;
     }
 
-    // 2. Smooth, Weighted Drag/Swipe 3D Tilt (restrained angles, zero aggressive snap)
     if (p.pointerId !== null && e.pointerId !== p.pointerId) return;
 
     const now = performance.now();
@@ -624,7 +618,6 @@ export function MainWalletHome({
       try {
         e.currentTarget.releasePointerCapture(p.pointerId);
       } catch {
-        // Ignore
       }
     }
 
@@ -650,7 +643,6 @@ export function MainWalletHome({
       }
     }
 
-    // Calm damped settle back to flat rest
     p.targetTx = 0;
     p.targetTy = 0;
     p.targetRx = 0;
@@ -665,7 +657,6 @@ export function MainWalletHome({
     startSwipeLoop();
   };
 
-  // Immediate calm glide when tapping any peeking back card
   const handleSelectPeekCard = (cardIdx: number) => {
     commitCardSwitch(cardIdx);
   };
@@ -779,7 +770,6 @@ export function MainWalletHome({
         data-testid="wallet-scroll-container"
         className="flex h-full w-full flex-col overflow-y-auto no-scrollbar"
       >
-      {/* ===== 1. LIVING FLOWING AURORA HEADER (Rounded-b-[32px], Zero-Repaint GPU Opacity Palette Crossfade) ===== */}
       <div
         data-testid="wallet-adaptive-header"
         data-active-bank={activeCard.bankId}
@@ -789,7 +779,6 @@ export function MainWalletHome({
         }}
         className="relative shrink-0 overflow-hidden rounded-b-[32px] pb-0"
       >
-        {/* Pre-baked per-card static color stages: pure GPU opacity crossfade on card switch (0 paint invalidation!) */}
         {cards.map((card, idx) => {
           const cardPalette = MAIN_BANK_THEMES[card.bankId].auroraPalette;
           const isCurrent = idx === activeCardIndex;
@@ -814,7 +803,6 @@ export function MainWalletHome({
           );
         })}
 
-        {/* Breathing Ambient Crown Light (pure GPU transform/opacity) */}
         <div
           aria-hidden="true"
           style={{
@@ -825,7 +813,6 @@ export function MainWalletHome({
           className="aurora-ambient-breathe pointer-events-none absolute -inset-x-6 -top-4 h-[68%]"
         />
 
-        {/* 4 Elongated Organic Lissajous Luminous Aurora Ribbons (100% GPU compositor animated, zero repaint on card change) */}
         <div
           ref={auroraParallaxElRef}
           aria-hidden="true"
@@ -833,7 +820,6 @@ export function MainWalletHome({
           style={{ transform: 'translate3d(0px, 0px, 0)', willChange: 'transform' }}
           className="pointer-events-none absolute -inset-6"
         >
-          {/* Ribbon 1 — Wide Upper-Left to Center-Right Luminous Curtain */}
           <div
             style={{ mixBlendMode: 'screen', willChange: 'transform' }}
             className="aurora-ribbon-1 absolute -left-[18%] -top-[14%] h-[230px] w-[350px]"
@@ -857,7 +843,6 @@ export function MainWalletHome({
             />
           </div>
 
-          {/* Ribbon 2 — Counter-Flowing Upper-Right Orbital Band */}
           <div
             style={{ mixBlendMode: 'screen', willChange: 'transform' }}
             className="aurora-ribbon-2 absolute -right-[16%] top-[4%] h-[220px] w-[340px]"
@@ -881,7 +866,6 @@ export function MainWalletHome({
             />
           </div>
 
-          {/* Ribbon 3 — Deep Lower Horizon Glow Behind Card Stack */}
           <div
             style={{ mixBlendMode: 'screen', willChange: 'transform' }}
             className="aurora-ribbon-3 absolute left-[4%] bottom-[-14%] h-[210px] w-[370px]"
@@ -905,7 +889,6 @@ export function MainWalletHome({
             />
           </div>
 
-          {/* Ribbon 4 — Delicate Diagonal Accent Shimmer Stream */}
           <div
             style={{ mixBlendMode: 'screen', willChange: 'transform' }}
             className="aurora-ribbon-4 absolute right-[2%] bottom-[12%] h-[195px] w-[310px]"
@@ -929,7 +912,6 @@ export function MainWalletHome({
             />
           </div>
 
-          {/* Dynamic Spinning Iridescent Conic Vortex Centered Behind the Active Bank Card */}
           <div
             data-testid="wallet-backstage-vortex"
             className="pointer-events-none absolute bottom-[-165px] left-1/2 h-[420px] w-[420px] -translate-x-1/2"
@@ -958,7 +940,6 @@ export function MainWalletHome({
             />
           </div>
 
-          {/* Sweeping Diagonal Liquid Silk Shimmer Wave Gliding Across the Card Backstage */}
           <div
             data-testid="wallet-backstage-shimmer"
             style={{
@@ -974,7 +955,6 @@ export function MainWalletHome({
           />
         </div>
 
-        {/* Top-focused contrast scrim: razor-sharp white balance on top while card backstage glows undimmed */}
         <div
           aria-hidden="true"
           style={{
@@ -985,9 +965,7 @@ export function MainWalletHome({
         />
 
         <div className="relative flex flex-col">
-          {/* Upper Header Controls & Balance — strictly z-20 so white buttons remain pure #FFFFFF */}
           <div className="relative z-20">
-            {/* Top Bar */}
             <div
               className={`flex items-center justify-between px-5 ${topInsetClass}`}
             >
@@ -1016,7 +994,6 @@ export function MainWalletHome({
               </button>
             </div>
 
-            {/* 2. Digital Balance Counter + Masked Odometer Drums + Live Delta Pill */}
             <div className="mt-2 flex flex-col items-center px-5 text-center">
               <OdometerBalance
                 data-testid="wallet-balance-amount"
@@ -1041,9 +1018,18 @@ export function MainWalletHome({
                   ? formatUzs(liveTxDelta, true)
                   : t('wallet.totalBalance', { amount: formatUzs(totalBalanceUzs) })}
               </div>
+              {railMode === 'DEMO' && (
+                <div className="mt-1 flex justify-center">
+                  <span
+                    data-testid="wallet-demo-badge"
+                    className="rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold tracking-[0.02em] text-[#92400E]"
+                  >
+                    {t('transfer.demoBadge')}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* 3 Circular White Action Buttons: Перевести (↗), QR, Пополнить (↘) */}
             <div className="mt-3.5 flex items-center justify-center gap-5">
               <button
                 type="button"
@@ -1084,13 +1070,11 @@ export function MainWalletHome({
             </div>
           </div>
 
-          {/* 3. Tactile 3D Living Card Stack (Upper Portion Visible, Lower Portion Tucked Behind Header Boundary) */}
           <div
             data-testid="wallet-card-stack"
             className="relative mx-auto mt-5 -mb-[78px] w-[88%] pt-[28px]"
           >
             <div className="relative w-full" style={{ aspectRatio: '1.586 / 1' }}>
-              {/* Dedicated Breathing + Tilt-Reactive Luminous Backstage Halo (Zero Gaussian Blur Filter Overhead!) */}
               <div
                 ref={cardHaloElRef}
                 aria-hidden="true"
@@ -1124,7 +1108,6 @@ export function MainWalletHome({
                 />
               </div>
 
-              {/* Stable DOM order so every card glides smoothly between stack slots without remounts or flash */}
               {cards.map((card, cardIdx) => {
                 const depthFromFront = (cardIdx - activeCardIndex + cards.length) % cards.length;
                 const isFront = depthFromFront === 0;
@@ -1196,7 +1179,6 @@ export function MainWalletHome({
                           showLast4={isFront}
                           className="h-full w-full"
                         />
-                        {/* Diagonal Glossy Studio Specular Sheen Sweeping Across Real Card Artwork */}
                         <div
                           ref={(el) => {
                             cardSheenElRefs.current[card.id] = el;
@@ -1230,7 +1212,6 @@ export function MainWalletHome({
           </div>
         </div>
 
-        {/* Subtle recessed pocket-lip edge gradient where the tucked cards disappear behind the boundary */}
         <div
           aria-hidden="true"
           style={{
@@ -1241,12 +1222,10 @@ export function MainWalletHome({
         />
       </div>
 
-      {/* ===== LOWER ZONE: BORDERLESS ACTION STRIP + FULL-HEIGHT SCRUBBABLE SPENDING WAVE ===== */}
       <div
         data-testid="wallet-lower-focus-zone"
         className="flex flex-1 min-h-0 flex-col justify-between"
       >
-        {/* 1. Compact Borderless Action Strip */}
         <div className="shrink-0">
           <div className="flex items-center justify-between px-5 pt-4">
             <h2 className="text-[15.5px] leading-[20px] font-semibold tracking-[-0.02em] text-[#111114]">
@@ -1329,7 +1308,6 @@ export function MainWalletHome({
           </div>
         </div>
 
-        {/* 2. Full-Height Interactive Edge-to-Edge Scrubbable Spending Wave */}
         <SpendingWaveSection
           bankId={activeCard.bankId}
           cardId={activeCard.id}
@@ -1339,7 +1317,6 @@ export function MainWalletHome({
       </div>
       </div>
 
-      {/* ===== FULL-SCREEN INLINE SLIDE VIEW: ОПЛАТА ПО QR (Animated Laser + Breathing Brackets) ===== */}
       <div
         aria-hidden={subView !== 'qr'}
         data-testid="wallet-inline-qr-view"
@@ -1368,7 +1345,6 @@ export function MainWalletHome({
 
         <div className="flex flex-1 flex-col items-center justify-center px-6 pb-16">
           <div className="relative flex h-[232px] w-[232px] items-center justify-center overflow-hidden rounded-[28px] bg-[#111114] shadow-[0_18px_40px_rgba(17,17,20,0.16)]">
-            {/* Gently Breathing Corner Brackets (snap emerald green on scan!) */}
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute inset-4 ${
@@ -1397,7 +1373,6 @@ export function MainWalletHome({
               />
             </div>
 
-            {/* Glowing Coin-Gold Laser Scan Line Sweeping Smoothly Up & Down */}
             {!qrScannedDone && (
               <div
                 aria-hidden="true"
@@ -1531,7 +1506,6 @@ export function MainWalletHome({
         </div>
       </div>
 
-      {/* ===== FULL-SCREEN INLINE SLIDE VIEW: ПОПОЛНИТЬ ===== */}
       <div
         aria-hidden={subView !== 'topup'}
         data-testid="wallet-inline-topup-view"
@@ -1637,7 +1611,6 @@ export function MainWalletHome({
         </div>
       </div>
 
-      {/* ===== FULL-SCREEN INLINE SLIDE VIEW: НАСТРОЙКИ ===== */}
       <div
         aria-hidden={subView !== 'settings'}
         data-testid="wallet-inline-settings-view"
@@ -1666,7 +1639,6 @@ export function MainWalletHome({
 
         <div className="flex flex-1 flex-col justify-between overflow-y-auto px-5 pt-4 pb-10">
           <div className="space-y-4">
-            {/* 1. Transfer Rail Mode Toggle (DEMO vs SMART_HANDOFF) */}
             <div
               data-testid="settings-rail-mode-toggle"
               className="rounded-[18px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
@@ -1719,7 +1691,6 @@ export function MainWalletHome({
               </div>
             </div>
 
-            {/* 2. On-Device AI & All Local Models Hub */}
             {(() => {
               const visibleAiError =
                 aiActionError ||
@@ -1885,7 +1856,6 @@ export function MainWalletHome({
                         </div>
                       )}
 
-                      {/* Primary Batch & Diagnostic Actions */}
                       <div className="flex flex-wrap gap-2">
                         {isBusyDownloading ? (
                           <button
@@ -1941,7 +1911,6 @@ export function MainWalletHome({
                         </button>
                       </div>
 
-                      {/* LLM Selection + Download/Load */}
                       <div className="rounded-[12px] bg-[#F8F8FA] p-2.5 ring-1 ring-[#EAEAEF] space-y-2">
                         <p className="text-[11.5px] font-semibold text-[#111114]">
                           Языковая модель (LLM)
@@ -2055,7 +2024,6 @@ export function MainWalletHome({
                         </div>
                       </div>
 
-                      {/* Speech / VAD / Speaker / OCR Catalog List */}
                       {otherModels.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-[11.5px] font-semibold text-[#111114]">
@@ -2208,7 +2176,6 @@ export function MainWalletHome({
               );
             })()}
 
-            {/* 2a. Interface Language */}
             <div
               data-testid="settings-language"
               className="rounded-[18px] bg-white p-3.5 ring-1 ring-[#EAEAEF] flex items-center justify-between gap-2"
@@ -2235,7 +2202,6 @@ export function MainWalletHome({
               </div>
             </div>
 
-            {/* 2b. SMS & Push Notifications Capture Across All Apps */}
             <div
               data-testid="settings-notifications-capture"
               className="rounded-[18px] bg-white p-3.5 ring-1 ring-[#EAEAEF] space-y-2.5"
@@ -2391,7 +2357,6 @@ export function MainWalletHome({
               )}
             </div>
 
-            {/* 2c. Voice Biometrics (Speaker CAM++) */}
             <div
               data-testid="settings-speaker-biometrics"
               className="rounded-[18px] bg-white p-3.5 ring-1 ring-[#EAEAEF] space-y-2.5"
@@ -2433,6 +2398,9 @@ export function MainWalletHome({
                         .then((res) => {
                           setSpeakerStatus(res.speaker);
                           setSpeakerSamplesCollected(res.samples_collected);
+                          if (typeof res.samples_required === 'number' && res.samples_required > 0) {
+                            setSpeakerSamplesRequired(res.samples_required);
+                          }
                           setSpeakerNotice(
                             `Записан образец ${res.samples_collected}/${res.samples_required} (${res.is_neural_onnx ? 'ONNX' : 'эвристика'})`,
                           );
@@ -2444,10 +2412,10 @@ export function MainWalletHome({
                     }}
                     className="h-[32px] rounded-full bg-[#111114] px-3 text-[11.5px] font-medium text-white disabled:opacity-50 cursor-pointer"
                   >
-                    Записать образец ({speakerSamplesCollected}/3)
+                    Записать образец ({speakerSamplesCollected}/{speakerSamplesRequired})
                   </button>
 
-                  {speakerSamplesCollected >= 2 && (
+                  {speakerSamplesCollected >= speakerSamplesRequired && (
                     <button
                       type="button"
                       disabled={speakerBusy}
@@ -2520,7 +2488,6 @@ export function MainWalletHome({
               )}
             </div>
 
-            {/* 3. Optional Cloud AI Dev Fallback */}
             <div
               data-testid="settings-cloud-ai"
               className="rounded-[18px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
@@ -2569,6 +2536,23 @@ export function MainWalletHome({
                     className="h-[36px] min-w-0 rounded-[10px] bg-[#F8F8FA] px-2.5 text-[11.5px] text-[#111114] ring-1 ring-[#EAEAEF] outline-none"
                   />
                 </div>
+                <label className="flex items-start gap-2.5 rounded-[12px] bg-[#F8F8FA] p-2.5 ring-1 ring-[#EAEAEF] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="cloud-ai-consent-checkbox"
+                    checked={cloudConsentEnabled}
+                    onChange={(e) => setCloudConsentEnabled(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#111114]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-medium text-[#111114]">
+                      {t('settings.cloud.consentLabel')}
+                    </span>
+                    <span className="block text-[11px] text-[#71717A]">
+                      {t('settings.cloud.consentHint')}
+                    </span>
+                  </span>
+                </label>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -2582,6 +2566,7 @@ export function MainWalletHome({
                         ...(cloudKeyInput.trim() ? { api_key: cloudKeyInput.trim() } : {}),
                         base_url: cloudBaseUrlInput.trim(),
                         model: cloudModelInput.trim(),
+                        consent_enabled: cloudConsentEnabled,
                       })
                         .then((next) => {
                           setAiStatus(next);
@@ -2625,7 +2610,6 @@ export function MainWalletHome({
               </div>
             </div>
 
-            {/* 4. System Status Rows */}
             <div className="divide-y divide-[#EAEAEF] rounded-[18px] bg-white px-3.5 ring-1 ring-[#EAEAEF]">
               <div className="flex items-center justify-between py-3">
                 <div className="flex items-center gap-2.5">

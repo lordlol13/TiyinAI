@@ -27,7 +27,6 @@ class UiErrorBoundary extends Component<
     try {
       window.__TIYIN_NATIVE__?.reportUiError?.(error.message || 'Render error');
     } catch {
-      // Ignore bridge error
     }
   }
 

@@ -236,8 +236,6 @@ internal fun launchBiometricConfirmAndExecute(
         val executor = ContextCompat.getMainExecutor(activity)
         val subtitle = "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}"
 
-        // Аппаратная привязка BiometricPrompt.CryptoObject к ключу P-256 с аутентификацией пользователя
-        // (биометрия или, на API 30+, PIN устройства) — единственная подпись, принимаемая сверх лимита.
         val canUserAuth = UserAuthPrompt.canAuthenticate(bioManager)
         val bioSignature = if (canUserAuth) ConfirmationSigner.prepareBiometricSignature() else null
 

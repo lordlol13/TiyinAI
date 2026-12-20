@@ -42,7 +42,6 @@ export function setLocale(locale: Locale): void {
     try {
       window.localStorage.setItem(STORAGE_KEY, locale);
     } catch {
-      // Ignore storage errors
     }
   }
   syncDocumentLang(locale);

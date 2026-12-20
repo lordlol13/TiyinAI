@@ -3,10 +3,6 @@ package uz.tingeai.argon.ui.a2ui
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Канонический протокол A2UI v0.8 (github.com/a2ui-project/a2ui) на чистом Kotlin + org.json.
- * Не зависит от Android SDK/Compose, поэтому 100% покрывается быстрыми JVM unit-тестами.
- */
 sealed class A2UiBoundValue {
     data class LiteralString(val value: String) : A2UiBoundValue()
     data class LiteralNumber(val value: Number) : A2UiBoundValue()

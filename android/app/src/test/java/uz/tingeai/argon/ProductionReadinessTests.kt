@@ -227,7 +227,7 @@ class ProductionReadinessTests {
 
     @Test
     fun preflightStorageCheckEnforces500MbBufferAndBlocksBeforeNetwork() = runBlocking {
-        val modelBytes = 532_517_120L // qwen3.5-0.8b-q4_k_m
+        val modelBytes = 532_517_120L
         val buffer = LocalModelManager.STORAGE_SAFETY_BUFFER_BYTES
 
         val exactFit = LocalModelManager.evaluateStoragePreflight(
@@ -340,7 +340,6 @@ class ProductionReadinessTests {
             assertEquals("Blocked metered download must not connect", 0, hits.get())
             assertTrue(blockedStates.last() is ModelDownloadState.Error)
 
-            // With allowMetered = true and actual payload size, download proceeds
             val smallLargeEntry = entry.copy(sizeBytes = payload.size.toLong())
             val allowed = LocalModelManager.downloadAndVerifyToDir(
                 modelsDir = tempDir,

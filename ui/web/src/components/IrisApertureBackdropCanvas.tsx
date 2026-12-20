@@ -13,11 +13,6 @@ function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-/**
- * Renders 8 precision matte-white / ultra-light-titanium interlocking camera-shutter blades
- * (#F4F4F6 with crisp 1px #D4D4D8 seam edges & subtle directional micro-bevel shadows)
- * that rotate and retract radially outward from the circular center to reveal the deep obsidian vault pit.
- */
 function drawEightIrisBlades(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -29,7 +24,6 @@ function drawEightIrisBlades(
   const open = clamp01(openAmount);
   if (open <= 0.002) return;
 
-  // Fade blade seams smoothly from invisible on pure #FAFAFC white when closed -> crisp while opening/closing
   const seamAlpha = Math.min(1, open * 4.5);
   const twistRad = open * ((42 * Math.PI) / 180);
 
@@ -44,14 +38,12 @@ function drawEightIrisBlades(
   for (let i = 0; i < BLADE_COUNT; i++) {
     const a0 = i * BLADE_STEP_RAD;
     const a1 = a0 + BLADE_STEP_RAD * 1.48;
-    // Slight directional studio shading across each titanium leaf
     const tone = 0.5 + 0.5 * Math.cos(a0 + twistRad + Math.PI * 0.7);
     const fillHex = tone > 0.5 ? '#F6F6F8' : '#F2F2F5';
 
     ctx.save();
     ctx.rotate(a0);
 
-    // Tangent line from inner circular opening (innerR, 0) sweeping outward to outer bezel rim
     const tx0 = innerR;
     const ty0 = 0;
     const tx1 = innerR;
@@ -66,7 +58,6 @@ function drawEightIrisBlades(
     ctx.lineTo(innerR * Math.cos(BLADE_STEP_RAD * 0.9), innerR * Math.sin(BLADE_STEP_RAD * 0.9));
     ctx.closePath();
 
-    // Subtle directional micro-bevel drop shadow cast onto the adjacent leaf underneath
     ctx.shadowColor = `rgba(17, 17, 20, ${(0.075 * seamAlpha).toFixed(3)})`;
     ctx.shadowBlur = 4;
     ctx.shadowOffsetX = -1.2;
@@ -74,7 +65,6 @@ function drawEightIrisBlades(
     ctx.fillStyle = fillHex;
     ctx.fill();
 
-    // Reset shadow for razor-sharp 1px #D4D4D8 machined blade seam edge
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 0;
@@ -87,7 +77,6 @@ function drawEightIrisBlades(
     ctx.lineWidth = 1.05;
     ctx.stroke();
 
-    // Crisp subtle top-edge light catch parallel to the seam
     ctx.beginPath();
     ctx.moveTo(tx0 + 1, ty0 + 1);
     ctx.lineTo(tx1 + 1, ty1);
@@ -98,7 +87,6 @@ function drawEightIrisBlades(
     ctx.restore();
   }
 
-  // Crisp subtle outer iris ring recess framing the 184px aperture housing
   ctx.beginPath();
   ctx.arc(0, 0, outerR - 0.75, 0, Math.PI * 2);
   ctx.strokeStyle = `rgba(212, 212, 216, ${(0.82 * seamAlpha).toFixed(3)})`;
@@ -108,11 +96,6 @@ function drawEightIrisBlades(
   ctx.restore();
 }
 
-/**
- * Renders the foreground circular mechanical iris clip mask on z-[34] strictly during
- * the Beat-2 vault drop so the tumbling 3D coin passes cleanly beneath the retracted
- * titanium blades and never overlaps the surrounding #FAFAFC white stage or keypad.
- */
 export function drawIrisForegroundClipMask(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -128,17 +111,14 @@ export function drawIrisForegroundClipMask(
 
   ctx.save();
 
-  // 1. Strict even-odd floor mask in pure #FAFAFC outside the live inner iris radius
   ctx.beginPath();
   ctx.rect(cx - pad, cy - pad, pad * 2, pad * 2);
   ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
   ctx.fillStyle = '#FAFAFC';
   ctx.fill('evenodd');
 
-  // 2. Redraw the retracted 8 matte-white/titanium iris blades cleanly over the ring perimeter
   drawEightIrisBlades(ctx, cx, cy, outerR, innerR, open);
 
-  // 3. Soft recessed inner rim shadow lip over the vault opening edge
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
@@ -162,12 +142,6 @@ export function drawIrisForegroundClipMask(
   ctx.restore();
 }
 
-/**
- * HiDPI 2D Canvas directly behind the 3D 1 Tiyin coin (z-[26]) that renders the
- * precision 8-blade matte-white / titanium mechanical iris aperture and deep circular
- * obsidian vault pit (#09090B) during Beat 4A Stage-2 PIN mismatches.
- * Completely invisible on pure #FAFAFC white when idle.
- */
 export const IrisApertureBackdropCanvas = memo(function IrisApertureBackdropCanvas({
   active,
   coinAnchorRef,
@@ -228,7 +202,6 @@ export const IrisApertureBackdropCanvas = memo(function IrisApertureBackdropCanv
         const outerR = anchor.irisOuterR ?? 92;
         const innerR = anchor.irisInnerR ?? 88 * openAmount;
 
-        // 1. Deep circular obsidian vault pit (#09090B) with subtle recessed vertical depth falloff
         if (innerR > 0.5) {
           ctx.save();
           ctx.beginPath();
@@ -249,7 +222,6 @@ export const IrisApertureBackdropCanvas = memo(function IrisApertureBackdropCanv
           ctx.fillStyle = pitGrad;
           ctx.fillRect(cx - outerR - 2, cy - outerR - 2, outerR * 2 + 4, outerR * 2 + 4);
 
-          // Crisp subtle inner shadow lip catching the top rim of the circular vault shaft
           ctx.beginPath();
           ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
           ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
@@ -259,7 +231,6 @@ export const IrisApertureBackdropCanvas = memo(function IrisApertureBackdropCanv
           ctx.restore();
         }
 
-        // 2. 8 interlocking matte-white / ultra-light-titanium shutter blades rotating radially outward
         drawEightIrisBlades(ctx, cx, cy, outerR, innerR, openAmount);
 
         wasDrawnLastFrame = true;

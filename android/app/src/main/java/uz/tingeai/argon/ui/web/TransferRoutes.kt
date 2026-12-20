@@ -17,6 +17,7 @@ import uniffi.argon_core.TransactionReceipt
 import uniffi.argon_core.TxOrigin
 import uz.tingeai.argon.EngineHolder
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
+import uz.tingeai.argon.payments.SmartHandoffResult
 import uz.tingeai.argon.security.ConfirmationSigner
 import uz.tingeai.argon.security.UserAuthPrompt
 import uz.tingeai.argon.util.Money
@@ -74,25 +75,56 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         val payload = JSONObject()
         when (TiyinWebAssets.retriedTransferAction(pending.status)) {
             TiyinWebAssets.RetriedTransferAction.CONFIRM -> {
-                val (receipt, handoff) = confirmPendingTx(pending, targetBank = null)
+                val conf = confirmPendingTx(pending, targetBank = null)
                 EngineHolder.notifyVaultUpdated()
-                if (receipt != null) {
-                    payload.put("receipt", BridgeJson.receiptToJson(receipt))
-                } else if (handoff != null) {
-                    payload.put("receipt", BridgeJson.syntheticHandoffReceipt(pending, nowSec))
-                    payload.put("handoff_bank", handoff.targetBank)
-                }
+                applyConfirmationResultToPayload(payload, pending, conf)
             }
             TiyinWebAssets.RetriedTransferAction.REPORT_EXECUTED -> {
                 val original = withContext(Dispatchers.IO) { ctx.core.getExecutedReceipt(pending.id) }
                     ?: throw IllegalStateException("Перевод уже выполнен. Проверьте историю операций.")
-                payload.put("receipt", BridgeJson.receiptToJson(original)).put("already_submitted", true)
+                payload
+                    .put("ok", true)
+                    .put("kind", "TRANSFER_EXECUTED")
+                    .put("transfer_state", "DEMO_EXECUTED")
+                    .put("demo_mode", true)
+                    .put("execution_mode", "DEMO")
+                    .put("bank_launched", false)
+                    .put("settlement_verified", false)
+                    .put("already_executed", true)
+                    .put("already_submitted", true)
+                    .put("receipt", BridgeJson.receiptToJson(original))
             }
             TiyinWebAssets.RetriedTransferAction.REPORT_HANDOFF -> {
-                payload.put("receipt", BridgeJson.syntheticHandoffReceipt(pending, nowSec)).put("already_submitted", true)
+                payload
+                    .put("ok", true)
+                    .put("kind", "TRANSFER_HANDOFF")
+                    .put("transfer_state", "PENDING_CONFIRMATION")
+                    .put("handoff_status", "PENDING_CONFIRMATION")
+                    .put("demo_mode", false)
+                    .put("execution_mode", "SMART_HANDOFF")
+                    .put("bank_launched", false)
+                    .put("settlement_verified", false)
+                    .put("already_in_progress", true)
+                    .put("already_submitted", true)
+                    .put("pending_tx_id", pending.id)
+                    .put("summary_ru", "Перевод ожидает подтверждения в банке. Проверьте приложение банка или отмените заявку.")
+                    .put("receipt", JSONObject.NULL)
             }
-            TiyinWebAssets.RetriedTransferAction.IN_PROGRESS ->
-                throw IllegalStateException("Перевод уже выполняется. Обновите экран через несколько секунд.")
+            TiyinWebAssets.RetriedTransferAction.IN_PROGRESS -> {
+                payload
+                    .put("ok", true)
+                    .put("kind", "TRANSFER_PROCESSING")
+                    .put("transfer_state", "PROCESSING")
+                    .put("pending_status", pending.status)
+                    .put("demo_mode", false)
+                    .put("bank_launched", false)
+                    .put("settlement_verified", false)
+                    .put("already_in_progress", true)
+                    .put("already_submitted", true)
+                    .put("pending_tx_id", pending.id)
+                    .put("summary_ru", "Перевод обрабатывается. Проверьте историю операций.")
+                    .put("receipt", JSONObject.NULL)
+            }
             TiyinWebAssets.RetriedTransferAction.CLOSED ->
                 throw IllegalStateException("Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
         }
@@ -145,40 +177,85 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         nowSec: Long,
     ): JSONObject {
         return when (actionName) {
-            "confirm_transfer" -> {
+            "confirm_payment", "confirm_transfer" -> {
                 val pendingTxId = context.optString("pending_tx_id", "").trim()
                 if (pendingTxId.isEmpty()) throw IllegalArgumentException("pending_tx_id обязателен")
                 val targetBank = context.optString("target_bank", "").trim().ifEmpty { null }
                 val pending = withContext(Dispatchers.IO) { ctx.core.getPendingTx(pendingTxId) }
-                if (pending.status == "EXECUTED") {
-                    val original = withContext(Dispatchers.IO) { ctx.core.getExecutedReceipt(pending.id) }
-                    if (original != null) {
+                when (pending.status) {
+                    "EXECUTED" -> {
+                        val original = withContext(Dispatchers.IO) { ctx.core.getExecutedReceipt(pending.id) }
                         val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
                         return JSONObject()
                             .put("ok", true)
+                            .put("already_executed", true)
+                            .put("already_submitted", true)
                             .put("kind", "TRANSFER_EXECUTED")
-                            .put("summary_ru", "Перевод уже выполнен: ${Money.formatTiyinToUzs(original.amountTiyin)} → ${pending.recipientDisplay}")
-                            .put("receipt", BridgeJson.receiptToJson(original))
+                            .put("transfer_state", "DEMO_EXECUTED")
+                            .put("demo_mode", true)
+                            .put("execution_mode", "DEMO")
+                            .put("bank_launched", false)
+                            .put("settlement_verified", false)
+                            .put(
+                                "summary_ru",
+                                if (original != null) {
+                                    "Демо-перевод уже выполнен: ${Money.formatTiyinToUzs(original.amountTiyin)} → ${pending.recipientDisplay}"
+                                } else {
+                                    "Демо-перевод уже выполнен → ${pending.recipientDisplay}"
+                                },
+                            )
+                            .put("receipt", original?.let(BridgeJson::receiptToJson) ?: JSONObject.NULL)
                             .put("state", stateJson)
                     }
+                    "PENDING_HANDOFF" -> {
+                        val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
+                        return JSONObject()
+                            .put("ok", true)
+                            .put("already_in_progress", true)
+                            .put("already_submitted", true)
+                            .put("kind", "TRANSFER_HANDOFF")
+                            .put("transfer_state", "PENDING_CONFIRMATION")
+                            .put("demo_mode", false)
+                            .put("execution_mode", "SMART_HANDOFF")
+                            .put("handoff_status", "PENDING_CONFIRMATION")
+                            .put("bank_launched", false)
+                            .put("settlement_verified", false)
+                            .put("pending_tx_id", pending.id)
+                            .put("summary_ru", "Перевод ожидает подтверждения в банке. Проверьте приложение банка или отмените заявку.")
+                            .put("receipt", JSONObject.NULL)
+                            .put("state", stateJson)
+                    }
+                    "CONFIRMED", "IN_FLIGHT" -> {
+                        val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
+                        return JSONObject()
+                            .put("ok", true)
+                            .put("already_in_progress", true)
+                            .put("already_submitted", true)
+                            .put("kind", "TRANSFER_PROCESSING")
+                            .put("transfer_state", "PROCESSING")
+                            .put("pending_status", pending.status)
+                            .put("demo_mode", false)
+                            .put("bank_launched", false)
+                            .put("settlement_verified", false)
+                            .put("pending_tx_id", pending.id)
+                            .put("summary_ru", "Перевод обрабатывается. Проверьте историю операций.")
+                            .put("receipt", JSONObject.NULL)
+                            .put("state", stateJson)
+                    }
+                    "CANCELLED", "EXPIRED" ->
+                        throw IllegalStateException("Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
                 }
-                val (receipt, handoff) = confirmPendingTx(pending, targetBank = targetBank)
+                val conf = confirmPendingTx(pending, targetBank = targetBank)
                 EngineHolder.notifyVaultUpdated()
                 val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
-                val summary = if (receipt != null) {
-                    "Перевод выполнен: ${Money.formatTiyinToUzs(receipt.amountTiyin)} → ${pending.recipientDisplay}"
-                } else {
-                    "Подготовлен переход в ${handoff?.targetBank ?: "банк"}"
-                }
-                JSONObject()
+                val res = JSONObject()
                     .put("ok", true)
-                    .put("kind", "TRANSFER_EXECUTED")
-                    .put("summary_ru", summary)
-                    .put("receipt", receipt?.let(BridgeJson::receiptToJson) ?: BridgeJson.syntheticHandoffReceipt(pending, nowSec))
                     .put("state", stateJson)
+                applyConfirmationResultToPayload(res, pending, conf)
+                res
             }
 
-            "cancel_transfer" -> {
+            "cancel_payment", "cancel_transfer", "cancel_proposal" -> {
                 val pendingTxId = context.optString("pending_tx_id", "").trim()
                 if (pendingTxId.isEmpty()) throw IllegalArgumentException("pending_tx_id обязателен")
                 withContext(Dispatchers.IO) { ctx.core.cancelPendingTx(pendingTxId) }
@@ -191,15 +268,15 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                     .put("state", stateJson)
             }
 
-            "select_disambiguation_contact" -> {
+            "select_contact", "select_disambiguation_contact" -> {
                 val contactId = context.optString("contact_id", "").trim()
                 val amountTiyin = context.optLong("amount_tiyin", 0L)
                 var sourceCardId = context.optString("source_card_id", "").trim()
                 val note = context.optString("note", "").trim()
-                    .ifEmpty { "Перевод по уточнённому контакту" }
                 if (contactId.isEmpty() || amountTiyin <= 0L) {
                     throw IllegalArgumentException("contact_id и amount_tiyin обязательны")
                 }
+                val sourceText = TiyinWebAssets.manualTransferSourceText(amountTiyin, note)
                 val pending = withContext(Dispatchers.IO) {
                     if (sourceCardId.isEmpty()) {
                         sourceCardId = ctx.core.getWalletSnapshot().cards.firstOrNull()?.id.orEmpty()
@@ -208,7 +285,7 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                         sourceCardId = sourceCardId,
                         contactId = contactId,
                         amountTiyin = amountTiyin,
-                        rawSourceText = note,
+                        rawSourceText = sourceText,
                         origin = TxOrigin.TEXT,
                         nowTs = nowSec,
                     )
@@ -221,7 +298,7 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                     .put("pending_tx", BridgeJson.pendingTxToJson(pending))
             }
 
-            "confirm_schedule_bill" -> {
+            "confirm_bill_schedule", "confirm_schedule_bill" -> {
                 val title = context.optString("title", "").trim()
                 val category = context.optString("category", "Счета").trim().ifEmpty { "Счета" }
                 val recipientDisplay = context.optString("recipient_display", title).trim().ifEmpty { title }
@@ -285,10 +362,118 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         }
     }
 
+    private sealed class ConfirmationResult {
+        data class Demo(val receipt: TransactionReceipt) : ConfirmationResult()
+        data class Handoff(
+            val instruction: HandoffInstruction,
+            val launchResult: SmartHandoffResult,
+        ) : ConfirmationResult()
+    }
+
+    private fun applyConfirmationResultToPayload(
+        target: JSONObject,
+        pending: PendingTransaction,
+        conf: ConfirmationResult,
+    ) {
+        when (conf) {
+            is ConfirmationResult.Demo -> {
+                target
+                    .put("ok", true)
+                    .put("kind", "TRANSFER_EXECUTED")
+                    .put("transfer_state", "DEMO_EXECUTED")
+                    .put("demo_mode", true)
+                    .put("execution_mode", "DEMO")
+                    .put("bank_launched", false)
+                    .put("settlement_verified", false)
+                    .put(
+                        "summary_ru",
+                        "Демо-перевод выполнен: ${Money.formatTiyinToUzs(conf.receipt.amountTiyin)} → ${pending.recipientDisplay}",
+                    )
+                    .put("receipt", BridgeJson.receiptToJson(conf.receipt))
+            }
+            is ConfirmationResult.Handoff -> {
+                val fields = when (val lr = conf.launchResult) {
+                    is SmartHandoffResult.LaunchedBankApp -> HandoffFields(
+                        kind = "TRANSFER_HANDOFF",
+                        transferState = "BANK_OPENED",
+                        status = "LAUNCHED_BANK_APP",
+                        bankLaunched = true,
+                        bank = lr.bank.displayName,
+                        message = lr.confirmationMessage,
+                        copied = lr.copiedToClipboard,
+                        installedBanks = emptyList(),
+                    )
+                    is SmartHandoffResult.NeedsBankPicker -> HandoffFields(
+                        kind = "TRANSFER_HANDOFF",
+                        transferState = "NEEDS_BANK_PICKER",
+                        status = "NEEDS_BANK_PICKER",
+                        bankLaunched = false,
+                        bank = lr.targetBankApp?.displayName ?: conf.instruction.targetBank,
+                        message = lr.confirmationMessage,
+                        copied = lr.copiedToClipboard,
+                        installedBanks = lr.installedBanks.map { it.displayName },
+                    )
+                    is SmartHandoffResult.Failed -> HandoffFields(
+                        kind = "TRANSFER_HANDOFF_FAILED",
+                        transferState = "LAUNCH_FAILED",
+                        status = "FAILED",
+                        bankLaunched = false,
+                        bank = conf.instruction.targetBank,
+                        message = lr.confirmationMessage ?: lr.reason,
+                        copied = false,
+                        installedBanks = emptyList(),
+                    )
+                }
+                val installedArr = org.json.JSONArray()
+                fields.installedBanks.forEach { installedArr.put(it) }
+                val handoffObj = JSONObject()
+                    .put("pending_tx_id", conf.instruction.pendingTxId)
+                    .put("status", fields.status)
+                    .put("transfer_state", fields.transferState)
+                    .put("bank_launched", fields.bankLaunched)
+                    .put("settlement_verified", false)
+                    .put("bank", fields.bank)
+                    .put("message", fields.message)
+                    .put("copied_to_clipboard", fields.copied)
+                    .put("installed_banks", installedArr)
+                    .put("amount_tiyin", conf.instruction.amountTiyin)
+                    .put("recipient_label", conf.instruction.recipientLabel)
+                target
+                    .put("ok", true)
+                    .put("kind", fields.kind)
+                    .put("transfer_state", fields.transferState)
+                    .put("demo_mode", false)
+                    .put("execution_mode", "SMART_HANDOFF")
+                    .put("handoff_status", fields.status)
+                    .put("bank_launched", fields.bankLaunched)
+                    .put("settlement_verified", false)
+                    .put("handoff_bank", fields.bank)
+                    .put("handoff_message", fields.message)
+                    .put("copied_to_clipboard", fields.copied)
+                    .put("installed_banks", installedArr)
+                    .put("pending_tx_id", conf.instruction.pendingTxId)
+                    .put("handoff", handoffObj)
+                    .put("summary_ru", fields.message)
+                    .put("receipt", JSONObject.NULL)
+            }
+        }
+    }
+
+    private data class HandoffFields(
+        val kind: String,
+        val transferState: String,
+        val status: String,
+        val bankLaunched: Boolean,
+        val bank: String,
+        val message: String,
+        val copied: Boolean,
+        val installedBanks: List<String>,
+    )
+
     private suspend fun confirmPendingTx(
         pending: PendingTransaction,
         targetBank: String?,
-    ): Pair<TransactionReceipt?, HandoffInstruction?> {
+    ): ConfirmationResult {
         val sigHex: String = if (pending.requiresBiometric) {
             promptBiometricSignatureHex(pending)
         } else {
@@ -311,12 +496,15 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         }
 
         return when (outcome) {
-            is ConfirmTransferOutcome.DemoExecuted -> outcome.receipt to null
+            is ConfirmTransferOutcome.DemoExecuted -> ConfirmationResult.Demo(outcome.receipt)
             is ConfirmTransferOutcome.SmartHandoff -> {
-                ctx.activity.runOnUiThread {
-                    PaymentHandoffLauncher.executeSmartHandoffFromInstruction(ctx.activity, outcome.instruction)
+                val launchResult = withContext(Dispatchers.Main) {
+                    PaymentHandoffLauncher.executeSmartHandoffFromInstruction(
+                        ctx.activity,
+                        outcome.instruction,
+                    )
                 }
-                null to outcome.instruction
+                ConfirmationResult.Handoff(outcome.instruction, launchResult)
             }
         }
     }
@@ -396,6 +584,8 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
             }
         }
 
+        val activeReqId = kotlin.coroutines.coroutineContext[BridgeRequestIdElement]?.reqId ?: ""
+        ctx.emitAwaitingAuthEvent(activeReqId)
         return suspendCancellableCoroutine { cont ->
             ctx.activity.runOnUiThread {
                 val executor = ContextCompat.getMainExecutor(ctx.activity)

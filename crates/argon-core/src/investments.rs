@@ -1,5 +1,3 @@
-//! EXPERIMENTAL: Вне MVP (включается только через Cargo feature `experimental`).
-
 use crate::config::{EngineLimitsConfig, InvestmentProductsConfig};
 use crate::error::CoreError;
 use crate::parser::verify_amount_in_text;
@@ -38,7 +36,6 @@ pub fn resolve_investment_product<'a>(
     })
 }
 
-/// Создаёт PendingTransaction для инвестиционного взноса / пополнения вклада (требует подтверждения биометрией/кнопкой).
 #[allow(clippy::too_many_arguments)]
 pub fn propose_investment_deposit(
     conn: &Connection,

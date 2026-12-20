@@ -1,13 +1,10 @@
-//! Аналитика расходов за текущий месяц с учётом часового пояса Узбекистана (UTC+5, `tz_offset_secs = 18000`, F3.9).
-
 use crate::error::CoreError;
 use crate::types::{CategorySpendSummary, TransactionRecord};
 use chrono::{Datelike, FixedOffset, TimeZone, Utc};
 use rusqlite::{params, Connection};
 
-pub const DEFAULT_UZ_TZ_OFFSET_SECS: i32 = 18_000; // UTC+5
+pub const DEFAULT_UZ_TZ_OFFSET_SECS: i32 = 18_000;
 
-/// Возвращает сводку расходов по категориям за текущий календарный месяц по часовому поясу Ташкента (`tz_offset_secs = 18000`).
 pub fn get_monthly_spend_by_category(
     conn: &Connection,
     now_ts: i64,
@@ -44,7 +41,6 @@ fn month_bounds_utc(now_ts: i64, tz_offset_secs: i32) -> Result<(i64, i64), Core
     Ok((start_dt.timestamp(), end_dt.timestamp()))
 }
 
-/// Возвращает сводку расходов по категориям за текущий календарный месяц с заданным `tz_offset_secs` (F3.9).
 pub fn get_monthly_spend_by_category_with_tz(
     conn: &Connection,
     now_ts: i64,
@@ -73,7 +69,6 @@ pub fn get_monthly_spend_by_category_with_tz(
     Ok(summaries)
 }
 
-/// Возвращает сумму трат в тийинах по конкретной категории (или `ALL` для всех категорий) за текущий месяц.
 pub fn get_category_spend_for_month_tiyin(
     conn: &Connection,
     category: &str,
@@ -87,7 +82,6 @@ pub fn get_category_spend_for_month_tiyin(
     )
 }
 
-/// Возвращает сумму трат в тийинах по категории за текущий месяц с заданным смещением часового пояса `tz_offset_secs`.
 pub fn get_category_spend_for_month_tiyin_with_tz(
     conn: &Connection,
     category: &str,
@@ -147,7 +141,6 @@ pub fn list_recent_transactions(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-/// Возвращает список транзакций по конкретной карте (`card_id` или не привязанные по `card_last4`).
 pub fn list_card_transactions(
     conn: &Connection,
     card_id: &str,
@@ -176,8 +169,6 @@ fn fold_search_text_ru(raw: &str) -> String {
     raw.trim().to_lowercase().replace('ё', "е")
 }
 
-/// Регистрирует легковесную детерминированную скалярную функцию SQLite `argon_contains_ru(haystack, folded_needle)`
-/// для фильтрации транзакций прямо на стороне SQLite с сохранением UTF-8 кириллицы (`ё` -> `е`) и без wildcard-уязвимостей LIKE.
 pub fn register_search_functions(conn: &Connection) -> Result<(), CoreError> {
     use rusqlite::functions::FunctionFlags;
     conn.create_scalar_function(
@@ -196,8 +187,6 @@ pub fn register_search_functions(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Поиск транзакций по получателю, категории или последним 4 цифрам карты с полной поддержкой кириллицы (UTF-8)
-/// и фильтрацией на уровне SQLite с `LIMIT` (без загрузки всей таблицы в память).
 pub fn search_transactions(
     conn: &Connection,
     query: &str,

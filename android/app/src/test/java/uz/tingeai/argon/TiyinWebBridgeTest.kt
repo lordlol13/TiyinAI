@@ -142,11 +142,12 @@ class TiyinWebBridgeTest {
     }
 
     @Test
-    fun notificationListener_captureAllApps_ingestsIncomingCreditAndMasksSensitiveStore() = runBlocking {
+    fun notificationListener_captureAllApps_queuesUntrustedCreditAndDedupAllowlistedInflow() = runBlocking {
         NotificationCaptureStore.clearForTest()
         val service = ArgonNotificationListenerService()
         var recordedInflowAmount = 0L
         var recordedInflowCount = 0
+        var queuedReviewCount = 0
         val seenDedupKeys = HashSet<String>()
         var vaultUpdates = 0
 
@@ -156,7 +157,11 @@ class TiyinWebBridgeTest {
         ) { _, method, args ->
             when (method.name) {
                 "reconcileIncomingNotification" -> ReconcileResult.NoMatch
-                "ingestNotificationWithTitle" -> IngestOutcome.IgnoredNotAllowed
+                "ingestNotificationWithTitle" -> {
+                    val pkg = args[0] as String
+                    if (pkg == "com.whatsapp") IngestOutcome.IgnoredNotAllowed
+                    else IngestOutcome.UnmatchedNotification
+                }
                 "ingestSharedText" -> IngestOutcome.UnmatchedNotification
                 "listUserCards" -> listOf(
                     Card(
@@ -169,8 +174,24 @@ class TiyinWebBridgeTest {
                         isDefault = true,
                     )
                 )
+                "enqueueCapturedCreditReview" -> {
+                    val dedupKey = args[4] as String
+                    if (!seenDedupKeys.add("rev:$dedupKey")) return@newProxyInstance null
+                    queuedReviewCount++
+                    uniffi.argon_core.ChatItem(
+                        id = "ci_rev_1",
+                        role = "assistant",
+                        triggerKind = "CAPTURED_CREDIT_REVIEW",
+                        triggerRefId = dedupKey,
+                        triggerScope = args[1] as String,
+                        bodyText = args[3] as String,
+                        status = "ACTIVE",
+                        remindAt = null,
+                        pendingTxId = null,
+                        createdAt = args[5] as Long,
+                    )
+                }
                 "recordIncomingTransferDedup" -> {
-                    // Mirrors Rust: one ledger entry per dedup key, null for repeats.
                     if (!seenDedupKeys.add(args[4] as String)) return@newProxyInstance null
                     recordedInflowAmount = args[2] as Long
                     recordedInflowCount++
@@ -186,7 +207,7 @@ class TiyinWebBridgeTest {
             }
         } as ArgonCoreInterface
 
-        val acceptedCredit = service.processNotificationFields(
+        val acceptedReview = service.processNotificationFields(
             sourcePackage = "com.whatsapp",
             title = "Agrobank",
             bigText = null,
@@ -198,19 +219,36 @@ class TiyinWebBridgeTest {
             captureAllApps = true,
             notificationKey = "0|com.whatsapp|7|null|10123",
         )
+        assertTrue(acceptedReview)
+        assertEquals(1, queuedReviewCount)
+        assertEquals(0, recordedInflowCount)
+        assertEquals(1, vaultUpdates)
+        val storedReview = NotificationCaptureStore.recentEvents()
+        assertEquals(1, storedReview.size)
+        assertEquals("REVIEW_QUEUED", storedReview[0].outcome)
+        assertFalse(storedReview[0].maskedText.contains("12345678"))
+        assertTrue(storedReview[0].maskedText.contains("[СКРЫТО]"))
+
+        val acceptedCredit = service.processNotificationFields(
+            sourcePackage = "uz.kapitalbank.android",
+            title = "Uzum Bank",
+            bigText = null,
+            text = "Popolnenie karty 8600123456784911: 350 000 sum, ostatok 4 500 000 sum",
+            textLines = null,
+            postedEpochSec = 1_735_000_520L,
+            coreProvider = { fakeCore },
+            onVaultUpdated = { vaultUpdates++ },
+            captureAllApps = true,
+            notificationKey = "0|uz.kapitalbank.android|8|null|10124",
+        )
         assertTrue(acceptedCredit)
         assertEquals(35_000_000L, recordedInflowAmount)
-        assertEquals(1, vaultUpdates)
-        val stored = NotificationCaptureStore.recentEvents()
-        assertEquals(1, stored.size)
-        assertEquals("INFLOW", stored[0].outcome)
-        assertFalse(stored[0].maskedText.contains("12345678"))
-        assertTrue(stored[0].maskedText.contains("[СКРЫТО]"))
+        assertEquals(1, recordedInflowCount)
+        assertEquals(2, vaultUpdates)
 
-        // The same notification updated a minute later must not credit the balance again.
         val repostedCredit = service.processNotificationFields(
-            sourcePackage = "com.whatsapp",
-            title = "Agrobank",
+            sourcePackage = "uz.kapitalbank.android",
+            title = "Uzum Bank",
             bigText = null,
             text = "Popolnenie karty 8600123456784911: 350 000 sum, ostatok 4 500 000 sum",
             textLines = null,
@@ -218,11 +256,11 @@ class TiyinWebBridgeTest {
             coreProvider = { fakeCore },
             onVaultUpdated = { vaultUpdates++ },
             captureAllApps = true,
-            notificationKey = "0|com.whatsapp|7|null|10123",
+            notificationKey = "0|uz.kapitalbank.android|8|null|10124",
         )
         assertFalse(repostedCredit)
         assertEquals(1, recordedInflowCount)
-        assertEquals(1, vaultUpdates)
+        assertEquals(2, vaultUpdates)
 
         val rejectedChat = service.processNotificationFields(
             sourcePackage = "com.whatsapp",

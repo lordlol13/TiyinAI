@@ -54,43 +54,35 @@ export interface WalletBackdropScene3DProps {
 
 const FOV_DEG = 36;
 
-// Balanced LeatherWallet3D resting pose (~51% of inner phone screen width with ~45-50pt vertical cushions)
 const WALLET_REST_SCALE = 0.735;
 const WALLET_REST_Y = 0.56;
 const WALLET_REST_Z = -0.35;
 const WALLET_REST_ROT_X = 0.2;
 
-// Inspect Mode pose: centered slightly lower & ~1.06x larger so fanned cards are effortless to tap
-const WALLET_INSPECT_SCALE = WALLET_REST_SCALE * 1.06; // ~0.779
+const WALLET_INSPECT_SCALE = WALLET_REST_SCALE * 1.06;
 const WALLET_INSPECT_Z = -0.25;
-const WALLET_INSPECT_RECEDE_Z = WALLET_INSPECT_Z - 0.6; // -0.85 when a card is pulled forward
+const WALLET_INSPECT_RECEDE_Z = WALLET_INSPECT_Z - 0.6;
 
-// Pulled-out card inspection hero pose in front of the receding wallet
 const PULLED_CARD_Y = 0.36;
 const PULLED_CARD_Z = 0.95;
 const PULLED_CARD_SCALE = 0.8;
 
-// Calm full-scale depth-of-field backdrop pose while filling a card (recedes ~8% deeper in Z, NEVER shrinks!)
 const WALLET_BLUR_SCALE = 0.735;
 const WALLET_BLUR_Y = 0.6;
 const WALLET_BLUR_Z = -1.25;
 
-// Beat 1–4 Catch Posture: wallet dips below header safe line and leans gently forward (+0.16 rad, +0.14 Z)
-// so the dark hollow top pocket visibly opens up to catch the incoming card
 const WALLET_CATCH_SCALE = 0.7;
 const WALLET_CATCH_Y = -1.32;
-const WALLET_CATCH_Z = WALLET_REST_Z + 0.14; // -0.21
-const WALLET_CATCH_ROT_X = WALLET_REST_ROT_X + 0.16; // +0.36 rad
+const WALLET_CATCH_Z = WALLET_REST_Z + 0.14;
+const WALLET_CATCH_ROT_X = WALLET_REST_ROT_X + 0.16;
 
-// Flagship 5-Beat Card-Into-Wallet Choreography (~1.05s total, zero React re-renders per frame)
-const BEAT1_END_SEC = 0.16; // 0.00s -> 0.16s: Wallet catch posture + card spring-loaded anticipation dip
-const BEAT2_END_SEC = 0.56; // 0.16s -> 0.56s: Curved 3D Bézier arc, early 75% scale & -90 deg twist + studio glint
-const BEAT3_END_SEC = 0.82; // 0.56s -> 0.82s: Viscous leather-friction glide 1-(1-t)^3.6 + living stack shift
-const BEAT4_SETTLE_IMPULSE_SEC = 0.86; // +40ms after 0.82s impact: cohesive +0.04 Y stack micro-settle
-const BEAT5_OVERLAP_SEC = 0.92; // 0.92s: Restore header opacity & spawn fresh blank card overlapping wallet rebound
-const BEAT4_END_SEC = 1.05; // 1.05s: Flight ends; Continue CTA fades in strictly after recoil settles
+const BEAT1_END_SEC = 0.16;
+const BEAT2_END_SEC = 0.56;
+const BEAT3_END_SEC = 0.82;
+const BEAT4_SETTLE_IMPULSE_SEC = 0.86;
+const BEAT5_OVERLAP_SEC = 0.92;
+const BEAT4_END_SEC = 1.05;
 
-// Undo fly-back & return-to-wallet timing
 const UNDO_APPROACH_END_SEC = 0.28;
 const UNDO_INSERT_END_SEC = 0.54;
 const UNDO_RECOIL_AT_SEC = 0.48;
@@ -99,24 +91,21 @@ const RETURN_INSERT_END_SEC = 0.42;
 const RETURN_RECOIL_AT_SEC = 0.36;
 const FLICK_DELETE_DURATION_SEC = 0.28;
 
-// Subtle +-6 deg pointer/touch parallax during Inspect Mode
 const MAX_INSPECT_PARALLAX_RAD = (6 * Math.PI) / 180;
 const INSPECT_STAGGER_MS = 40;
 const DELETE_DRAG_THRESHOLD_PX = 95;
 const DELETE_FLICK_SPEED_PX_SEC = 760;
 
-// Hard header safe-zone ceiling, bounded multi-card peek, deck riffle & strict hollow Z-cavity constants
 const HEADER_SAFE_MAX_Y = 2.26;
 const MAX_RESTING_PEEK = 0.68;
-const MIN_CARD_PEEK_LOCAL = 0.16; // Keeps card bottom (-1.454) safely above wallet's 0.34 rounded bottom corners (-1.47)
+const MIN_CARD_PEEK_LOCAL = 0.16;
 const MAX_INSPECT_FAN_STEP = 0.46;
-const USABLE_Z_SPAN = 0.14; // Strictly inside 0.20 hollow cavity centered at z = 0 (zero leather wall clipping)
+const USABLE_Z_SPAN = 0.14;
 const MAX_Z_SPACING = 0.034;
 const RIFFLE_HOVER_LIFT = 0.22;
 const RIFFLE_ABOVE_PART = 0.12;
 const RIFFLE_BELOW_NUDGE = -0.06;
 
-// Exact clearance above hollow top slot so bottom edge clears front pebbled leather lip cleanly (ZERO clipping)
 const WALLET_HOVER_LOCAL_Y = WALLET_TOP_Y + CARD_W / 2 + 0.04;
 const WALLET_SEATED_Z_SCALE = 0.52;
 
@@ -184,22 +173,18 @@ function computeWalletSlotPose(
   const count = Math.max(1, totalCount);
   const idx = Math.max(0, Math.min(slotIndex, count - 1));
 
-  // Strict hollow-slot Z-lane clamping centered at z = 0 inside usableZSpan = 0.14
-  // slotIndex 0 is front-most (lowest peek, +Z), count - 1 is back-most (tallest peek, -Z)
   const zSpacing = Math.min(MAX_Z_SPACING, USABLE_Z_SPAN / Math.max(1, count - 1));
   const backToFrontIdx = count - 1 - idx;
   const laneZ = -((count - 1) * zSpacing) / 2 + backToFrontIdx * zSpacing;
 
   let peekHeight: number;
   if (fanned) {
-    // Inspect Mode: bounded dynamic fan-out strictly capped at or below HEADER_SAFE_MAX_Y
     const base = count >= 4 ? 0.3 : 0.38;
     const maxInspectFanHeight = Math.max(0.18, maxLocalPeek - base);
     const fanStep =
       count <= 1 ? 0 : Math.min(MAX_INSPECT_FAN_STEP, maxInspectFanHeight / (count - 1));
     peekHeight = base + idx * fanStep;
   } else {
-    // Resting State: bounded dynamic peek capped at MAX_RESTING_PEEK (0.68) & HEADER_SAFE_MAX_Y
     const cap = Math.max(0.28, Math.min(MAX_RESTING_PEEK, maxLocalPeek));
     if (count <= 3) {
       const base = 0.24;
@@ -232,11 +217,6 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-/**
- * Dedicated studio softbox environment tuned specifically for full-grain black calfskin:
- * strong grazing side strips and crisp overhead specular bands illuminate leather pebble domes
- * and waxed saddle-stitching without ever washing the jet-black hide out to gray.
- */
 function createWalletLeatherStudioEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
@@ -274,10 +254,6 @@ function createWalletLeatherStudioEnv(renderer: THREE.WebGLRenderer): THREE.WebG
   return rt;
 }
 
-/**
- * Grounded elliptical contact shadow texture positioned directly beneath LeatherWallet3D's
- * rounded base for authentic weight and spatial depth on the pure white studio stage.
- */
 function createWalletGroundedShadowTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 256;
@@ -423,7 +399,6 @@ export const WalletBackdropScene3D = memo(
       const envRT = createWalletLeatherStudioEnv(renderer);
       scene.environment = envRT.texture;
 
-      // Dedicated studio lighting tuned for black pebbled calfskin + vivid bank cards
       const ambient = new THREE.AmbientLight(0xffffff, 0.68);
       scene.add(ambient);
 
@@ -442,19 +417,16 @@ export const WalletBackdropScene3D = memo(
       frontFillLight.position.set(0.4, 1.2, 7.5);
       scene.add(frontFillLight);
 
-      // Dedicated Beat-2 specular glint sweep light (intensity 0 at rest so resting leather lighting stays untouched)
       const flightGlintLight = new THREE.DirectionalLight(0xffffff, 0);
       flightGlintLight.position.set(-5.5, 4.5, 6.5);
       scene.add(flightGlintLight);
 
-      // Shared lightweight card pool (1024x646 liteStandardMode = true + mipmaps/anisotropy on GPU)
       const pool = createCardSharedPool(renderer, isSoftwareGl, { liteStandardMode: true });
 
       const walletAssembly = buildUnitedLeatherWalletAssembly(renderer, isSoftwareGl);
       walletAssembly.group.visible = false;
       scene.add(walletAssembly.group);
 
-      // Soft grounded elliptical contact shadow directly beneath the wallet's rounded base
       const walletShadowTex = createWalletGroundedShadowTexture();
       const walletShadowGeo = new THREE.PlaneGeometry(WALLET_OUTER_W * 1.48, WALLET_OUTER_W * 0.72);
       const walletShadowMat = new THREE.MeshBasicMaterial({
@@ -511,7 +483,6 @@ export const WalletBackdropScene3D = memo(
         flipHopSpring: SpringState;
         opacity: number;
         flipped: boolean;
-        // Drag & flick tracking
         dragging: boolean;
         pointerId: number | null;
         dragStartClientX: number;
@@ -526,14 +497,12 @@ export const WalletBackdropScene3D = memo(
         dragVelY: number;
         maxMovePx: number;
         pastThreshold: boolean;
-        // Return-to-wallet animation
         returnElapsedSec: number;
         returnStartPos: THREE.Vector3;
         returnStartQuat: THREE.Quaternion;
         returnStartScale: number;
         returnReparented: boolean;
         returnRecoilFired: boolean;
-        // Flick-out delete animation (~280ms)
         flickElapsedSec: number;
         flickVelX: number;
         flickVelY: number;
@@ -556,7 +525,6 @@ export const WalletBackdropScene3D = memo(
       let hasClearedOnce = false;
       let lastDragThresholdEmitted = false;
 
-      // Subtle +-6 deg pointer/touch parallax springs in Inspect Mode
       let parallaxTargetX = 0;
       let parallaxTargetY = 0;
       const parallaxXSpring = createSpring(0);
@@ -571,12 +539,10 @@ export const WalletBackdropScene3D = memo(
       const walletRecoilRotXSpring = createSpring(0);
       const walletShadowPulseSpring = createSpring(0);
 
-      // Pre-allocated raycasting helpers (zero GC inside event handlers)
       const raycaster = new THREE.Raycaster();
       const pointerNdc = new THREE.Vector2();
       let lastHoverRaycastMs = 0;
 
-      // Pending tap detection on peeking cards (distinguishes tap from slight finger jitter)
       let pendingCardTap: {
         cardId: string;
         pointerId: number;
@@ -703,7 +669,6 @@ export const WalletBackdropScene3D = memo(
         return hits.length > 0;
       };
 
-      // Viewport- & platform-aware strict Header Safe-Zone Ceiling (leaves >= 24px white space below title/subtitle)
       const getHeaderSafeMaxY = (worldZ: number, includeSubtitle: boolean): number => {
         const h = Math.max(container.clientHeight, 1);
         const headerBottomPx =
@@ -722,10 +687,9 @@ export const WalletBackdropScene3D = memo(
         return Math.min(includeSubtitle ? HEADER_SAFE_MAX_Y : HEADER_SAFE_MAX_Y + 0.16, projectedSafeY);
       };
 
-      // Inspect Mode lower framing: sits noticeably lower than resting pose with clean padding above "Готово" pill
       const getInspectWalletY = (cardCount: number): number => {
         const h = Math.max(container.clientHeight, 1);
-        const ndcBottomSafe = -1 + (2 * 100) / h; // 34px bottom + 40px button + 26px clean cushion
+        const ndcBottomSafe = -1 + (2 * 100) / h;
         const tanHalf = Math.tan(THREE.MathUtils.degToRad(FOV_DEG / 2));
         const dist = Math.max(1, camera.position.z - WALLET_INSPECT_Z);
         const doneTopWorldY = ndcBottomSafe * dist * tanHalf;
@@ -779,7 +743,6 @@ export const WalletBackdropScene3D = memo(
         hoveredCardId = null;
         snapSpring(record.hoverSpring, 0, 0);
 
-        // Capture exact current world transform so pull-out starts seamlessly with zero 1-frame jump
         walletAssembly.group.updateMatrixWorld(true);
         record.rig.group.updateMatrixWorld(true);
         record.rig.group.getWorldPosition(_tmpVecA);
@@ -812,7 +775,6 @@ export const WalletBackdropScene3D = memo(
           snapSpring(rotYSpring, 0, 0);
           snapSpring(rotZSpring, 0, 0);
         } else {
-          // Physical upward pull impulse out of the leather pocket
           posYSpring.velocity = 2.1;
           posZSpring.velocity = 1.6;
           leatherFoley.playCardSlide(true);
@@ -924,12 +886,10 @@ export const WalletBackdropScene3D = memo(
         const deletedIndex = pc.originalIndex;
         const remainingCount = seatedCards.length;
 
-        // Normalize flick vector with crisp upward/horizontal launch energy
         const mag = Math.hypot(dirX, dirY);
         const nx = mag > 0.05 ? dirX / mag : 0.86;
         const ny = mag > 0.05 ? dirY / mag : 0.5;
 
-        // Subtle wallet relief bounce when card leaves the wallet
         if (!reducedMotion) {
           walletRecoilYSpring.velocity = 0.72;
           walletRecoilRotXSpring.velocity = -0.36;
@@ -937,7 +897,6 @@ export const WalletBackdropScene3D = memo(
           leatherFoley.playCardSlide(false);
         }
 
-        // Notify React immediately so addedCards & 3.5s undo pill update instantaneously
         container.dataset.walletCount = String(remainingCount);
         emitPulledCard(null);
         onCardDeletedRef.current?.(deletedPayload, deletedIndex, remainingCount);
@@ -976,14 +935,12 @@ export const WalletBackdropScene3D = memo(
         wakeRenderLoop();
       };
 
-      // Pointer handlers on container (active strictly during Inspect Mode!)
       const handlePointerDown = (e: PointerEvent) => {
         if (!inspectMode || activeFlight) return;
         if (e.button !== 0 && e.pointerType === 'mouse') return;
 
         leatherFoley.unlock();
 
-        // 1. If a card is currently pulled out in front of the wallet:
         if (pulledCard && pulledCard.phase === 'pulled') {
           if (raycastPulledCard(e)) {
             pulledCard.dragging = true;
@@ -1003,18 +960,15 @@ export const WalletBackdropScene3D = memo(
             try {
               container.setPointerCapture(e.pointerId);
             } catch {
-              // ignore if synthetic event
             }
             updateCursor();
             wakeRenderLoop();
           } else {
-            // Tapping outside the pulled card glides it smoothly back into its leather slot
             startReturnPulledCard(false);
           }
           return;
         }
 
-        // 2. Otherwise, check if the user pressed a peeking fanned card inside LeatherWallet3D
         const hitId = raycastSeatedCard(e);
         if (hitId) {
           pendingCardTap = {
@@ -1034,7 +988,6 @@ export const WalletBackdropScene3D = memo(
 
         const now = performance.now();
 
-        // Active 3D drag on pulled-out card
         if (pulledCard && pulledCard.phase === 'pulled' && pulledCard.dragging) {
           if (pulledCard.pointerId !== null && e.pointerId !== pulledCard.pointerId) return;
 
@@ -1070,7 +1023,6 @@ export const WalletBackdropScene3D = memo(
           return;
         }
 
-        // Subtle +-6 deg pointer/touch parallax in Inspect Mode
         const rect = container.getBoundingClientRect();
         if (rect.width > 0 && rect.height > 0) {
           const nx = THREE.MathUtils.clamp(((e.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
@@ -1085,7 +1037,6 @@ export const WalletBackdropScene3D = memo(
           }
         }
 
-        // Tactile 60fps hover / vertical finger-drag riffle raycast on fanned peeking cards
         if (!pulledCard && !activeFlight && now - lastHoverRaycastMs >= 16) {
           lastHoverRaycastMs = now;
           const nextHover = raycastSeatedCard(e);
@@ -1105,7 +1056,6 @@ export const WalletBackdropScene3D = memo(
               container.releasePointerCapture(e.pointerId);
             }
           } catch {
-            // ignore
           }
 
           const pc = pulledCard;
@@ -1135,7 +1085,6 @@ export const WalletBackdropScene3D = memo(
             return;
           }
 
-          // Tap-to-Flip! (small movement, quick release)
           if (!cancelled && pc.maxMovePx < 10 && elapsedTapMs < 400) {
             pc.flipped = !pc.flipped;
             if (reducedMotion) {
@@ -1148,7 +1097,6 @@ export const WalletBackdropScene3D = memo(
             }
           }
 
-          // Release below threshold: spring smoothly back to center inspection pose
           pc.dragDxPx = 0;
           pc.dragDyPx = 0;
           pc.dragVelX = 0;
@@ -1168,7 +1116,6 @@ export const WalletBackdropScene3D = memo(
             if (moveDist < 14) {
               pullOutCardById(tap.cardId);
             } else if (e.pointerType !== 'mouse' && hoveredCardId !== null) {
-              // Touch finger finished vertical deck riffle: settle cards back smoothly
               hoveredCardId = null;
               updateCursor();
               wakeRenderLoop();
@@ -1330,7 +1277,6 @@ export const WalletBackdropScene3D = memo(
               startReturnPulledCard(false);
             }
           } else {
-            // Entering Inspect Mode: ensure blur is off and give a crisp subtle welcome bounce
             if (depthBlurred) {
               depthBlurred = false;
               container.style.filter = 'none';
@@ -1400,7 +1346,6 @@ export const WalletBackdropScene3D = memo(
           }
           inspectMode = false;
           container.dataset.inspectMode = '0';
-          // Beat 1: Immediately clear CSS depth-of-field blur (220ms) as wallet wakes into razor-sharp focus
           if (depthBlurred) {
             depthBlurred = false;
             container.dataset.depthBlurred = '0';
@@ -1409,7 +1354,6 @@ export const WalletBackdropScene3D = memo(
           }
           emitWalletSettled(false);
 
-          // Newcomer inserts into front lane (slot 0) so existing stack visibly shifts back & steps up during Beat 3
           const targetIndex = 0;
           const nextCount = seatedCards.length + 1;
           const slotPose = computeWalletSlotPose(
@@ -1466,7 +1410,6 @@ export const WalletBackdropScene3D = memo(
           const startQuat = new THREE.Quaternion().setFromEuler(_tmpEuler);
           const startScale = Math.max(0.55, startPose.scale);
 
-          // Beat 1 anticipation dip end pose (y: -0.14, rotX: +0.09, scale: *0.98)
           const dipEndPos = startPos.clone().add(new THREE.Vector3(0, -0.14, 0));
           _tmpEuler.set(0.09, 0, 0);
           const dipEndQuat = startQuat.clone().multiply(new THREE.Quaternion().setFromEuler(_tmpEuler));
@@ -1500,7 +1443,6 @@ export const WalletBackdropScene3D = memo(
           };
 
           container.dataset.cardFlying = '1';
-          // Flush exact handoff frame synchronously so there is ZERO 1-frame flicker across canvases
           renderer.render(scene, camera);
           wakeRenderLoop();
         },
@@ -1508,7 +1450,6 @@ export const WalletBackdropScene3D = memo(
           if (activeFlight) {
             commitFlightImmediately(true);
           }
-          // If a flick-out card is still vanishing off-screen, dispose it cleanly first
           if (pulledCard && pulledCard.phase === 'flicking-out') {
             pulledCard.record.rig.group.removeFromParent();
             pulledCard.record.rig.dispose();
@@ -1565,7 +1506,6 @@ export const WalletBackdropScene3D = memo(
             return;
           }
 
-          // Launch smoothly from off-screen upper-right arc straight back into its wallet slot
           const startPos = new THREE.Vector3(3.6, 2.5, 1.25);
           _tmpEuler.set(-0.25, 0.45, -0.65);
           const startQuat = new THREE.Quaternion().setFromEuler(_tmpEuler);
@@ -1678,7 +1618,6 @@ export const WalletBackdropScene3D = memo(
         lastTime = now;
         needsRender = false;
 
-        // Zero GPU cost when wallet is completely empty — stop loop immediately
         if (!walletVisible && !activeFlight && !pulledCard) {
           if (!hasClearedOnce) {
             renderer.clear();
@@ -1702,13 +1641,11 @@ export const WalletBackdropScene3D = memo(
         const inspectCount = Math.max(1, totalLogicalCards());
         const inspectWalletY = getInspectWalletY(inspectCount);
 
-        // Strict flight apex safe ceiling (keeps vertical flying card top edge <= HEADER_SAFE_MAX_Y + 0.15)
         const flightSafeTopY = getHeaderSafeMaxY(WALLET_CATCH_Z, false) + 0.15;
         const maxCatchYForHeader =
           flightSafeTopY - (WALLET_HOVER_LOCAL_Y + CARD_W / 2) * WALLET_CATCH_SCALE;
         const effectiveCatchY = Math.min(WALLET_CATCH_Y, maxCatchYForHeader);
 
-        // Wallet target pose across all states: Dismissed (Step 3), Catch, Inspect-Receded, Inspect-Fanned, Blurred, Rest
         const targetWalletY = dismissedOffscreen
           ? -5.85
           : isCompletedFlightCatching
@@ -1745,7 +1682,6 @@ export const WalletBackdropScene3D = memo(
                   ? WALLET_BLUR_SCALE
                   : WALLET_REST_SCALE;
 
-        // Pointer parallax (+-6 deg) active in Inspect Mode
         const parallaxWeight = inspectMode && !isCardPulledOut ? 1 : inspectMode ? 0.35 : 0;
         const pTargetX = reducedMotion ? 0 : parallaxTargetY * MAX_INSPECT_PARALLAX_RAD * parallaxWeight;
         const pTargetY = reducedMotion ? 0 : parallaxTargetX * MAX_INSPECT_PARALLAX_RAD * parallaxWeight;
@@ -1783,7 +1719,6 @@ export const WalletBackdropScene3D = memo(
         stepSpring(walletRotXSpring, targetWalletRotX, 165, 18.5, dt);
         stepSpring(walletRotYSpring, targetWalletRotY, 160, 18.5, dt);
 
-        // Beat 4 Weighted physical leather catch recoil & grounded shadow pulse (stiffness: 260, damping: 18)
         stepSpring(walletRecoilYSpring, 0, 260, 18, dt);
         stepSpring(walletRecoilRotXSpring, 0, 260, 18, dt);
         stepSpring(walletShadowPulseSpring, 0, 260, 18, dt);
@@ -1804,7 +1739,6 @@ export const WalletBackdropScene3D = memo(
         walletAssembly.group.scale.setScalar(wScale);
         walletAssembly.group.updateMatrixWorld(true);
 
-        // Position grounded elliptical contact shadow cleanly beneath the wallet's rounded bottom base
         const shadowPulse = Math.max(-0.04, walletShadowPulseSpring.value);
         walletShadowMesh.visible = wScale > 0.05 && walletOnScreen && !dismissedOffscreen;
         walletShadowMesh.position.set(
@@ -1830,7 +1764,6 @@ export const WalletBackdropScene3D = memo(
           1,
         );
 
-        // ===== 1. Update Seated Cards (Bounded Multi-Card Peek + 40ms Inspect Fan-Out + Tactile Deck Riffle) =====
         let seatedCardsMoving = false;
         let staggerPending = false;
         const count = seatedCards.length;
@@ -1844,7 +1777,6 @@ export const WalletBackdropScene3D = memo(
         const maxRestLocalPeek = getMaxLocalPeek(false, effectiveStackCount);
         const maxInspectLocalPeek = getMaxLocalPeek(true, effectiveStackCount);
 
-        // Identify hovered visual slot index for Apple-Wallet-style tactile deck riffle in Inspect Mode
         let hoveredVisualIdx = -1;
         if (inspectMode && !pulledCard && hoveredCardId !== null) {
           for (let j = 0; j < count; j++) {
@@ -1861,7 +1793,6 @@ export const WalletBackdropScene3D = memo(
 
         for (let i = 0; i < count; i++) {
           const rec = seatedCards[i];
-          // Account for visual slot gap if a card is pulled out OR incoming card is gliding into its lane (Beat 3 Living Stack Shift)
           let visualSlotIdx = i;
           if (pulledCard && pulledCard.phase !== 'flicking-out' && i >= pulledCard.originalIndex) {
             visualSlotIdx += 1;
@@ -1888,8 +1819,6 @@ export const WalletBackdropScene3D = memo(
             maxLocalPeek,
           );
 
-          // Tactile Deck Riffle: lift hovered card (+0.22), part cards above (+0.12), nudge cards below (-0.06)
-          // Strictly clamped so top card NEVER crosses HEADER_SAFE_MAX_Y and bottom card never pokes rounded corners
           let hoverTarget = 0;
           if (inspectMode && !pulledCard && effectiveFanned && hoveredVisualIdx !== -1) {
             if (visualSlotIdx === hoveredVisualIdx) {
@@ -1925,7 +1854,6 @@ export const WalletBackdropScene3D = memo(
           }
         }
 
-        // ===== 2. Update Pulled-Out Card (Pull-Out, Tap-to-Flip, Drag-to-Delete, Return, Flick-Out) =====
         let pulledMoving = false;
         if (pulledCard) {
           const pc = pulledCard;
@@ -1944,7 +1872,6 @@ export const WalletBackdropScene3D = memo(
               : 0;
             const dragRatio = effectiveDragPx / DELETE_DRAG_THRESHOLD_PX;
 
-            // Smooth opacity fade past 45% drag distance
             const targetOpacity =
               pc.dragging && dragRatio > 0.45
                 ? THREE.MathUtils.clamp(1.0 - (dragRatio - 0.45) * 0.56, 0.46, 1.0)
@@ -1956,7 +1883,6 @@ export const WalletBackdropScene3D = memo(
             );
             pc.record.rig.setOpacity(pc.opacity);
 
-            // Aerodynamic bank proportional to drag delta
             const bankZ = pc.dragging
               ? THREE.MathUtils.clamp(-pc.dragDxPx * 0.0024, -0.44, 0.44)
               : 0;
@@ -2105,11 +2031,10 @@ export const WalletBackdropScene3D = memo(
               1,
             );
 
-            // Physical ballistic spin & off-screen launch
             pc.record.rig.group.position.x += pc.flickVelX * dt;
             pc.record.rig.group.position.y += pc.flickVelY * dt;
             pc.record.rig.group.position.z += pc.flickVelZ * dt;
-            pc.flickVelY -= 8.5 * dt; // subtle gravity curve
+            pc.flickVelY -= 8.5 * dt;
 
             pc.record.rig.group.rotation.x += pc.flickSpinX * dt;
             pc.record.rig.group.rotation.y += pc.flickSpinY * dt;
@@ -2136,7 +2061,6 @@ export const WalletBackdropScene3D = memo(
           }
         }
 
-        // ===== 3. Advance Active Card-Into-Wallet Flight (5-Beat Completed Choreography OR 3.5s Undo Fly-Back) =====
         flightGlintLight.intensity = 0;
         if (activeFlight) {
           activeFlight.elapsedSec += dt;
@@ -2156,9 +2080,7 @@ export const WalletBackdropScene3D = memo(
           activeFlight.laneZ = livePose.laneZ;
 
           if (!isUndo) {
-            // === FLAGSHIP 5-BEAT CARD-INTO-WALLET CHOREOGRAPHY (~1.05s) ===
             if (fe < BEAT1_END_SEC) {
-              // Beat 1 (0.00s -> 0.16s): Spring-loaded downward anticipation dip (y: -0.14, rotX: +0.09, scale: *0.98)
               const dipU = easeOutCubic(fe / BEAT1_END_SEC);
               _tmpVecB.lerpVectors(activeFlight.startPos, activeFlight.dipEndPos, dipU);
               _tmpQuatC.copy(activeFlight.startQuat).slerp(activeFlight.dipEndQuat, dipU);
@@ -2171,7 +2093,6 @@ export const WalletBackdropScene3D = memo(
               activeFlight.rig.group.quaternion.copy(_tmpQuatC);
               activeFlight.rig.group.scale.set(curScale, curScale, curScale);
             } else if (fe < BEAT2_END_SEC) {
-              // Beat 2 (0.16s -> 0.56s): Safe-zone 3D Cubic Bézier arc, early 75% scale + -90 deg twist, banking & glint
               const u = THREE.MathUtils.clamp(
                 (fe - BEAT1_END_SEC) / (BEAT2_END_SEC - BEAT1_END_SEC),
                 0,
@@ -2186,23 +2107,19 @@ export const WalletBackdropScene3D = memo(
                 targetSlotScale,
                 early75,
               );
-              // Live vertical half-height of the rotating card in world units (horizontal -> vertical)
               const cardHalfHWorld =
                 curFlightScale * THREE.MathUtils.lerp(CARD_H / 2, CARD_W / 2, early75);
               const maxAllowedCenterY = flightSafeTopY - cardHalfHWorld;
 
-              // Exact hover alignment directly over the card's dedicated Z-lane above the hollow leather lip
               _bezP3.set(0, WALLET_HOVER_LOCAL_Y, activeFlight.laneZ);
               walletAssembly.group.localToWorld(_bezP3);
               _bezP3.y = Math.min(_bezP3.y, maxAllowedCenterY);
               walletAssembly.group.getWorldQuaternion(_tmpQuatA);
               _tmpQuatB.copy(_tmpQuatA).multiply(_slotRotZQuat);
 
-              // Strict safe-zone Y ceiling so top edge of flying card stays strictly <= HEADER_SAFE_MAX_Y + 0.15
               const safeMaxY = Math.min(_bezP3.y, maxAllowedCenterY);
 
               _bezP0.copy(activeFlight.dipEndPos);
-              // Forward +Z (+0.55 apex at t=0.5 via 0.75 * 0.73) clears front leather lip with graceful rightward sweep
               _bezP1.set(
                 THREE.MathUtils.lerp(_bezP0.x, _bezP3.x, 0.35) + 0.24,
                 Math.min(safeMaxY, THREE.MathUtils.lerp(_bezP0.y, _bezP3.y, 0.58)),
@@ -2217,7 +2134,6 @@ export const WalletBackdropScene3D = memo(
               evalCubicBezier(_bezP0, _bezP1, _bezP2, _bezP3, arcT, _bezOut);
               _bezOut.y = Math.min(_bezOut.y, maxAllowedCenterY);
 
-              // Early 90-deg clockwise quarter-turn completed across first 75% + aerodynamic mid-air banking
               const bankEnv = Math.sin(Math.PI * u);
               _tmpQuatC.copy(activeFlight.dipEndQuat).slerp(_tmpQuatB, early75);
               _tmpEuler.set(-0.24 * bankEnv, -0.38 * bankEnv, 0);
@@ -2232,7 +2148,6 @@ export const WalletBackdropScene3D = memo(
                 curFlightScale * THREE.MathUtils.lerp(1.0, WALLET_SEATED_Z_SCALE, early75),
               );
 
-              // Synced studio specular glint sweeping across the banking card face
               flightGlintLight.position.set(
                 THREE.MathUtils.lerp(-5.5, 5.5, u),
                 THREE.MathUtils.lerp(4.6, 1.8, u),
@@ -2240,20 +2155,17 @@ export const WalletBackdropScene3D = memo(
               );
               flightGlintLight.intensity = Math.pow(bankEnv, 1.6) * 1.45;
             } else {
-              // Beat 3 (0.56s -> 0.82s) + Beat 4 (0.82s -> 1.05s) + Beat 5 overlap (0.92s)
               if (!activeFlight.reparented) {
                 activeFlight.reparented = true;
                 walletAssembly.cardsContainer.add(activeFlight.rig.group);
                 activeFlight.rig.group.rotation.set(0, 0, -Math.PI / 2);
                 activeFlight.rig.group.scale.set(1, 1, WALLET_SEATED_Z_SCALE);
-                // Beat 3 Audio: soft low-pass filtered pink-noise leather slide swish
                 leatherFoley.playPocketGlide(BEAT3_END_SEC - BEAT2_END_SEC, 0.92);
                 const ev = leatherFoley.getLastEvent();
                 if (ev) container.dataset.lastFoley = ev;
               }
 
               if (fe < BEAT3_END_SEC) {
-                // Beat 3: Viscous leather-friction glide curve 1 - (1 - t)^3.6 along wallet local -Y
                 const insertRaw = THREE.MathUtils.clamp(
                   (fe - BEAT2_END_SEC) / (BEAT3_END_SEC - BEAT2_END_SEC),
                   0,
@@ -2267,23 +2179,19 @@ export const WalletBackdropScene3D = memo(
                 );
                 activeFlight.rig.group.position.set(0, curLocalY, activeFlight.laneZ);
               } else {
-                // Beat 4 (0.82s): Card reaches seated depth -> Weighted impact recoil + shadow pulse + progressive-pitch thud
                 if (!activeFlight.recoilFired) {
                   activeFlight.recoilFired = true;
                   snapSpring(activeFlight.seatYSpring, activeFlight.settledLocalY, 0);
-                  // Tuned for (stiffness 260, damping 18): peaks at -0.085 Y dip & +0.06 rad forward pitch nod
                   walletRecoilYSpring.velocity = -2.65;
                   walletRecoilRotXSpring.velocity = 1.87;
                   walletShadowPulseSpring.velocity = 3.2;
 
-                  // Pitch rises subtly +4% per added card (cardIndex = 0, 1, 2, ...)
                   const pitchMult = Math.pow(1.04, seatedCards.length);
                   leatherFoley.playLeatherSeat(0.95, false, pitchMult);
                   const ev = leatherFoley.getLastEvent();
                   if (ev) container.dataset.lastFoley = ev;
                 }
 
-                // +40ms after impact (0.86s): Cohesive +0.04 Y elastic micro-settle across all cards in the stack
                 if (fe >= BEAT4_SETTLE_IMPULSE_SEC && !activeFlight.stackSettleFired) {
                   activeFlight.stackSettleFired = true;
                   activeFlight.seatYSpring.velocity += 1.31;
@@ -2299,7 +2207,6 @@ export const WalletBackdropScene3D = memo(
                   activeFlight.laneZ,
                 );
 
-                // Beat 5 (0.92s): Seamless overlap -> restore header opacity & launch fresh blank card upward
                 if (fe >= BEAT5_OVERLAP_SEC && !activeFlight.overlapFired) {
                   activeFlight.overlapFired = true;
                   onFlightOverlapReadyRef.current?.(
@@ -2308,7 +2215,6 @@ export const WalletBackdropScene3D = memo(
                   );
                 }
 
-                // 1.05s: Transfer cleanly into seatedCards preserving live spring momentum
                 if (fe >= BEAT4_END_SEC && !activeFlight.settledEventFired) {
                   activeFlight.settledEventFired = true;
                   const finished = activeFlight;
@@ -2336,7 +2242,6 @@ export const WalletBackdropScene3D = memo(
               }
             }
           } else {
-            // === 3.5s UNDO FLY-BACK CHOREOGRAPHY (Preserved Intact) ===
             if (fe < UNDO_APPROACH_END_SEC) {
               _tmpVecA.set(0, WALLET_HOVER_LOCAL_Y, activeFlight.laneZ);
               walletAssembly.group.localToWorld(_tmpVecA);
@@ -2431,7 +2336,6 @@ export const WalletBackdropScene3D = memo(
           }
         }
 
-        // If empty wallet finished shrinking away cleanly, hide & clear
         if (isEmptyWalletDismissing && wScale <= 0.02 && !pulledCard) {
           walletVisible = false;
           walletAssembly.group.visible = false;
@@ -2456,7 +2360,6 @@ export const WalletBackdropScene3D = memo(
           isSpringMoving(parallaxXSpring, pTargetX) ||
           isSpringMoving(parallaxYSpring, pTargetY);
 
-        // Notify parent once wallet is 100% settled in resting pose (zero CTA overlap during flight/recoil!)
         const restingSettled =
           walletVisible &&
           !dismissedOffscreen &&
@@ -2493,7 +2396,6 @@ export const WalletBackdropScene3D = memo(
             frameId = requestAnimationFrame(tick);
           }
         } else {
-          // Snap tiny sub-epsilon residuals cleanly & pause WebGL render loop completely (0 idle GPU frames!)
           snapSpring(walletYSpring, targetWalletY, 0);
           snapSpring(walletZSpring, targetWalletZ, 0);
           snapSpring(walletScaleSpring, targetWalletScale, 0);
@@ -2508,7 +2410,6 @@ export const WalletBackdropScene3D = memo(
         }
       };
 
-      // Clear once on mount; do NOT run an idle 60fps loop until a card actually enters the wallet!
       renderer.clear();
       hasClearedOnce = true;
 

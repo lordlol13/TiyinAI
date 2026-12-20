@@ -13,7 +13,6 @@
     <string name="btn_back">← Orqaga</string>
     <string name="demo_mode_badge">Demo-rejim</string>
 
-    <!-- Accessibility descriptions -->
     <string name="cd_back">Orqaga</string>
     <string name="cd_close_banner">Bildirishnomani yopish</string>
     <string name="cd_open_settings">Sozlamalar va maxfiylikni ochish</string>
@@ -36,7 +35,6 @@
     <string name="cd_pin_digit">Raqam %1$s</string>
     <string name="cd_pin_biometric">Biometriya bilan ochish</string>
 
-    <!-- WalletScreen -->
     <string name="wallet_settings_title">Seyf va maxfiylik</string>
     <string name="wallet_voice_owner_ready">Egasi ovozi ✓</string>
     <string name="wallet_settings_subtitle">Sozlamalar</string>
@@ -51,7 +49,6 @@
     <string name="wallet_quick_parse_title">SMS / chekni tez tahlil qilish</string>
     <string name="wallet_quick_parse_btn">Tahlil qilish</string>
 
-    <!-- PayScreen -->
     <string name="pay_title">O\'tkazma</string>
     <string name="pay_add_card_prompt">O\'tkazma uchun karta qo\'shing</string>
     <string name="pay_change_recipient">Almashtirish</string>
@@ -64,7 +61,6 @@
     <string name="pay_select_recipient">Qabul qiluvchini tanlang</string>
     <string name="pay_contacts_title">Qabul qiluvchilar kontaktlari</string>
 
-    <!-- TransactionsScreen -->
     <string name="transactions_title">Tarix va xarajatlar</string>
     <string name="transactions_search_placeholder">Qidiruv: qabul qiluvchi, toifa, oxirgi 4 raqam</string>
     <string name="transactions_search_reset">Tozalash</string>
@@ -74,7 +70,6 @@
     <string name="transactions_empty_query">«%1$s» so\'rovi bo\'yicha amallar topilmadi</string>
     <string name="transactions_empty_filter">Tanlangan karta filtri bo\'yicha amallar yo\'q</string>
 
-    <!-- AssistantScreen -->
     <string name="assistant_title">Tiyin yordamchisi</string>
     <string name="assistant_source_label">Xabar manbai:</string>
     <string name="assistant_presets_label">Tezkor ssenariylar (RU):</string>
@@ -86,7 +81,6 @@
     <string name="assistant_refresh">Yangilash</string>
     <string name="assistant_recurring_header">Muntazam hisob eslatmalari (%1$d)</string>
 
-    <!-- SettingsPrivacyScreen -->
     <string name="settings_title">Maxfiylik va Seyf</string>
     <string name="settings_vault_title">Argon Shifrlangan Seyf</string>
     <string name="settings_vault_desc">MB shifrlash (AES-256) + Android Keystore ECDSA P-256 kalitlari • Bulutli zaxiradan chiqarilgan.</string>
@@ -121,7 +115,6 @@
     <string name="settings_rail_mode_demo_desc">O\'tkazmalar bank ilovalarini ochmasdan ichki demo-reyestrda darhol bajariladi.</string>
     <string name="settings_rail_mode_smart_desc">Rekvizitlarni nusxalash, O\'zbekiston bank ilovasini ochish va bildirishnoma orqali avtomatik tasdiqlash.</string>
 
-    <!-- Smart Bank Handoff & Bank Picker -->
     <string name="bank_picker_title">O\'tkazma uchun bankni tanlang</string>
     <string name="bank_picker_subtitle">Rekvizitlar buferga nusxalandi · %1$s</string>
     <string name="bank_picker_target_missing">%1$s ilovasi o\'rnatilmagan. O\'rnatilgan bankni tanlang yoki Google Play\'ni oching:</string>
@@ -129,7 +122,6 @@
     <string name="bank_picker_open_app">Ochish</string>
     <string name="bank_picker_google_play">%1$s ilovasini Google Play\'da ochish</string>
 
-    <!-- PinLockScreen -->
     <string name="pin_unlock_title">Tiyin ga kirish</string>
     <string name="pin_unlock_subtitle">6 raqamli lokal PIN kodni kiriting</string>
     <string name="pin_setup_title">Hamyonni himoyalash</string>

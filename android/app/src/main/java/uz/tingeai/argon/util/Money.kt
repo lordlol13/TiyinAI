@@ -1,13 +1,8 @@
 package uz.tingeai.argon.util
 
-/**
- * Строгое целочисленное форматирование сумм в тийинах (`Long`) без `Float` / `Double`.
- * 1 сум = 100 тийинов.
- */
 object Money {
     fun formatTiyinToUzs(tiyin: Long, includeCurrency: Boolean = true): String {
         val negative = tiyin < 0L
-        // Делим до смены знака, чтобы избежать переполнения при Long.MIN_VALUE
         val uzsWhole = if (negative) -(tiyin / 100L) else tiyin / 100L
         val grouped = formatWithSpaces(uzsWhole)
         val prefix = if (negative) "- " else ""

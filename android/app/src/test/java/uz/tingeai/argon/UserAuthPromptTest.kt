@@ -21,8 +21,6 @@ class UserAuthPromptTest {
 
     @Test
     fun belowApi30OnlyStrongBiometricsCanUnlockTheKey() {
-        // androidx.biometric cannot combine a CryptoObject with device credentials before API 30;
-        // an unbound PIN prompt would prove nothing to Rust.
         assertEquals(BIOMETRIC_STRONG, UserAuthPrompt.authenticators(26))
         assertEquals(BIOMETRIC_STRONG, UserAuthPrompt.authenticators(29))
         assertFalse(UserAuthPrompt.allowsDeviceCredential(29))

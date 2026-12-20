@@ -82,22 +82,11 @@ private val SHORT_DAY_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd.MM", Locale.US)
 
 internal object TiyinWebAssets {
-    /** HTTP status the bridge answers with while the app lock covers the UI. */
     const val HTTP_LOCKED: Int = 423
 
-    /**
-     * Returns [HTTP_LOCKED] when a bridge request must be refused because the app is locked, or
-     * `null` when it may be dispatched. No endpoint is reachable while locked: unlocking happens in
-     * the native PIN screen, never through the WebView.
-     */
     fun lockGateStatus(locked: Boolean): Int? =
         if (locked) HTTP_LOCKED else null
 
-    /**
-     * Source text for a transfer typed on the transfer screen. Rust cross-checks that the amount
-     * appears in the source text (`verify_amount_in_text`), so it must be included; the user's note
-     * is kept for context. Mirrors the desktop demo server.
-     */
     fun manualTransferSourceText(amountTiyin: Long, note: String): String {
         val whole = amountTiyin / 100
         val frac = amountTiyin % 100
@@ -106,21 +95,16 @@ internal object TiyinWebAssets {
         return if (trimmed.isEmpty()) "Перевод $amount сум" else "Перевод $amount сум ($trimmed)"
     }
 
-    /** What to do with a pending transfer returned for a (possibly retried) submission attempt. */
     enum class RetriedTransferAction { CONFIRM, REPORT_EXECUTED, REPORT_HANDOFF, IN_PROGRESS, CLOSED }
 
     fun retriedTransferAction(status: String): RetriedTransferAction = when (status) {
         "AWAITING_CONFIRMATION" -> RetriedTransferAction.CONFIRM
         "EXECUTED" -> RetriedTransferAction.REPORT_EXECUTED
         "PENDING_HANDOFF" -> RetriedTransferAction.REPORT_HANDOFF
-        "IN_FLIGHT" -> RetriedTransferAction.IN_PROGRESS
+        "IN_FLIGHT", "CONFIRMED" -> RetriedTransferAction.IN_PROGRESS
         else -> RetriedTransferAction.CLOSED
     }
 
-    /**
-     * Resolves a URL path under `assets/web/` and rejects traversal, backslashes,
-     * encoded dot segments, and control characters.
-     */
     fun resolveWebAssetPath(rawPath: String?): String? {
         val cleaned = (rawPath ?: "").substringBefore('?').substringBefore('#')
         val lower = cleaned.lowercase(Locale.ROOT)
@@ -293,10 +277,6 @@ internal object TiyinWebAssets {
     }
 }
 
-/**
- * Native `@JavascriptInterface` bridge routing `/api/...` requests from the
- * Vite/React UI directly to [ArgonCore] and [ConfirmationSigner]/[BiometricPrompt].
- */
 internal class TiyinWebBridge(
     private val core: ArgonCoreInterface,
     private val activity: FragmentActivity,
@@ -309,7 +289,6 @@ internal class TiyinWebBridge(
 ) {
     private var eventsJob: Job? = null
 
-    /** Mirrors the app lock; while true every request is refused with HTTP 423. */
     @Volatile
     private var locked: Boolean = false
 
@@ -380,7 +359,6 @@ internal class TiyinWebBridge(
             return
         }
         scope.launch(BridgeRequestIdElement(reqId)) {
-            // Re-check: the lock may have engaged between the JS call and this coroutine.
             val (status, responseJson) = TiyinWebAssets.lockGateStatus(locked)
                 ?.let { it to errorJson("Приложение заблокировано. Введите PIN-код.") }
                 ?: dispatchSafely(method, path, bodyJson)

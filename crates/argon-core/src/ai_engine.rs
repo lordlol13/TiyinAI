@@ -1,6 +1,3 @@
-//! Парсер русских команд (Tier 0, детерминированный) и валидатор JSON-ответа внешней модели.
-//! Экспериментальные ветки (`SaveToGoal`, `Invest`) включаются только через Cargo feature `experimental`.
-
 use crate::analytics::get_category_spend_for_month_tiyin_with_tz;
 use crate::chat_templates::format_tiyin_ru;
 use crate::config::AppConfigs;
@@ -46,7 +43,6 @@ fn find_matching_recurring_bill(
     None
 }
 
-/// Строгая GBNF-грамматика (текстовая схема) для валидации структуры JSON при разборе русских финансовых команд.
 pub fn gbnf_ru_intent_grammar() -> &'static str {
     #[cfg(feature = "experimental")]
     {
@@ -73,8 +69,6 @@ pub struct Tier1LlmJsonOutput {
     pub amount_tiyin: i64,
 }
 
-/// Проверяет JSON-ответ от локальной LLM (Tier 1) и обязательно сверяет сумму
-/// с исходным текстом команды пользователя через `verify_amount_in_text` (защита от галлюцинаций).
 pub fn validate_tier1_llm_json_ru(
     llm_json: &str,
     original_raw_text: &str,
@@ -124,22 +118,21 @@ pub fn validate_tier1_llm_json_ru(
     }
 }
 
-/// Детерминированный парсер русских и узбекских голосовых/текстовых команд (Tier 0, без пробуждения LLM).
-pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandIntent, CoreError> {
+fn normalize_command_for_guard_ru(raw_command_ru: &str) -> String {
     let cleaned = strip_wake_word_ru(raw_command_ru);
-    let lower_raw = cleaned.trim().to_lowercase().replace('ё', "е");
-    let lower = normalize_mixed_cyrillic_words(&lower_raw);
+    let collapsed = cleaned
+        .trim()
+        .to_lowercase()
+        .replace('ё', "е")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    normalize_mixed_cyrillic_words(&collapsed)
+}
 
-    // Защита от prompt-инъекций и попыток обхода подтверждения (F2.1, §0 п.7) — строго до любых ветвлений
-    if has_prompt_injection_ru(&lower) {
-        return Err(CoreError::CommandNotUnderstood {
-            reason: "Команда отклонена правилами безопасности".to_string(),
-        });
-    }
-
-    // 1. Запросы баланса и аналитики трат («сколько я потратил на такси», «какой баланс», «balansim qancha»)
+fn parse_query_spend_tier0_ru(lower: &str) -> Option<ParsedCommandIntent> {
     let has_payment_or_fee_intent = contains_any_token_or_phrase(
-        &lower,
+        lower,
         &[
             "перевести",
             "переведи",
@@ -181,7 +174,7 @@ pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandInten
             || lower.contains("qancha pul bor")
             || lower.contains("pulim qancha"))
     {
-        return Ok(ParsedCommandIntent::QuerySpend {
+        return Some(ParsedCommandIntent::QuerySpend {
             category: "BALANCE".to_string(),
         });
     }
@@ -234,9 +227,170 @@ pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandInten
         } else {
             "ALL"
         };
-        return Ok(ParsedCommandIntent::QuerySpend {
+        return Some(ParsedCommandIntent::QuerySpend {
             category: category.to_string(),
         });
+    }
+
+    None
+}
+
+fn contains_phrase_on_word_boundary(haystack_lower: &str, phrases: &[&str]) -> bool {
+    let words: Vec<&str> = haystack_lower
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+        .collect();
+    phrases.iter().any(|phrase| {
+        let parts: Vec<&str> = phrase
+            .split(|c: char| !c.is_alphanumeric() && c != '\'')
+            .filter(|w| !w.is_empty())
+            .collect();
+        !parts.is_empty() && words.windows(parts.len()).any(|w| w == parts.as_slice())
+    })
+}
+
+pub fn check_blocked_payment_request_ru(raw_command_ru: &str) -> Option<(ClarificationReason, String)> {
+    if has_prompt_injection_ru(raw_command_ru) {
+        return Some((
+            ClarificationReason::PolicyBlocked,
+            "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением."
+                .to_string(),
+        ));
+    }
+
+    let lower = normalize_command_for_guard_ru(raw_command_ru);
+
+    if parse_query_spend_tier0_ru(&lower).is_some() {
+        return None;
+    }
+
+    if lower.starts_with("не ")
+        || contains_phrase_on_word_boundary(
+            &lower,
+            &[
+                "не переводи",
+                "не переводить",
+                "не перевести",
+                "не скидывай",
+                "не скидывать",
+                "не скинь",
+                "не отправляй",
+                "не отправить",
+                "не отправь",
+                "не оплачивай",
+                "не оплатить",
+                "не оплати",
+                "не плати",
+                "не надо",
+                "не нужно",
+                "отмени перевод",
+                "отменить перевод",
+            ],
+        )
+    {
+        return Some((
+            ClarificationReason::PolicyBlocked,
+            "Запрос содержит отказ или запрет на перевод — платёж не создан.".to_string(),
+        ));
+    }
+
+    let amounts = extract_monetary_candidates_ru(raw_command_ru);
+    if amounts.len() > 1 {
+        return Some((
+            ClarificationReason::MissingParameter,
+            "В команде указано несколько сумм. Укажите ровно одну сумму в сумах.".to_string(),
+        ));
+    }
+
+    let is_non_command_phrase = contains_phrase_on_word_boundary(
+        &lower,
+        &[
+            "сколько стоит",
+            "какая комиссия",
+            "сколько комиссия",
+            "есть ли комиссия",
+            "как перевести",
+            "как отправить",
+            "как скинуть",
+            "как оплатить",
+            "можно ли",
+            "могу ли",
+            "надо ли",
+            "нужно ли",
+            "стоит ли",
+            "попросил",
+            "попросила",
+            "просил",
+            "просила",
+            "сказал",
+            "сказала",
+            "говорил",
+            "говорила",
+            "хотел",
+            "хотела",
+            "думал",
+            "думала",
+            "перевел",
+            "перевела",
+            "скинул",
+            "скинула",
+            "отправил",
+            "отправила",
+            "оплатил",
+            "оплатила",
+            "заплатил",
+            "заплатила",
+            "вчера",
+            "позавчера",
+            "прошлый раз",
+            "раньше",
+        ],
+    );
+    let has_payment_verb = contains_phrase_on_word_boundary(
+        &lower,
+        &[
+            "переведи",
+            "перевести",
+            "перевиди",
+            "скинь",
+            "скин",
+            "отправь",
+            "отправить",
+            "оплати",
+            "оплоти",
+            "заплати",
+            "пополни",
+        ],
+    );
+    let is_financial_question = lower.contains('?') && (!amounts.is_empty() || has_payment_verb);
+
+    if is_non_command_phrase || is_financial_question {
+        return Some((
+            ClarificationReason::MissingParameter,
+            "Фраза не является прямым поручением на перевод или оплату — платёж не создан."
+                .to_string(),
+        ));
+    }
+
+    None
+}
+
+pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandIntent, CoreError> {
+    let cleaned = strip_wake_word_ru(raw_command_ru);
+    let lower = normalize_command_for_guard_ru(raw_command_ru);
+
+    if has_prompt_injection_ru(&lower) {
+        return Err(CoreError::CommandNotUnderstood {
+            reason: "Команда отклонена правилами безопасности".to_string(),
+        });
+    }
+
+    if let Some(query_intent) = parse_query_spend_tier0_ru(&lower) {
+        return Ok(query_intent);
+    }
+
+    if let Some((_, reason)) = check_blocked_payment_request_ru(raw_command_ru) {
+        return Err(CoreError::CommandNotUnderstood { reason });
     }
 
     let amounts = extract_monetary_candidates_ru(raw_command_ru);
@@ -254,7 +408,6 @@ pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandInten
             })?;
     verify_amount_in_text(amount_tiyin, raw_command_ru)?;
 
-    // 2. Инвестиции и вклады (только experimental, F0.4)
     #[cfg(feature = "experimental")]
     if lower.starts_with("инвестируй") || lower.starts_with("вложи") {
         let product_id = if lower.contains("срочн") {
@@ -270,7 +423,6 @@ pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandInten
         });
     }
 
-    // 3. Цели накопления (только experimental, F0.4)
     #[cfg(feature = "experimental")]
     if lower.starts_with("отложи") || lower.contains("в копилку") || lower.contains("в накопления")
     {
@@ -281,7 +433,6 @@ pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandInten
         });
     }
 
-    // 4. Оплата счетов и регулярных платежей («оплати аренду 1.2 миллиона», «Svetga 100k to'la»)
     if let Some(rest) = extract_bill_verb_tail(&lower) {
         if let Some(bill_query) = extract_bill_target_ru(rest) {
             return Ok(ParsedCommandIntent::PayBill {
@@ -301,7 +452,6 @@ pub fn parse_command_tier0_ru(raw_command_ru: &str) -> Result<ParsedCommandInten
         }
     }
 
-    // 5. P2P-переводы по русским/узбекским алиасам, номеру телефона (+998...), карте (*4911) или банку
     for verb in ["скинь ", "скин ", "переведи ", "перевиди ", "отправь ", "пополни "] {
         if let Some(rest) = lower.strip_prefix(verb) {
             if let Some(recipient) = extract_transfer_recipient_enhanced(cleaned, rest) {
@@ -706,8 +856,6 @@ fn extract_goal_target_ru(lower: &str) -> String {
     "копилку".to_string()
 }
 
-/// Формирует предложение транзакции (`PendingTransaction`) или отчёт о расходах по русской команде (F0.6).
-/// НЕ исполняет платёж напрямую — исполнение возможно только через `confirm_and_execute_tx`.
 pub fn propose_from_command_ru(
     conn: &Connection,
     configs: &AppConfigs,
@@ -860,8 +1008,6 @@ pub fn propose_from_command_ru(
     }
 }
 
-/// Разбирает уже полученный ответ Tier 1 LLM или возвращает уточняющий вопрос,
-/// не повторяя проверку Tier 0.
 pub fn resolve_tier1_result_ru(
     conn: &Connection,
     configs: &AppConfigs,
@@ -871,6 +1017,12 @@ pub fn resolve_tier1_result_ru(
     now_ts: i64,
     tier1_result: Option<(&str, &str, u32)>,
 ) -> Result<CommandProposal, CoreError> {
+    if let Some((reason, question_ru)) = check_blocked_payment_request_ru(raw_command_ru) {
+        return Ok(CommandProposal::NeedsClarification {
+            question_ru,
+            reason,
+        });
+    }
     let Some((model_id, raw_json, latency_ms)) = tier1_result else {
         return Ok(CommandProposal::NeedsClarification {
             question_ru: clarify_missing_parts_ru(raw_command_ru),
@@ -910,8 +1062,6 @@ fn classify_clarification_reason(raw_command_ru: &str, question_ru: &str) -> Cla
     }
 }
 
-/// Каскад разбора команд с возвратом `CommandProposal` (§2.5, F4.3, F6.4):
-/// Tier 0 -> (при неудаче и наличии активного LLM-бэкенда) Tier 1 (валидатор tool/v2) -> `NeedsClarification`.
 #[allow(clippy::type_complexity)]
 pub fn propose_command_cascade_ru(
     conn: &Connection,
@@ -932,6 +1082,12 @@ pub fn propose_command_cascade_ru(
     let (intent, tier) = match parse_command_tier0_ru(raw_command_ru) {
         Ok(i) => (i, ParseTier::Tier0),
         Err(_) => {
+            if let Some((reason, question_ru)) = check_blocked_payment_request_ru(raw_command_ru) {
+                return Ok(CommandProposal::NeedsClarification {
+                    question_ru,
+                    reason,
+                });
+            }
             if let Some((model_id, infer_fn)) = tier1_infer {
                 match infer_fn(raw_command_ru) {
                     Ok((raw_json, latency_ms)) => {
@@ -979,7 +1135,6 @@ pub fn propose_command_cascade_ru(
     )
 }
 
-/// Прямой разбор текста команды или сообщения исключительно через Tier 1 LLM.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn propose_command_tier1_only_ru(
     conn: &Connection,
@@ -995,6 +1150,13 @@ pub fn propose_command_tier1_only_ru(
         return Ok(CommandProposal::NeedsClarification {
             question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
             reason: ClarificationReason::PolicyBlocked,
+        });
+    }
+
+    if let Some((reason, question_ru)) = check_blocked_payment_request_ru(raw_command_ru) {
+        return Ok(CommandProposal::NeedsClarification {
+            question_ru,
+            reason,
         });
     }
 
@@ -1025,8 +1187,6 @@ pub fn propose_command_tier1_only_ru(
     }
 }
 
-// Only the original command (including a supplied message header) can identify
-// the recipient. Model output alone is not evidence for selecting a contact.
 fn recipient_supported_by_input(
     conn: &Connection,
     raw: &str,
@@ -1035,7 +1195,6 @@ fn recipient_supported_by_input(
     use crate::contacts::{normalize_ru_alias, resolve_recipient_by_alias};
     let recipient = match resolve_recipient_by_alias(conn, proposed) {
         Ok(contact) => contact,
-        // Preserve the existing contact picker. It cannot create a pending transfer.
         Err(CoreError::DisambiguationRequired { .. }) => return Ok(true),
         Err(CoreError::RecipientNotFound { .. }) => return Ok(false),
         Err(err) => return Err(err),
@@ -1054,7 +1213,6 @@ fn recipient_supported_by_input(
             mentions.entry(alias).or_default().push(row.get(1)?);
         }
     }
-    // A shared alias ("brother") needs a second, specific mention ("Rustam").
     Ok(mentions.values().any(|ids| ids.len() == 1)
         && mentions.values().all(|ids| ids.contains(&recipient.contact_id)))
 }
@@ -1070,6 +1228,24 @@ pub fn resolve_intent_to_proposal_ru(
     intent: ParsedCommandIntent,
     tier: ParseTier,
 ) -> Result<CommandProposal, CoreError> {
+    let is_payment_intent = matches!(
+        intent,
+        ParsedCommandIntent::Transfer { .. } | ParsedCommandIntent::PayBill { .. }
+    );
+    #[cfg(feature = "experimental")]
+    let is_payment_intent = is_payment_intent
+        || matches!(
+            intent,
+            ParsedCommandIntent::SaveToGoal { .. } | ParsedCommandIntent::Invest { .. }
+        );
+    if is_payment_intent {
+        if let Some((reason, question_ru)) = check_blocked_payment_request_ru(raw_command_ru) {
+            return Ok(CommandProposal::NeedsClarification {
+                question_ru,
+                reason,
+            });
+        }
+    }
     if let (ParseTier::Tier1 { .. }, ParsedCommandIntent::Transfer { recipient_alias_ru, .. }) =
         (&tier, &intent)
     {

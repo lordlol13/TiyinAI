@@ -24,7 +24,7 @@ fn open_mem_storage() -> EncryptedStorage {
 
 #[test]
 fn compute_next_due_at_handles_same_month_next_month_and_february_clamp() {
-    let tz = 18_000; // UTC+5 Tashkent
+    let tz = 18_000;
     let jan_10 = Utc.with_ymd_and_hms(2025, 1, 10, 10, 0, 0).unwrap().timestamp();
     let due_15 = compute_next_due_at(15, jan_10, tz).expect("jan 15");
     assert_eq!(
@@ -150,7 +150,6 @@ fn evaluate_deterministic_triggers_emits_bill_due_soon_card_without_duplicates()
     assert_eq!(created[0].trigger_ref_id.as_deref(), Some(bill.id.as_str()));
     assert_eq!(created[0].status, "ACTIVE");
 
-    // Second evaluation at same timestamp must not emit duplicate card
     let second = evaluate_deterministic_triggers(storage.conn(), &cfg.limits, "", now_ts + 60)
         .expect("second evaluate");
     assert!(second.is_empty());

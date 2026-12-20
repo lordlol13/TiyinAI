@@ -135,7 +135,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
     }
   }, []);
 
-  // Reset cleanly to Beat 4A Stage 1 whenever Step 4 opens
   useEffect(() => {
     if (active && !prevActiveRef.current) {
       clearTimers();
@@ -158,7 +157,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
     prevActiveRef.current = active;
   }, [active, clearTimers, onResetPinScratch]);
 
-  // Sync hero scratch-off 3D coin stage & silver foil canvas with Beat 4A lifecycle
   const isBeat4A = active && beat === 'pin';
   const isBeat4B = active && beat === 'permissions';
 
@@ -174,14 +172,11 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
   }, [clearTimers, onPinBeatActiveChange]);
 
   const finishCoinRevealAndTransition = useCallback(() => {
-    // 1. Trigger golden specular sheen sweep, micro-hop (1.0 -> 1.08 -> 1.0) & warm brass chime
     onTriggerPinReveal();
 
-    // 2. Hold 320ms to admire the gleaming uncovered gold coin, then smoothly transition into Beat 4B
     holdTimerRef.current = window.setTimeout(() => {
       holdTimerRef.current = null;
       setPinExiting(true);
-      // Immediately start gliding coin back up to compact 44px header as Beat 4A exits
       onPinBeatActiveChange(false);
 
       exitTimerRef.current = window.setTimeout(() => {
@@ -201,10 +196,9 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
       leatherFoley.unlock();
 
       if (pinStageRef.current === 1) {
-        // ===== STAGE 1: Create 4-digit PIN ("Задайте код-пароль") =====
         const cur = firstPinRef.current;
         if (cur.length >= 4) return;
-        const strokeIndex = cur.length; // 0..3
+        const strokeIndex = cur.length;
         const next = cur + digit;
         firstPinRef.current = next;
         setFirstPin(next);
@@ -214,12 +208,10 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           lockedRef.current = true;
           clearTimers();
 
-          // Wait for the 4th double-stroke (~235ms) to finish uncovering 100% of the gold coin
           strokeFinishTimerRef.current = window.setTimeout(() => {
             strokeFinishTimerRef.current = null;
             onTriggerPinReveal();
 
-            // Hold gleaming uncovered gold coin for 260ms, then 180-deg Y-flip (340ms) with mid-flip silver re-coat
             stageHoldTimerRef.current = window.setTimeout(() => {
               stageHoldTimerRef.current = null;
               pinStageRef.current = 2;
@@ -228,7 +220,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               setConfirmPin('');
               onTriggerPinStageFlip();
 
-              // Unlock keypad smoothly right after the 340ms 180-deg Y-flip finishes
               flipUnlockTimerRef.current = window.setTimeout(() => {
                 flipUnlockTimerRef.current = null;
                 lockedRef.current = false;
@@ -239,14 +230,12 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
         return;
       }
 
-      // ===== STAGE 2: Confirm 4-digit PIN ("Повторите код-пароль") =====
       const curConfirm = confirmPinRef.current;
       if (curConfirm.length >= 4) return;
       const idx = curConfirm.length;
       const expectedDigit = firstPinRef.current[idx];
 
       if (digit === expectedDigit) {
-        // Digit matches -> scratch off next 25% with falling metallic shavings
         const nextConfirm = curConfirm + digit;
         confirmPinRef.current = nextConfirm;
         setConfirmPin(nextConfirm);
@@ -256,14 +245,12 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           lockedRef.current = true;
           clearTimers();
           onPinCodeChange(nextConfirm);
-          // Wait for 4th stroke (~235ms) to clear completely, then fire golden sheen + micro-hop -> Beat 4B
           strokeFinishTimerRef.current = window.setTimeout(() => {
             strokeFinishTimerRef.current = null;
             finishCoinRevealAndTransition();
           }, 235);
         }
       } else {
-        // WRONG DIGIT -> Immediately lock keypad (~850ms) and trigger "Fall Into the Hollow" Reset!
         lockedRef.current = true;
         clearTimers();
         const sid = mismatchSessionRef.current;
@@ -327,7 +314,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
       setActiveBioPulse(kind);
       onPinCodeChange(`biometric:${kind}`);
 
-      // Automatic rapid 4-stroke Biometric Mega-Scratch flurry (~420ms), advancing straight to Beat 4B without Stage 2
       onTriggerBiometricMegaScratch(() => {
         finishCoinRevealAndTransition();
       });
@@ -342,7 +328,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
     ],
   );
 
-  // Support physical keyboard typing during Beat 4A for effortless desktop testing
   useEffect(() => {
     if (!active || beat !== 'pin') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -363,7 +348,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
 
   return (
     <>
-      {/* STEP 4: Zero-Box Native 2-Beat Flow on Pure #FAFAFC White */}
       <div
         aria-hidden={!active}
         data-testid="local-setup-stage"
@@ -375,7 +359,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           active ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
-        {/* ===== BEAT 4A: 2-Stage Scratch-Off 1 Tiyin Coin + Fall Into the Hollow Reset + Biometrics ===== */}
         <div
           aria-hidden={!isBeat4A}
           data-testid="setup-beat-pin"
@@ -387,7 +370,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 : 'opacity-0 -translate-y-2 pointer-events-none'
           }`}
         >
-          {/* Centered Crossfading Title + 2 Minimal Stage Dashes + Quiet Red Mismatch Micro-Caption */}
           <div
             className={`flex flex-col items-center px-6 text-center ${
               isIos ? 'pt-[82px]' : 'pt-[68px]'
@@ -418,7 +400,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               </h1>
             </div>
 
-            {/* 2 Subtle Stage Indicator Dashes (Stage 1 ✓ Gold -> Stage 2 Active) */}
             <div
               data-testid="setup-pin-stage-indicator"
               aria-label={t('setup.pin.stepAria', { step: pinStage })}
@@ -436,7 +417,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               />
             </div>
 
-            {/* Quiet Non-Blocking Red Micro-Caption on Stage 2 Wrong Digit (Reserved Height -> Zero Layout Shift) */}
             <div className="mt-1.5 h-[16px] flex items-center justify-center">
               <p
                 data-testid="setup-pin-mismatch-caption"
@@ -452,7 +432,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
             </div>
           </div>
 
-          {/* Spacious, Completely Borderless Native 3x4 Numeric Keypad + Fingerprint (Bottom-Left) & Face ID Pill Below 0 */}
           <div className={`px-7 ${isIos ? 'pb-[clamp(24px,3.6dvh,38px)]' : 'pb-[clamp(20px,3.2dvh,34px)]'}`}>
             <div className="mx-auto grid max-w-[288px] grid-cols-3 gap-x-5 gap-y-[clamp(4px,1.0dvh,10px)]">
               {KEYPAD_ROWS.flat().map((digit) => (
@@ -468,7 +447,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 </button>
               ))}
 
-              {/* Row 4 Left: Fingerprint (Отпечаток) — Triggers 420ms Biometric Mega-Scratch Directly to Beat 4B */}
               <button
                 type="button"
                 data-testid="setup-fingerprint-btn"
@@ -521,7 +499,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 </svg>
               </button>
 
-              {/* Row 4 Center: 0 */}
               <button
                 type="button"
                 data-testid="setup-pin-key-0"
@@ -532,7 +509,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                 0
               </button>
 
-              {/* Row 4 Right: Backspace (Smoothly Re-Coats Most Recent Scratched Band) */}
               <button
                 type="button"
                 data-testid="setup-pin-backspace"
@@ -560,7 +536,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               </button>
             </div>
 
-            {/* Sleek Minimal Inline Monochrome Face ID Pill Directly Below the 0 Row (1-Tap Testable on Both iOS & Android) */}
             <div className="mt-2.5 flex justify-center">
               <button
                 type="button"
@@ -601,7 +576,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           </div>
         </div>
 
-        {/* ===== BEAT 4B: Minimal Borderless Permissions (Zero Boxes, Hairline Dividers Only) ===== */}
         <div
           aria-hidden={!isBeat4B}
           data-testid="setup-beat-permissions"
@@ -612,7 +586,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
           }`}
         >
           <div>
-            {/* Crisp Left-Aligned Editorial Header */}
             <div className={`px-6 ${isIos ? 'pt-[126px]' : 'pt-[114px]'}`}>
               <h1
                 data-testid="setup-permissions-title"
@@ -625,9 +598,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
               </p>
             </div>
 
-            {/* ONLY 2 Spacious, Completely Borderless Rows Separated by a Single 1px #EFEFF2 Hairline */}
             <div className="mt-8 px-6">
-              {/* Row 1: Уведомления банков */}
               <div className="flex items-center justify-between gap-4 py-4">
                 <div className="min-w-0">
                   <p className="text-[15px] leading-[20px] font-medium tracking-[-0.01em] text-[#111114]">
@@ -657,7 +628,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
 
               <div className="h-px w-full bg-[#EFEFF2]" />
 
-              {/* Row 2: Работа в фоне */}
               <div className="flex items-center justify-between gap-4 py-4">
                 <div className="min-w-0">
                   <p className="text-[15px] leading-[20px] font-medium tracking-[-0.01em] text-[#111114]">
@@ -684,7 +654,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
             </div>
           </div>
 
-          {/* Single Sleek Solid Black Bottom CTA Pill */}
           <div className="px-6 pb-8">
             <button
               type="button"
@@ -699,7 +668,6 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
         </div>
       </div>
 
-      {/* Minimal Step 5 Placeholder Completion State ("Tiyin готов" + "Повторить") */}
       <div
         aria-hidden={!completed}
         data-testid="onboarding-complete-stage"

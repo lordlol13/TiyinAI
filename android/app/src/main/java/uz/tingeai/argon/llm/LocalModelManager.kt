@@ -386,7 +386,7 @@ object LocalModelManager {
             val stat = StatFs(target.absolutePath)
             stat.availableBytes
         } catch (_: Throwable) {
-            dir.usableSpace.takeIf { it > 0L } ?: Long.MAX_VALUE
+            Long.MAX_VALUE
         }
     }
 
@@ -703,10 +703,8 @@ object LocalModelManager {
                         break
                     }
 
-                    // Checksum mismatch: move corrupt file to quarantine/ and allow 1 clean retry
                     quarantineCorruptFile(modelsDir, partFile)
                     if (attempt == 0) {
-                        // Before retry, ensure sufficient space (purge quarantine only if space is tight)
                         val retryPreflight = evaluateStoragePreflight(
                             requiredModelBytes = entry.sizeBytes,
                             existingPartialBytes = 0L,
@@ -806,10 +804,6 @@ object LocalModelManager {
         )
     }
 
-    /**
-     * Safely unpacks a `.tar.bz2` model archive into [targetDir], flattening a single top-level
-     * directory wrapper if present and rejecting any path-traversal entries.
-     */
     internal fun extractTarBz2ArchiveSafely(archiveFile: File, targetDir: File): Boolean {
         if (!archiveFile.isFile) return false
         val stagingDir = File(targetDir.parentFile, "${targetDir.name}.extract_tmp").apply {
@@ -830,7 +824,6 @@ object LocalModelManager {
                                 }
                                 if (entry.isDirectory) continue
                                 val rawName = entry.name.replace('\\', '/').trimStart('/')
-                                // Strip optional top-level archive folder (e.g. sherpa-onnx-.../model.int8.onnx -> model.int8.onnx)
                                 val relName = rawName.substringAfter('/', rawName)
                                 if (relName.isBlank() || relName.contains("..")) {
                                     throw SecurityException("Небезопасный путь в архиве модели: ${entry.name}")
@@ -1131,7 +1124,7 @@ object LocalModelManager {
             .putString(KEY_CACHED_SHA256, sha256Hex.lowercase())
             .putLong(KEY_CACHED_SIZE_BYTES, modelFile.length())
             .putLong(KEY_CACHED_LAST_MODIFIED_MS, modelFile.lastModified())
-            .commit()
+            .apply()
     }
 
     private fun clearVerifiedModelCache(context: Context) {
@@ -1140,13 +1133,9 @@ object LocalModelManager {
     }
 
     private fun clearVerifiedModelCache(prefs: SharedPreferences) {
-        prefs.edit().clear().commit()
+        prefs.edit().clear().apply()
     }
 
-    /**
-     * Создаёт системный [Intent] распознавания речи с флагом `RecognizerIntent.EXTRA_PREFER_OFFLINE = true`
-     * для минимизации отправки аудио в облако (до или в качестве фолбэка к локальному Sherpa-ONNX STT).
-     */
     fun buildOfflineSpeechIntent(
         promptRu: String,
         languageTag: String = "ru-RU"

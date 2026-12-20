@@ -118,7 +118,6 @@ export function WelcomePart1View({
   const expiryInputRef = useRef<HTMLInputElement>(null);
   const cvvInputRef = useRef<HTMLInputElement>(null);
 
-  // Live card values live purely in refs so typing NEVER triggers React re-renders
   const cardNumberRef = useRef('');
   const expiryRef = useRef('');
   const cvvRef = useRef('');
@@ -128,7 +127,6 @@ export function WelcomePart1View({
   const silentFocusRef = useRef(false);
   const cardSeqRef = useRef(0);
 
-  // Minimal React UI state — updates ONLY on platform detection, keyboard toggle, phase shift, or wallet count changes
   const [platform] = useState<DevicePlatform>(detectDevicePlatform);
   const [keyboardOpenUi, setKeyboardOpenUi] = useState(false);
   const [subtitlePhase, setSubtitlePhase] = useState<KeyboardFieldHint>('number');
@@ -153,7 +151,6 @@ export function WelcomePart1View({
     payload: FrozenCardPayload;
     slotIndex: number;
   } | null>(null);
-  // Step 3: Pure-White Monogram Tap-and-Hold Coin-Gold Liquid Blur Pulse + Release Status Pill
   const [voiceStepActive, setVoiceStepActive] = useState(false);
   const [voicePhraseIndex, setVoicePhraseIndex] = useState(0);
   const [voiceCompletedCount, setVoiceCompletedCount] = useState(0);
@@ -162,7 +159,6 @@ export function WelcomePart1View({
   const [voicePhraseExiting, setVoicePhraseExiting] = useState(false);
   const [voiceStatusPill, setVoiceStatusPill] = useState<'hidden' | 'analyzing' | 'recorded'>('hidden');
   const [aiDownloadPercent, setAiDownloadPercent] = useState(57);
-  // Step 4: Native 2-Beat PIN (Scratch-Off 1 Tiyin Coin) & Permissions
   const [localSetupActive, setLocalSetupActive] = useState(false);
   const [isPinScratchActive, setIsPinScratchActive] = useState(false);
   const [setupPinCode, setSetupPinCode] = useState<string | null>(null);
@@ -207,7 +203,6 @@ export function WelcomePart1View({
         }
       })
       .catch(() => {
-        // Server check is optional during offline onboarding
       });
     return () => {
       cancelled = true;
@@ -280,7 +275,6 @@ export function WelcomePart1View({
 
   const hasWalletCards = addedCards.length >= 1;
   const isPostWalletStep = voiceStepActive || localSetupActive || onboardingComplete;
-  // Smoothly clears (220ms) the exact instant the card flips back to front & keyboard slides down
   const isWalletBlurred =
     hasWalletCards &&
     !inspectMode &&
@@ -312,7 +306,6 @@ export function WelcomePart1View({
     sceneRef.current?.setPinScratchStage(isPinScratchActive);
   }, [isPinScratchActive]);
 
-  // Smooth non-blocking background AI download progression (57% -> 100% across Step 3 & Step 4)
   useEffect(() => {
     if ((!voiceStepActive && !localSetupActive) || aiDownloadPercent >= 100) return;
     const id = window.setInterval(() => {
@@ -329,7 +322,6 @@ export function WelcomePart1View({
     setSplashStage(next);
   }, []);
 
-  // Beat 5 (t = 0.92s): Restore header opacity to 1.0 & launch fresh blank card upward overlapping wallet rebound
   const handleFlightOverlapReady = useCallback((payload: FrozenCardPayload) => {
     setAddedCards((prev) => (prev.some((c) => c.id === payload.id) ? prev : [payload, ...prev]));
     setIsHeaderDimmed(false);
@@ -339,7 +331,6 @@ export function WelcomePart1View({
     }
   }, []);
 
-  // Full flight completion (t = 1.05s): Clear flying flags; Continue CTA stays gated until isWalletSettled
   const handleCardSeatedInWallet = useCallback((payload: FrozenCardPayload) => {
     setAddedCards((prev) => (prev.some((c) => c.id === payload.id) ? prev : [payload, ...prev]));
     setIsHeaderDimmed(false);
@@ -467,26 +458,22 @@ export function WelcomePart1View({
     voicePointerIdRef.current = null;
     isVoiceListeningRef.current = false;
 
-    // 1. Immediately clear ambient background blur & collapse warm gold pulse back into the coin
     sceneRef.current?.setVoiceListening(false);
     sceneRef.current?.setVoiceAmplitude(0);
     waveCanvasRef.current?.setListening(false);
     setIsVoiceListening(false);
 
-    // Illuminate full phrase cleanly as it enters analysis
     const curIdx = voicePhraseIndexRef.current;
     const totalWords = VOICE_KARAOKE_WORDS[curIdx]?.length ?? 4;
     voiceIlluminatedWordsRef.current = totalWords;
     setVoiceIlluminatedWords(totalWords);
 
-    // 2. Morph/reveal compact status pill right beneath coin: "Анализ голоса…" (420ms)
     setVoiceStatusPill('analyzing');
 
     voiceAnalyzeTimerRef.current = window.setTimeout(() => {
       voiceAnalyzeTimerRef.current = null;
       if (voiceSessionRef.current !== sid) return;
 
-      // 3. Snap cleanly to "✓ Записано" (340ms) + crisp 360° celebratory coin flip
       const nextCompleted = Math.min(VOICE_ENROLLMENT_PHRASES.length, curIdx + 1);
       voiceCompletedCountRef.current = nextCompleted;
       setVoiceCompletedCount(nextCompleted);
@@ -499,7 +486,6 @@ export function WelcomePart1View({
         voiceRecordedTimerRef.current = null;
         if (voiceSessionRef.current !== sid) return;
 
-        // 4. Dismiss status pill & stagger-slide next phrase cleanly (resetting all hold/pointer refs)
         setVoiceStatusPill('hidden');
 
         if (nextCompleted < VOICE_ENROLLMENT_PHRASES.length) {
@@ -519,7 +505,6 @@ export function WelcomePart1View({
             setVoicePhraseExiting(false);
           }, VOICE_PHRASE_SWAP_MS);
         } else {
-          // Phrase 3 completed: lock title to "Голос сохранён" & slide up solid black "Продолжить" pill
           voiceIlluminatedWordsRef.current = 0;
           voiceHoldActiveRef.current = false;
           voicePointerIdRef.current = null;
@@ -575,7 +560,6 @@ export function WelcomePart1View({
       void startVoiceMonitor(
         (frame) => {
           if (voiceSessionRef.current !== sid) return;
-          // Zero per-frame React re-renders: drive 2D Warm Coin-Gold Liquid Blur Pulse & 3D coin directly via refs
           waveCanvasRef.current?.pushAudioFrame(frame);
           sceneRef.current?.setVoiceAmplitude(
             frame.amplitude,
@@ -608,7 +592,6 @@ export function WelcomePart1View({
             setVoiceIlluminatedWords(targetWords);
           }
 
-          // Auto-complete cleanly once the entire phrase has finished while holding
           if (
             voiceSpeechAccMsRef.current >=
             VOICE_PHRASE_SPEAK_MS + VOICE_PHRASE_HOLD_AFTER_WORDS_MS
@@ -650,7 +633,6 @@ export function WelcomePart1View({
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
-        // Ignore capture errors on synthetic pointers
       }
       voicePointerIdRef.current = e.pointerId;
       beginVoicePhraseHold(false);
@@ -668,7 +650,6 @@ export function WelcomePart1View({
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
       } catch {
-        // Ignore release errors
       }
       voicePointerIdRef.current = null;
       window.setTimeout(() => {
@@ -688,7 +669,6 @@ export function WelcomePart1View({
       if (heldMs >= VOICE_MIN_HOLD_MS) {
         finishVoicePhraseCapture();
       } else {
-        // Brief-tap 1.8s auto-hold fallback so clicking quickly still flows cleanly through listening & pill morph
         const sid = voiceSessionRef.current;
         const remainingMs = Math.max(220, VOICE_AUTO_HOLD_FALLBACK_MS - heldMs);
         if (voiceAutoHoldTimerRef.current !== null) {
@@ -715,7 +695,6 @@ export function WelcomePart1View({
           e.currentTarget.releasePointerCapture(e.pointerId);
         }
       } catch {
-        // Ignore release errors
       }
       voicePointerIdRef.current = null;
       window.setTimeout(() => {
@@ -736,7 +715,6 @@ export function WelcomePart1View({
   );
 
   const handleHeroCoinClick = useCallback(() => {
-    // Support keyboard Enter/Space activation with 1.8s auto-hold fallback without double-triggering pointerdown
     if (voiceHandledPointerDownRef.current) {
       voiceHandledPointerDownRef.current = false;
       return;
@@ -819,7 +797,6 @@ export function WelcomePart1View({
 
   const handlePinStageFlip = useCallback(() => {
     sceneRef.current?.triggerPinStageFlip(() => {
-      // Mid-flip (90 deg edge-on): freshly re-coat the coin in 100% intact matte silver foil for Stage 2
       scratchCanvasRef.current?.reset();
     });
   }, []);
@@ -827,7 +804,6 @@ export function WelcomePart1View({
   const handlePinMismatchHollow = useCallback((onComplete: () => void) => {
     sceneRef.current?.triggerPinMismatchHollow(
       () => {
-        // While coin is hidden inside the closing hollow: reset foil to 100% intact matte silver
         scratchCanvasRef.current?.reset();
       },
       onComplete,
@@ -865,7 +841,6 @@ export function WelcomePart1View({
     }, 240);
   }, [stopVoiceCapture]);
 
-  // Monotonic session ID + single timer registry to guarantee zero timer collisions or double-resets
   const demoSessionIdRef = useRef(0);
   const timersRef = useRef<number[]>([]);
 
@@ -1043,7 +1018,6 @@ export function WelcomePart1View({
 
   const dismissKeyboard = useCallback(() => {
     if (isFlippedRef.current && keyboardOpenRef.current) {
-      // Complete 180-deg flip back to front face FIRST while still lifted, THEN dismiss keyboard & dock
       const sid = demoSessionIdRef.current;
       setFlipped(false);
       setActiveField(null);
@@ -1062,8 +1036,6 @@ export function WelcomePart1View({
     dismissKeyboardImmediately();
   }, [dismissKeyboardImmediately, scheduleForSession, setActiveField, setFlipped, setKeyboardOpen]);
 
-  // On initial rise-from-bottom completion, keep card docked flush at bottom with keypad CLOSED
-  // so the wallet trust cue & "Войти в кошелёк →" pill remain visible immediately on startup.
   const handleAppearComplete = useCallback(() => {
     setActiveField('number');
     setKeyboardOpen(false);
@@ -1127,11 +1099,9 @@ export function WelcomePart1View({
       setIsCardSubmitting(true);
       setIsWalletSettled(false);
 
-      // 1. Hold 380ms on completed back face so the 3rd CVV digit is clearly visible
       scheduleForSession(
         sid,
         () => {
-          // 2. Simultaneously flip 180-deg back to front, slide keyboard down, and clear depth-of-field blur
           setFlipped(false);
           setKeyboardOpen(false);
           setActiveField(null);
@@ -1143,7 +1113,6 @@ export function WelcomePart1View({
         380,
       );
 
-      // 3. The instant front flip finishes (+420ms), hand off seamlessly from Top Canvas (z-30) to Bottom Wallet Canvas (z-10)!
       scheduleForSession(
         sid,
         () => {
@@ -1160,7 +1129,6 @@ export function WelcomePart1View({
         380 + 420,
       );
 
-      // 4. Persist card into ArgonCore in parallel
       void addUserCardApi({
         raw_pan: completedNumber,
         initial_balance_tiyin: 0,
@@ -1225,7 +1193,6 @@ export function WelcomePart1View({
     }
   };
 
-  // Interactive on-screen iOS & Android numeric keypad handlers
   const handleVirtualDigit = useCallback(
     (digit: string) => {
       leatherFoley.unlock();
@@ -1451,10 +1418,8 @@ export function WelcomePart1View({
         'data-onboarding-complete': onboardingComplete ? '1' : '0',
       }}
     >
-      {/* Onboarding 3D WebGL & 2D Canvas Layers — unmounted automatically once in Main App to free GPU VRAM */}
       {!onboardingComplete && (
             <>
-              {/* LAYER 1: Background Wallet WebGL Canvas (On-Demand 60 FPS + Direct 3D Inspect Raycasting) */}
               <WalletBackdropScene3D
                 ref={walletSceneRef}
                 initialPlatform={platform}
@@ -1468,7 +1433,6 @@ export function WelcomePart1View({
                 onCardRestored={handleCardRestoredToWallet}
               />
 
-              {/* LAYER 2 (z-20): Zero-Cost Solid Translucent Scrim */}
               <div
                 aria-hidden="true"
                 data-testid="wallet-blur-veil"
@@ -1477,20 +1441,17 @@ export function WelcomePart1View({
                 }`}
               />
 
-              {/* LAYER 2.5 (z-[25]): 60 FPS Audio-Reactive Wave Visualizer Directly Behind 3D Hero Coin */}
               <VoiceWaveVisualizerCanvas
                 ref={waveCanvasRef}
                 active={voiceStepActive}
                 coinAnchorRef={coinAnchorRef}
               />
 
-              {/* LAYER 2.6 (z-[26]): Precision 8-Blade Mechanical Iris Aperture & Obsidian Vault Pit */}
               <IrisApertureBackdropCanvas
                 active={isPinScratchActive}
                 coinAnchorRef={coinAnchorRef}
               />
 
-              {/* LAYER 3 (z-30): Foreground Active Card & 1 Tiyin Coin WebGL Canvas */}
               <DockedCardScene3D
                 ref={sceneRef}
                 initialPlatform={platform}
@@ -1500,7 +1461,6 @@ export function WelcomePart1View({
                 onSplashStageChange={handleSplashStageChange}
               />
 
-              {/* LAYER 3.4 (z-[34]): HiDPI Silver-Platinum Scratch-Off Foil */}
               <CoinScratchOverlayCanvas
                 ref={scratchCanvasRef}
                 active={isPinScratchActive}
@@ -1509,7 +1469,6 @@ export function WelcomePart1View({
             </>
           )}
 
-          {/* Tap-to-Dismiss Background Layer Above the Card (Disabled in Inspect, Voice & Setup Modes) */}
           <div
             onClick={handleEmptyBackdropClick}
             className={`absolute inset-x-0 top-0 z-[32] transition-all duration-[280ms] ${
@@ -1517,7 +1476,6 @@ export function WelcomePart1View({
             } ${headerReady && !inspectMode && !isPostWalletStep ? 'pointer-events-auto' : 'pointer-events-none'}`}
           />
 
-          {/* Interactive Invisible Tap Hitbox Aligned Pixel-Perfectly to the Docked 3D 1 Tiyin Header Coin */}
           {headerReady && !voiceStepActive && !isPinScratchActive && !onboardingComplete && (
             <button
               type="button"
@@ -1543,7 +1501,6 @@ export function WelcomePart1View({
             />
           )}
 
-          {/* Crisp Russian Welcome Header — Symmetrical & Unclipped Typography (Hidden smoothly in Steps 3 & 4) */}
           <div
             onClick={inspectMode || isPostWalletStep ? undefined : handleEmptyBackdropClick}
             aria-hidden={!headerReady || isPostWalletStep}
@@ -1589,7 +1546,6 @@ export function WelcomePart1View({
             )}
           </div>
 
-          {/* Empty-State On-Device Trust Cue + Optional Enter Existing Wallet CTA */}
           <div
             aria-hidden={!showEmptyTrustCue}
             data-testid="empty-trust-cue"
@@ -1650,7 +1606,6 @@ export function WelcomePart1View({
             </div>
           )}
 
-          {/* Interactive Hitbox Directly Over the Resting 3D Leather Wallet (Enters Spatial 3D Fan-Out Inspect Mode) */}
           {showWalletTapHitbox && (
             <button
               type="button"
@@ -1661,7 +1616,6 @@ export function WelcomePart1View({
             />
           )}
 
-          {/* Subtle Wallet Tap Hint — Shown ONLY until user opens 3D Inspect Mode once */}
           <div
             aria-hidden={!showWalletTapHint}
             data-testid="wallet-first-hint"
@@ -1674,7 +1628,6 @@ export function WelcomePart1View({
             </span>
           </div>
 
-          {/* Minimalist Monochrome Continue Pill — Hidden until flight AND wallet settle are 100% finished */}
           <div
             aria-hidden={!showContinuePill}
             className={`absolute inset-x-0 bottom-[30.4%] z-[35] flex justify-center pointer-events-none transition-all duration-200 ease-out ${
@@ -1694,7 +1647,6 @@ export function WelcomePart1View({
             </button>
           </div>
 
-          {/* Spatial Inspect Mode: Pulled-Out Card Minimal Floating Swipe Cue (Zero Buttons/Pop-Ups!) */}
           <div
             aria-hidden={!showPulledControls}
             data-testid="pulled-card-controls"
@@ -1712,7 +1664,6 @@ export function WelcomePart1View({
             </span>
           </div>
 
-          {/* Spatial Inspect Mode: Clean Bottom Floating "Готово" Pill */}
           <div
             aria-hidden={!showInspectDonePill}
             className={`absolute inset-x-0 bottom-[34px] z-[40] flex justify-center pointer-events-none transition-all duration-200 ease-out ${
@@ -1732,7 +1683,6 @@ export function WelcomePart1View({
             </button>
           </div>
 
-          {/* Non-Blocking 3.5-Second "Fly-Back" Undo Pill (Zero Confirmation Pop-Ups!) */}
           <div
             aria-hidden={!showUndoPill}
             data-testid="undo-delete-pill-wrap"
@@ -1761,7 +1711,6 @@ export function WelcomePart1View({
             </button>
           </div>
 
-          {/* Direct-On-Card Invisible Interactive Hit Zones (Tracks Card Position Between Docked & Lifted!) */}
           <div
             onClick={handleFrontCardSurfaceClick}
             style={{ aspectRatio: '3.424 / 2.16' }}
@@ -1769,7 +1718,6 @@ export function WelcomePart1View({
               keyboardOpenUi ? `${kbLiftBottomClass} w-[89%]` : 'bottom-0 w-full'
             } ${isFlippedUi || isCardFlying || inspectMode || isPostWalletStep ? 'pointer-events-none' : 'pointer-events-auto'}`}
           >
-            {/* 16-Digit Card Number Direct Hit Zone (aligned to y = 58%) */}
             <input
               ref={numberInputRef}
               type="text"
@@ -1797,7 +1745,6 @@ export function WelcomePart1View({
               className="absolute top-[48%] left-[4%] h-[20%] w-[92%] bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent cursor-text"
             />
 
-            {/* MM/YY Expiry Direct Hit Zone (aligned to x = 10%, y = 77%) */}
             <input
               ref={expiryInputRef}
               type="text"
@@ -1827,7 +1774,6 @@ export function WelcomePart1View({
             />
           </div>
 
-          {/* Back Face CVV Direct Hit Zone (Tracks Flipped Card Position Above Keyboard or Docked) */}
           <div
             onClick={() => focusCvvField(true)}
             style={{ aspectRatio: '3.424 / 2.16' }}
@@ -1865,7 +1811,6 @@ export function WelcomePart1View({
             />
           </div>
 
-          {/* Native Interactive OS Numeric Keyboard — unmounted once in Main App */}
           {!onboardingComplete && (
             <NativeNumericKeyboard
               platform={platform}
@@ -1882,7 +1827,6 @@ export function WelcomePart1View({
             />
           )}
 
-          {/* Bottom Safe-Area System Gesture Bar (Desktop preview only) */}
           {!isNativeAndroid && (isIos ? (
             <div
               aria-hidden="true"
@@ -1895,7 +1839,6 @@ export function WelcomePart1View({
             />
           ))}
 
-          {/* STEP 3: Pure-White Monogram Tap-and-Hold Coin-Gold Liquid Blur Pulse + Release Status Pill */}
           <div
             aria-hidden={!voiceStepActive}
             data-testid="voice-enrollment-stage"
@@ -1903,7 +1846,6 @@ export function WelcomePart1View({
               voiceStepActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-[10px]'
             }`}
           >
-            {/* Top Ambient Header & Coin-Gold Progress Bar — Softly Blurs into Calm White Ambient Layer While Held */}
             <div
               data-testid="voice-ambient-layer"
               className={`absolute inset-x-0 top-0 pointer-events-none transition-all duration-[300ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -1912,7 +1854,6 @@ export function WelcomePart1View({
                   : 'blur-0 opacity-100 scale-100'
               }`}
             >
-              {/* 1. Monotonous Coin-Gold Animated Gradient Progress Line (57% -> 100%, ZERO End Cursor) */}
               <div
                 className={`absolute inset-x-0 flex justify-center ${
                   isIos ? 'top-[62px]' : 'top-[48px]'
@@ -1942,7 +1883,6 @@ export function WelcomePart1View({
                 </div>
               </div>
 
-              {/* 2. Top Title + 3 Minimal Thin Step Dashes */}
               <div
                 className={`flex flex-col items-center px-6 text-center ${
                   isIos ? 'pt-[92px]' : 'pt-[76px]'
@@ -1975,9 +1915,6 @@ export function WelcomePart1View({
               </div>
             </div>
 
-            {/* ===== 100% SHARP FOREGROUND FOCUS LAYER (Fixed Live Phrase + 3D Coin Hold + Compact Release Pill) ===== */}
-
-            {/* 3. Fixed-Position Live Transcribed Text Directly Above the 1 Tiyin Coin */}
             <div
               aria-live="polite"
               data-testid="voice-prompt-phrase"
@@ -2015,7 +1952,6 @@ export function WelcomePart1View({
               </p>
             </div>
 
-            {/* 4. Direct Tap-and-Hold Coin Trigger (3D 1 Tiyin Coin IS the Hold Button — Zero Mic Button) */}
             {voiceStepActive && (
               <button
                 type="button"
@@ -2035,7 +1971,6 @@ export function WelcomePart1View({
               />
             )}
 
-            {/* 5. Release → Compact Status Pill Morph Right Beneath the 1 Tiyin Coin */}
             <div
               aria-live="polite"
               className="absolute inset-x-0 top-[61.5%] flex justify-center px-6 pointer-events-none"
@@ -2090,7 +2025,6 @@ export function WelcomePart1View({
               </div>
             </div>
 
-            {/* 6. Single Sleek Solid Black "Продолжить" Pill + Subtle Skip Link */}
             <div className="absolute inset-x-0 bottom-[36px] flex flex-col items-center gap-2.5 px-6">
               <button
                 type="button"
@@ -2118,7 +2052,6 @@ export function WelcomePart1View({
             </div>
           </div>
 
-          {/* STEP 4: Zero-Box Native 2-Beat PIN (Scratch-Off 1 Tiyin Coin) & Permissions */}
           {!onboardingComplete && (
             <LocalSetupStep4
               active={localSetupActive}

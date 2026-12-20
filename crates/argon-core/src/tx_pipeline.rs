@@ -29,8 +29,6 @@ fn ct_eq_str(a: &str, b: &str) -> bool {
     a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
 }
 
-/// Однозначная сериализация с префиксами длины каждого поля (п. 3).
-/// Исключает коллизии склейки строк.
 pub fn compute_canonical_payload_hash(
     id: &str,
     source_card_id: &str,
@@ -133,8 +131,6 @@ pub fn create_pending_tx_direct(
     let currency = "UZS".to_string();
     let expires_at = now_ts + limits.pending_tx_ttl_secs;
 
-    // Любая сумма выше лимита ИЛИ любой перевод кроме мелкой голосовой команды
-    // строго требует системной биометрии смартфона / кнопки с подписью.
     let requires_biometric =
         amount_tiyin > limits.voice_confirm_limit_tiyin || origin != TxOrigin::Voice;
 
@@ -212,12 +208,6 @@ fn row_to_pending_tx(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingTransacti
     })
 }
 
-/// Idempotent variant of [`create_transfer_proposal_by_contact_id`] for one user attempt.
-///
-/// The first call with a given `client_request_id` creates the pending transfer; any later call with
-/// the same key and the same card, recipient and amount returns that same row in whatever status it
-/// has reached (awaiting confirmation, executed, handed off, cancelled, expired), so a retry after a
-/// timeout can never create a second transfer. The same key with different parameters is rejected.
 #[allow(clippy::too_many_arguments)]
 pub fn create_transfer_proposal_by_contact_id_idempotent(
     conn: &Connection,
@@ -237,7 +227,6 @@ pub fn create_transfer_proposal_by_contact_id_idempotent(
         });
     }
 
-    // Lookup and insert share one transaction; ArgonCore also serialises all calls on its DB mutex.
     let tx = conn.unchecked_transaction()?;
     let existing = tx
         .query_row(
@@ -280,8 +269,6 @@ pub fn create_transfer_proposal_by_contact_id_idempotent(
     Ok(created)
 }
 
-/// Rebuilds the receipt of an executed transfer from its ledger row (`pending_tx:<id>`), so a retried
-/// request can report the original result. `new_balance_tiyin` is the card's current balance.
 pub fn get_executed_receipt(
     conn: &Connection,
     pending_tx_id: &str,
@@ -338,7 +325,6 @@ pub fn get_pending_tx(conn: &Connection, pending_tx_id: &str) -> Result<PendingT
     query_pending_tx_by_id(conn, pending_tx_id)
 }
 
-/// Регистрирует публичный ключ подтверждения ECDSA P-256 (DER SPKI или SEC1) в `app_meta` (Q5 / F4.8).
 pub fn register_confirmation_public_key(
     conn: &Connection,
     public_key_der: &[u8],
@@ -352,8 +338,6 @@ pub fn register_confirmation_public_key(
     Ok(())
 }
 
-/// Регистрирует отдельный публичный ключ биометрического подтверждения ECDSA P-256 (в hex DER SPKI или SEC1)
-/// в `app_meta` (`confirmation_bio_pubkey_der_hex`), не перезаписывая стандартный ключ кнопки.
 pub fn register_biometric_confirmation_pubkey_hex(
     conn: &Connection,
     pubkey_der_hex: &str,
@@ -369,7 +353,6 @@ pub fn register_biometric_confirmation_pubkey_hex(
     Ok(())
 }
 
-/// Читает DER-ключ подтверждения из слота `app_meta`; отсутствующий или повреждённый слот → `None`.
 fn load_confirmation_pubkey(conn: &Connection, slot_key: &str) -> Result<Option<Vec<u8>>, CoreError> {
     let raw: Option<String> = conn
         .query_row(
@@ -404,8 +387,6 @@ pub fn cancel_pending_tx(conn: &Connection, pending_tx_id: &str) -> Result<(), C
         "UPDATE pending_transactions SET status = 'CANCELLED' WHERE id = ?1",
         params![pending_tx_id],
     )?;
-    // Если платёж был инициирован карточкой чата (BILL_DUE_SOON / NEW_BILL_DETECTED),
-    // возвращаем карточку в статус ACTIVE, чтобы отменённый счёт оставался доступным.
     tx.execute(
         "UPDATE chat_items
          SET status = 'ACTIVE', pending_tx_id = NULL
@@ -479,7 +460,6 @@ fn verify_pending_tx_for_confirmation(
         return Err(CoreError::InvalidAmount);
     }
 
-    // Пересчитываем канонический payload_hash и requires_biometric в Rust, не доверяя UI (T0.13)
     let expected_hash = compute_canonical_payload_hash(
         &row.id,
         &row.source_card_id,
@@ -492,8 +472,6 @@ fn verify_pending_tx_for_confirmation(
         return Err(CoreError::PayloadHashMismatch);
     }
 
-    // Сверх лимита принимается только подпись ключа с обязательной аутентификацией пользователя
-    // (биометрический слот). Кнопочный стандартный ключ допустим только в пределах лимита (I-03/I-04).
     let above_limit = row.amount_tiyin > limits.voice_confirm_limit_tiyin;
     let must_use_biometric = row.requires_biometric || above_limit;
 
@@ -519,9 +497,6 @@ fn verify_pending_tx_for_confirmation(
             if sig_trimmed.is_empty() || ct_eq_str(sig_trimmed, "keystore_fallback_sig") {
                 return Err(CoreError::AuthProofInvalid);
             }
-            // F4.8 (Q5 = «да»): строго fail-closed проверка криптографической подписи ECDSA P-256
-            // над signed_payload_hash. В пределах лимита принимается стандартный или биометрический
-            // слот; сверх лимита — только биометрический слот, без отката на стандартный ключ.
             let sig_bytes =
                 hex::decode(sig_trimmed).map_err(|_| CoreError::AuthProofInvalid)?;
             let std_key = load_confirmation_pubkey(tx, CONFIRMATION_PUBKEY_META_KEY)?;
@@ -542,9 +517,7 @@ fn verify_pending_tx_for_confirmation(
 
             if above_limit {
                 if bool::from(bio_ok) {
-                    // Подпись биометрического слота — единственное допустимое подтверждение.
                 } else if bio_key.is_none() || bool::from(std_ok) {
-                    // Нет зарегистрированного биометрического ключа или подписано кнопочным ключом.
                     return Err(CoreError::BiometricRequired);
                 } else {
                     return Err(CoreError::AuthProofInvalid);
@@ -555,7 +528,6 @@ fn verify_pending_tx_for_confirmation(
         }
     }
 
-    // Проверяем баланс карты списания и её last4 (F0.7, T0.7)
     let (current_balance, card_last4): (i64, String) = tx
         .query_row(
             "SELECT balance_tiyin, card_last4 FROM cards WHERE id = ?1",
@@ -580,8 +552,6 @@ fn verify_pending_tx_for_confirmation(
     })
 }
 
-/// Фаза 1 подтверждения: проверяет TTL, `payload_hash`, подпись, баланс и переводит `pending_transactions`
-/// в `IN_FLIGHT` с резервированием средств до вызова внешней платёжной рельсы без удержания мьютекса БД.
 pub fn prepare_and_reserve_tx(
     conn: &mut Connection,
     limits: &EngineLimitsConfig,
@@ -606,7 +576,6 @@ pub fn prepare_and_reserve_tx(
 
     let new_balance = current_balance - row.amount_tiyin;
 
-    // Защита от двойного исполнения: переводим статус в IN_FLIGHT и резервируем баланс
     let updated = tx.execute(
         "UPDATE pending_transactions
          SET status = 'IN_FLIGHT'
@@ -629,8 +598,6 @@ pub fn prepare_and_reserve_tx(
     Ok(PreparedTransfer { row, card_last4 })
 }
 
-/// Фаза 2 подтверждения: после вызова рельсы финализирует `EXECUTED` + запись в журнал,
-/// либо откатывает резерв баланса и возвращает `pending_transactions` в `AWAITING_CONFIRMATION`.
 pub fn finalize_or_rollback_tx(
     conn: &mut Connection,
     prepared: PreparedTransfer,
@@ -641,8 +608,6 @@ pub fn finalize_or_rollback_tx(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
     if let Err(rail_err) = rail_result {
-        // Сначала атомарно переводим из IN_FLIGHT, и возвращаем резерв ТОЛЬКО если строка
-        // действительно была в IN_FLIGHT — исключает двойной возврат при гонке с crash-recovery.
         let rolled_back = tx.execute(
             "UPDATE pending_transactions
              SET status = 'AWAITING_CONFIRMATION'
@@ -771,7 +736,6 @@ fn record_confirmed_outflow_in_tx(
     Ok(ledger_tx_id)
 }
 
-/// Финализирует/продлевает дату следующего платежа для активных регулярных счетов с данным токеном.
 pub(crate) fn clamped_naive_date(year: i32, month: u32, desired_day: u32) -> NaiveDate {
     for day in (1..=desired_day.min(31)).rev() {
         if let Some(d) = NaiveDate::from_ymd_opt(year, month, day) {
@@ -830,7 +794,6 @@ fn advance_recurring_bills_on_payment(
     Ok(())
 }
 
-/// Двухфазно проверяет, резервирует и исполняет транзакцию, не удерживая блокировку БД на время I/O рельсы.
 pub fn confirm_and_execute_tx(
     conn: &mut Connection,
     limits: &EngineLimitsConfig,
@@ -849,9 +812,6 @@ pub fn confirm_and_execute_tx(
     finalize_or_rollback_tx(conn, prepared, rail_res, now_ts)
 }
 
-/// Проверяет P-256 подпись/голосовое подтверждение в SQLCipher, резервирует баланс,
-/// строит deep-link payload (`Click` / `Payme` / `Uzum`) из подтверждённой `IN_FLIGHT`-транзакции
-/// и финализирует запись в журнале. При ошибке генерации payload — атомарно откатывает резерв.
 pub fn prepare_external_handoff(
     conn: &mut Connection,
     limits: &EngineLimitsConfig,
@@ -882,9 +842,6 @@ pub fn prepare_external_handoff(
     payload_res
 }
 
-/// Подтверждает `AWAITING_CONFIRMATION` через ECDSA P-256 (или голосовое подтверждение в пределах лимита),
-/// проверяет достаточность средств (БЕЗ списания баланса до фактического уведомления банка)
-/// и переводит запись в `PENDING_HANDOFF`, возвращая `HandoffInstruction`.
 pub fn confirm_and_handoff_tx(
     conn: &mut Connection,
     limits: &EngineLimitsConfig,
@@ -932,8 +889,6 @@ pub fn confirm_and_handoff_tx(
     Ok(instruction)
 }
 
-/// Обновляет выбранный банк для открытой `PENDING_HANDOFF`-заявки (например, при выборе банка в picker-меню)
-/// и возвращает обновлённую инструкцию Smart Handoff.
 pub fn update_handoff_target_bank(
     conn: &mut Connection,
     pending_tx_id: &str,
@@ -976,11 +931,6 @@ pub fn update_handoff_target_bank(
     Ok(instruction)
 }
 
-/// Детерминированный авто-сверитель входящих банковских уведомлений о списании:
-/// - Идемпотентен по `raw_hash` (через таблицу `reconciled_notifications`) — дубликат никогда не подтверждает и не списывает повторно.
-/// - Ищет открытую `PENDING_HANDOFF` в окне 10 минут (`0 <= timestamp_ms - created_at_ms <= 600_000`) с точным совпадением `amount_uzs`
-///   и совместимым банком (или wildcard / выбором другого банка пользователем).
-/// - Атомарно переводит `PENDING_HANDOFF` -> `CONFIRMED`, списывает баланс карты, записывает транзакцию и сохраняет `raw_hash`.
 pub fn reconcile_incoming_notification(
     conn: &mut Connection,
     bank: &str,
@@ -1115,7 +1065,6 @@ pub fn reconcile_incoming_notification(
     })
 }
 
-/// Помечает неподтверждённые `PENDING_HANDOFF` заявки старше 15 минут (900 000 мс) как `EXPIRED`.
 pub fn expire_stale_pending_transfers(conn: &mut Connection, now_ms: i64) -> Result<u32, CoreError> {
     if now_ms < 0 {
         return Ok(0);
@@ -1134,9 +1083,6 @@ pub fn expire_stale_pending_transfers(conn: &mut Connection, now_ms: i64) -> Res
     Ok(u32::try_from(updated).unwrap_or(u32::MAX))
 }
 
-/// Восстанавливает транзакции, застрявшие в статусе `IN_FLIGHT` после аварийного завершения процесса:
-/// возвращает зарезервированные средства на `cards.balance_tiyin` и переводит запись
-/// в `AWAITING_CONFIRMATION` (или в `EXPIRED`, если срок `expires_at` уже истёк).
 pub fn recover_stuck_in_flight_txs(conn: &mut Connection) -> Result<usize, CoreError> {
     let now_ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1145,7 +1091,6 @@ pub fn recover_stuck_in_flight_txs(conn: &mut Connection) -> Result<usize, CoreE
     recover_stuck_in_flight_txs_at(conn, now_ts)
 }
 
-/// Детерминированный вариант восстановления `IN_FLIGHT` транзакций с явным `now_ts` (для тестов и отладки).
 pub fn recover_stuck_in_flight_txs_at(
     conn: &mut Connection,
     now_ts: i64,
@@ -1202,7 +1147,6 @@ pub fn recover_stuck_in_flight_txs_at(
     Ok(recovered)
 }
 
-/// Атомарно зачисляет входящий перевод (`INFLOW`) на выбранную карту и создаёт запись в `transactions`.
 pub fn record_incoming_transfer(
     conn: &mut Connection,
     card_id: &str,
@@ -1210,17 +1154,12 @@ pub fn record_incoming_transfer(
     amount_tiyin: i64,
     now_ts: i64,
 ) -> Result<TransactionReceipt, CoreError> {
-    // Without a dedup key the inner function always records, so `None` cannot occur.
     record_incoming_transfer_inner(conn, card_id, sender_display, amount_tiyin, now_ts, None)?
         .ok_or_else(|| CoreError::StorageError {
             reason: "Входящий перевод не записан".to_string(),
         })
 }
 
-/// Records an incoming credit captured from a notification at most once per `raw_hash`.
-/// Returns `Ok(None)` when a credit with the same `raw_hash` was already recorded, so re-posted or
-/// updated notifications cannot inflate the balance. The duplicate check and the insert run in one
-/// `IMMEDIATE` transaction, so concurrent callers cannot both pass the check.
 pub fn record_incoming_transfer_dedup(
     conn: &mut Connection,
     card_id: &str,
@@ -1354,7 +1293,6 @@ mod tests {
 
         let secret = [0x77u8; 32];
         let spki = derive_spki_for_secret(&secret).unwrap();
-        // 250 000 сум > лимита: подтверждение требует биометрического слота.
         register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki)).unwrap();
 
         let ptx = create_pending_tx_direct(
@@ -1386,7 +1324,6 @@ mod tests {
             75_000_000
         );
 
-        // Simulate crash recovery running first (refunds 25M and moves back to AWAITING_CONFIRMATION)
         let recovered = recover_stuck_in_flight_txs_at(storage.conn_mut(), now_ts + 2).unwrap();
         assert_eq!(recovered, 1);
         assert_eq!(
@@ -1394,7 +1331,6 @@ mod tests {
             100_000_000
         );
 
-        // Late rollback from failed rail call MUST NOT refund a second time
         let err = finalize_or_rollback_tx(
             storage.conn_mut(),
             prepared,
@@ -1436,7 +1372,6 @@ mod tests {
         register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&bio_spki))
             .unwrap();
 
-        // Neither slot overwrote the other
         let std_stored: String = storage
             .conn()
             .query_row(
@@ -1457,7 +1392,6 @@ mod tests {
         assert_eq!(bio_stored, hex::encode(&bio_spki));
         assert_ne!(std_stored, bio_stored);
 
-        // Signature from biometric key succeeds
         let ptx_bio = create_pending_tx_direct(
             storage.conn(),
             &cfg.limits,
@@ -1486,7 +1420,6 @@ mod tests {
         .unwrap();
         assert_eq!(r1.new_balance_tiyin, 90_000_000);
 
-        // Signature from standard key still succeeds
         let ptx_std = create_pending_tx_direct(
             storage.conn(),
             &cfg.limits,
@@ -1514,7 +1447,6 @@ mod tests {
         .unwrap();
         assert_eq!(r2.new_balance_tiyin, 80_000_000);
 
-        // Signature from unregistered third key fails
         let ptx_bad = create_pending_tx_direct(
             storage.conn(),
             &cfg.limits,
@@ -1541,7 +1473,6 @@ mod tests {
         );
         assert!(matches!(err, Err(CoreError::AuthProofInvalid)));
 
-        // Above the limit (100 000,01 сум): the standard button key is refused even though registered.
         let above_limit = cfg.limits.voice_confirm_limit_tiyin + 1;
         let ptx_big = create_pending_tx_direct(
             storage.conn(),
@@ -1578,7 +1509,6 @@ mod tests {
             "AWAITING_CONFIRMATION"
         );
 
-        // An unregistered key above the limit is an invalid proof, not a biometric prompt.
         let sig_big_bad = sign_p256_sha256_der(&other_secret, ptx_big.payload_hash.as_bytes()).unwrap();
         let err = confirm_and_execute_tx(
             storage.conn_mut(),
@@ -1593,7 +1523,6 @@ mod tests {
         );
         assert!(matches!(err, Err(CoreError::AuthProofInvalid)));
 
-        // The same pending transfer succeeds with the biometric slot signature.
         let sig_big_bio = sign_p256_sha256_der(&bio_secret, ptx_big.payload_hash.as_bytes()).unwrap();
         let r3 = confirm_and_execute_tx(
             storage.conn_mut(),
@@ -1626,7 +1555,6 @@ mod tests {
         )
         .unwrap();
 
-        // Only the standard button key is registered (e.g. a device without biometrics or screen lock).
         let std_secret = [0x44u8; 32];
         let std_spki = derive_spki_for_secret(&std_secret).unwrap();
         register_confirmation_public_key(storage.conn(), &std_spki).unwrap();
@@ -1695,7 +1623,6 @@ mod tests {
         .expect("first capture is recorded");
         assert_eq!(first.new_balance_tiyin, 15_000_000);
 
-        // The same notification re-posted (update, listener rebind, process restart) is ignored.
         let again = record_incoming_transfer_dedup(
             storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts + 90, "notif:abc",
         )
@@ -1703,7 +1630,6 @@ mod tests {
         assert!(again.is_none());
         assert_eq!(crate::card::get_total_balance_tiyin(storage.conn()).unwrap(), 15_000_000);
 
-        // A different notification with the same amount is a separate credit.
         let other = record_incoming_transfer_dedup(
             storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts + 120, "notif:def",
         )
@@ -1716,7 +1642,6 @@ mod tests {
         )
         .is_err());
 
-        // Manual top-ups without a dedup key keep working and never collide.
         let manual =
             record_incoming_transfer(storage.conn_mut(), &card.id, "Пополнение", 1_000_000, now_ts)
                 .unwrap();
@@ -1750,7 +1675,6 @@ mod tests {
             )
         };
         let first = attempt(&storage, 5_000_000, now_ts).unwrap();
-        // The UI timed out and retried: same pending row, nothing new created.
         let retry = attempt(&storage, 5_000_000, now_ts + 30).unwrap();
         assert_eq!(first.id, retry.id);
         let pending_rows: i64 = storage
@@ -1760,7 +1684,6 @@ mod tests {
         assert_eq!(pending_rows, 1);
         assert!(get_executed_receipt(storage.conn(), &first.id).unwrap().is_none());
 
-        // Same key with a different amount is refused rather than silently creating a transfer.
         assert!(matches!(
             attempt(&storage, 6_000_000, now_ts + 31),
             Err(CoreError::IdempotencyKeyConflict { .. })
@@ -1781,7 +1704,6 @@ mod tests {
         )
         .unwrap();
 
-        // A retry after execution returns the executed row and its original receipt.
         let after = attempt(&storage, 5_000_000, now_ts + 60).unwrap();
         assert_eq!(after.id, first.id);
         assert_eq!(after.status, "EXECUTED");
@@ -1798,7 +1720,6 @@ mod tests {
         let key = b"0123456789abcdef0123456789abcdef";
         {
             let storage = EncryptedStorage::open(&path_str, key).unwrap();
-            // Simulate a database left at v1 by an older build.
             storage
                 .conn()
                 .execute_batch(

@@ -208,23 +208,17 @@ kotlin {
 }
 
 dependencies {
-    // JNA AAR is required by UniFFI Kotlin bindings
     implementation("net.java.dev.jna:jna:5.14.0@aar")
 
-    // On-device Voice (Silero VAD + GigaAM/SenseVoice STT + CAM++ Speaker Embeddings, static-linked ORT)
     implementation(files(ensureSherpaOnnxAar.flatMap { it.aarFile }))
 
-    // ONNX Runtime Android for PP-OCRv5 Mobile receipt OCR
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 
-    // Soliq.uz Fiscal QR decoding (ML Kit on Android + ZXing pure-JVM core)
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.zxing:core:3.5.3")
 
-    // Tar.bz2 extraction for downloaded sherpa-onnx STT archives
     implementation("org.apache.commons:commons-compress:1.28.0")
 
-    // Jetpack Compose & Material 3
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")

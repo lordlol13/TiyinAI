@@ -32,7 +32,6 @@ fn load_mvp_configs() -> AppConfigs {
 #[test]
 fn test_card_luhn_and_masking() {
     let cfg = load_mvp_configs();
-    // 4a. Валидный номер карты по алгоритму Луна: 8600 4900 0000 0000 (контрольная сумма = 30, 30 % 10 == 0)
     let res = inspect_card_input("8600 4900 0000 0000", &cfg.bins);
     assert_eq!(res.network, CardNetwork::Uzcard);
     assert_eq!(res.issuer_name.as_deref(), Some("Uzum Bank (TEST_DATA)"));
@@ -40,16 +39,13 @@ fn test_card_luhn_and_masking() {
     assert!(validate_luhn("8600490000000000"));
     assert!(validate_luhn("9860350000000009"));
 
-    // Невалидная контрольная сумма Луна (8600 4900 0000 0009 -> сумма = 39)
     assert!(!validate_luhn("8600490000000009"));
 
-    // Маскирование полного PAN в произвольном тексте (п. 6)
     let raw = "Перевод на карту 8600 4912 3456 7890 выполнен";
     let masked = mask_pan_in_text(raw);
     assert!(!masked.contains("4912 3456"));
     assert!(masked.contains("8600 **** **** 7890"));
 
-    // 4g. Маскирование баланса
     let raw_bal = "Оплата 25 000 сум. Доступно: 4 560 000.50 сум";
     let masked_bal = mask_balance_in_text(raw_bal);
     assert!(!masked_bal.contains("4 560 000"));
@@ -58,38 +54,35 @@ fn test_card_luhn_and_masking() {
 
 #[test]
 fn test_sqlcipher_strict_32_byte_key() {
-    // 4d. Ключ SQLCipher должен быть строго 32 байта
-    let short_key = b"0123456789abcdef"; // 16 байт
+    let short_key = b"0123456789abcdef";
     assert!(matches!(
         EncryptedStorage::open(":memory:", short_key),
         Err(CoreError::InvalidEncryptionKey)
     ));
 
-    let key_31 = b"0123456789abcdef0123456789abcde"; // 31 байт
+    let key_31 = b"0123456789abcdef0123456789abcde";
     assert!(matches!(
         EncryptedStorage::open(":memory:", key_31),
         Err(CoreError::InvalidEncryptionKey)
     ));
 
-    let key_33 = b"0123456789abcdef0123456789abcdef0"; // 33 байта
+    let key_33 = b"0123456789abcdef0123456789abcdef0";
     assert!(matches!(
         EncryptedStorage::open(":memory:", key_33),
         Err(CoreError::InvalidEncryptionKey)
     ));
 
-    let valid_key_32 = b"0123456789abcdef0123456789abcdef"; // ровно 32 байта
+    let valid_key_32 = b"0123456789abcdef0123456789abcdef";
     assert!(EncryptedStorage::open(":memory:", valid_key_32).is_ok());
 }
 
 #[test]
 fn test_verify_amount_words_and_digits() {
-    // Числительные словами (п. 8)
     assert!(verify_amount_in_text(5_000_000, "Узум, скинь папе пятьдесят тысяч сум").is_ok());
     assert!(verify_amount_in_text(150_000_000, "оплати аренду полтора миллиона").is_ok());
     assert!(verify_amount_in_text(12_500_000, "переведи сто двадцать пять тысяч").is_ok());
     assert!(verify_amount_in_text(50_000_000, "скинь полмиллиона").is_ok());
 
-    // Защита от галлюцинации (500 000 вместо 50 000)
     assert!(matches!(
         verify_amount_in_text(50_000_000, "скинь папе пятьдесят тысяч"),
         Err(CoreError::AmountVerificationFailed { .. })
@@ -103,7 +96,6 @@ fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
     let storage = EncryptedStorage::open(":memory:", key).unwrap();
     let conn = storage.conn();
 
-    // Пакет вне allowlist отвергается сразу (п. 5)
     let bad_pkg = ingest_notification(
         conn,
         &cfg.notifications,
@@ -117,7 +109,6 @@ fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
         Err(CoreError::UntrustedNotificationSource { .. })
     ));
 
-    // 4h. Telegram убран из дефолтного allowlist и отвергается
     let tg_pkg = ingest_notification(
         conn,
         &cfg.notifications,
@@ -131,7 +122,6 @@ fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
         Err(CoreError::UntrustedNotificationSource { .. })
     ));
 
-    // Первое уведомление из SMS записывается, при этом PAN и баланс маскируются в raw_source_masked (4g)
     let first = ingest_notification(
         conn,
         &cfg.notifications,
@@ -157,7 +147,6 @@ fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
     assert!(!raw_masked_in_db.contains("4 560 000"));
     assert!(raw_masked_in_db.contains("[БАЛАНС СКРЫТ]"));
 
-    // Второе уведомление из пуша банка через 15 секунд дедуплицируется (п. 7)
     let second = ingest_notification(
         conn,
         &cfg.notifications,
@@ -186,7 +175,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     )
     .unwrap();
 
-    // Два контакта с одинаковым алиасом «брат» (п. 12)
     let c1 = add_contact_with_aliases(
         storage.conn(),
         &cfg.bins,
@@ -214,7 +202,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
         Err(CoreError::DisambiguationRequired { candidates, .. }) if candidates.len() == 2
     ));
 
-    // После выбора конкретного кандидата в UI перевод создаётся по contact_id
     let disambiguated_tx = create_transfer_proposal_by_contact_id(
         storage.conn(),
         &cfg.limits,
@@ -228,7 +215,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     .unwrap();
     assert!(!disambiguated_tx.requires_biometric);
 
-    // Однозначный контакт «папа»
     add_contact_with_aliases(
         storage.conn(),
         &cfg.bins,
@@ -245,7 +231,7 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
         &cfg.limits,
         &user_card.id,
         "папе",
-        5_000_000, // 50 000 сум <= лимита голосового подтверждения (100 000 сум)
+        5_000_000,
         "скинь папе пятьдесят тысяч",
         TxOrigin::Voice,
         1_700_000_000,
@@ -254,7 +240,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
 
     let rail = MockLedgerRail::new(0);
 
-    // Проверка PayloadHashMismatch при передаче неверного хэша
     let bad_hash = confirm_and_execute_tx(
         storage.conn_mut(),
         &cfg.limits,
@@ -268,7 +253,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     );
     assert!(matches!(bad_hash, Err(CoreError::PayloadHashMismatch)));
 
-    // Корректное исполнение
     let receipt = confirm_and_execute_tx(
         storage.conn_mut(),
         &cfg.limits,
@@ -282,7 +266,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     .unwrap();
     assert_eq!(receipt.new_balance_tiyin, 45_000_000);
 
-    // Повторное подтверждение той же транзакции блокируется (п. 4)
     let double_exec = confirm_and_execute_tx(
         storage.conn_mut(),
         &cfg.limits,
@@ -298,13 +281,12 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
         Err(CoreError::PendingTxInvalidStatus { .. })
     ));
 
-    // Крупный голосовой перевод (> 100 000 сум) строго отклоняет голосовое подтверждение (BiometricRequired)
     let high_value = create_transfer_proposal(
         storage.conn(),
         &cfg.limits,
         &user_card.id,
         "папе",
-        30_000_000, // 300 000 сум > лимита голосового подтверждения
+        30_000_000,
         "переведи папе триста тысяч сум",
         TxOrigin::Voice,
         1_700_000_020,
@@ -327,7 +309,6 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     let secret_key = [0x41u8; 32];
     let (spki_der, high_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, high_value.payload_hash.as_bytes());
-    // Above-limit confirmations need the user-auth (biometric) slot.
     argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
 
@@ -361,7 +342,7 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
         )
         .unwrap();
 
-    let now_ts = 1_715_000_000; // 2024-05-06 UTC
+    let now_ts = 1_715_000_000;
     storage
         .conn()
         .execute(
@@ -371,7 +352,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
         )
         .unwrap();
 
-    // 4b. При срабатывании триггера BILL_DUE_SOON создаётся только карточка чата, БЕЗ PendingTransaction
     let items =
         evaluate_deterministic_triggers(storage.conn(), &cfg.limits, "card_1", now_ts).unwrap();
     assert_eq!(items.len(), 1);
@@ -385,7 +365,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
         .unwrap();
     assert_eq!(pending_count_at_trigger, 0);
 
-    // Баланс карты НЕ изменился автоматически (RECURRING_REMINDER без автоисполнения)
     let bal: i64 = storage
         .conn()
         .query_row(
@@ -396,8 +375,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
         .unwrap();
     assert_eq!(bal, 500_000_000);
 
-    // Пользователь открывает чат через 1 час (3600 с) и нажимает «Оплатить» (PayNow) ->
-    // именно в этот момент создаётся свежая PendingTransaction с origin = RECURRING_REMINDER
     let click_ts = now_ts + 3_600;
     let action_res = handle_chat_card_action(
         storage.conn(),
@@ -420,7 +397,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
         click_ts + cfg.limits.pending_tx_ttl_secs
     );
 
-    // T0.5c (часть 1): повторный PayNow до истечения TTL возвращает тот же pending_tx
     let action_res_same = handle_chat_card_action(
         storage.conn(),
         &cfg.limits,
@@ -438,7 +414,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
     };
     assert_eq!(same_pending_tx.id, pending_tx.id);
 
-    // Попытка подтвердить RECURRING_REMINDER голосом отклоняется (BiometricRequired)
     let rail = MockLedgerRail::new(0);
     let voice_attempt = confirm_and_execute_tx(
         storage.conn_mut(),
@@ -452,7 +427,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
     );
     assert!(matches!(voice_attempt, Err(CoreError::BiometricRequired)));
 
-    // 4b. Тест на истёкший TTL: попытка подтвердить после expires_at возвращает PendingTxExpired
     let expired_ts = pending_tx.expires_at + 1;
     let expired_attempt = confirm_and_execute_tx(
         storage.conn_mut(),
@@ -467,7 +441,6 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
     );
     assert!(matches!(expired_attempt, Err(CoreError::PendingTxExpired)));
 
-    // T0.5c (часть 2): повторный PayNow ПОСЛЕ истечения TTL помечает старый pending как EXPIRED и создаёт новый
     let reclick_ts = pending_tx.expires_at + 10;
     let action_res_renewed = handle_chat_card_action(
         storage.conn(),
@@ -506,11 +479,10 @@ fn test_spend_anomaly_thresholds_and_russian_category_names() {
     let storage = EncryptedStorage::open(":memory:", key).unwrap();
     let conn = storage.conn();
 
-    let now_ts = 1_715_000_000; // май 2024
-    let mar_ts = 1_710_000_000; // март 2024
-    let apr_ts = 1_712_700_000; // апрель 2024
+    let now_ts = 1_715_000_000;
+    let mar_ts = 1_710_000_000;
+    let apr_ts = 1_712_700_000;
 
-    // Только 1 прошлый месяц истории -> SPEND_ANOMALY НЕ срабатывает (требуется >= 2)
     conn.execute(
         "INSERT INTO transactions (id, card_id, card_last4, direction, amount_tiyin, currency, category, merchant_or_recipient, raw_source_masked, status, occurred_at)
          VALUES ('tx_apr', NULL, '1111', 'OUTFLOW', 40000000, 'UZS', 'TAXI', 'Яндекс Такси', 'masked', 'COMPLETED', ?1)",
@@ -528,7 +500,6 @@ fn test_spend_anomaly_thresholds_and_russian_category_names() {
         evaluate_deterministic_triggers(conn, &cfg.limits, "card_1", now_ts).unwrap();
     assert!(items_insufficient_history.is_empty());
 
-    // Добавляем второй прошлый месяц (март 2024) -> теперь есть 2 полных прошлых месяца и превышение на 75%
     conn.execute(
         "INSERT INTO transactions (id, card_id, card_last4, direction, amount_tiyin, currency, category, merchant_or_recipient, raw_source_masked, status, occurred_at)
          VALUES ('tx_mar', NULL, '1111', 'OUTFLOW', 40000000, 'UZS', 'TAXI', 'Яндекс Такси', 'masked', 'COMPLETED', ?1)",
@@ -543,7 +514,6 @@ fn test_spend_anomaly_thresholds_and_russian_category_names() {
         anomaly_card.trigger_kind.as_deref(),
         Some("SPEND_ANOMALY")
     );
-    // 4f. Проверяем русское название категории («Такси», а не «TAXI») в тексте чата
     assert!(anomaly_card.body_text.contains("«Такси»"));
     assert!(!anomaly_card.body_text.contains("«TAXI»"));
 }
@@ -560,12 +530,6 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
     .unwrap();
 
     let now_ts = 1_732_200_000;
-    // 5 карт из Figma-дизайна с суммарным балансом 20 350 000 сум (2_035_000_000 тийинов):
-    // 1. Uzum Bank: 8 450 000 сум
-    // 2. Kapitalbank: 5 200 000 сум
-    // 3. Monix: 3 150 000 сум (4242 4242 4242 4242)
-    // 4. TBC Bank: 2 300 000 сум
-    // 5. Tez Bank: 1 250 000 сум
     let c_uzum = core
         .add_user_card("4187 8000 0000 4911".to_string(), 845_000_000, true, now_ts)
         .unwrap();
@@ -614,10 +578,8 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
     assert_eq!(c_tbc.issuer_name.as_deref(), Some("TBC Bank (TEST_DATA)"));
     assert_eq!(c_tez.issuer_name.as_deref(), Some("Tez Bank (TEST_DATA)"));
 
-    // Общий баланс всех 5 карт = 20 350 000 сум (2_035_000_000 тийинов)
     assert_eq!(core.get_total_balance_tiyin().unwrap(), 2_035_000_000);
 
-    // При перелистывании на карту Kapitalbank она становится активной, а порядок карусели сохраняется
     let switched = core.set_default_card(c_kapital.id.clone()).unwrap();
     assert!(switched.is_default);
     assert_eq!(switched.balance_tiyin, 520_000_000);
@@ -629,7 +591,6 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
     assert_eq!(all_cards[1].id, c_kapital.id);
     assert!(all_cards[1].is_default);
 
-    // Добавляем контакт Matteo Ricci из экрана Pay в Figma
     let matteo = core
         .add_contact_with_aliases(
             "Matteo Ricci".to_string(),
@@ -641,7 +602,6 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
         .unwrap();
     assert_eq!(core.list_contacts().unwrap().len(), 1);
 
-    // Входящий перевод +750 000 сум от Matteo Ricci на карту Uzum
     let inflow = core
         .record_incoming_transfer(
             c_uzum.id.clone(),
@@ -652,7 +612,6 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
         .unwrap();
     assert_eq!(inflow.new_balance_tiyin, 920_000_000);
 
-    // Исходящий перевод 150 000 сум с карты Kapitalbank для Matteo Ricci
     let prop = core
         .create_transfer_proposal_by_contact_id(
             c_kapital.id.clone(),
@@ -666,7 +625,6 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
     let secret_key = [0x42u8; 32];
     let (spki_der, prop_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, prop.payload_hash.as_bytes());
-    // Above-limit confirmations need the user-auth (biometric) slot.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     core.register_confirmation_public_key(spki_der).unwrap();
 
@@ -682,7 +640,6 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
         .unwrap();
     assert_eq!(out_receipt.new_balance_tiyin, 505_000_000);
 
-    // Проверяем фильтрацию транзакций по карте и общий список
     let uzum_txs = core.list_card_transactions(c_uzum.id, 10).unwrap();
     assert_eq!(uzum_txs.len(), 1);
     assert_eq!(uzum_txs[0].direction, "INFLOW");
@@ -702,7 +659,6 @@ fn test_f0_7_insufficient_funds_keeps_pending_awaiting_confirmation() {
     let mut storage = EncryptedStorage::open(":memory:", key).unwrap();
     let now_ts = 1_715_000_000;
 
-    // T0.7: баланс карты 10_000 тийинов (100 сум), перевод 20_000 тийинов (200 сум)
     let card = add_user_card(
         storage.conn(),
         &cfg.bins,
@@ -800,7 +756,6 @@ fn test_f0_10_schema_migration_user_version_v1() {
         assert_eq!(info.experimental_enabled, cfg!(feature = "experimental"));
     }
 
-    // Повторное открытие существующей БД идемпотентно и сохраняет user_version == 1
     {
         let storage = EncryptedStorage::open(&path_str, key).unwrap();
         assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
@@ -841,7 +796,6 @@ fn test_f0_13_payment_safety_invariants() {
     )
     .unwrap();
 
-    // 1. Подмена amount_tiyin в таблице pending_transactions через SQL после создания -> PayloadHashMismatch
     let pending_tampered = create_transfer_proposal(
         storage.conn(),
         &cfg.limits,
@@ -876,7 +830,6 @@ fn test_f0_13_payment_safety_invariants() {
     );
     assert!(matches!(tamper_res, Err(CoreError::PayloadHashMismatch)));
 
-    // 2. Пустой keystore_signature_hex -> AuthProofInvalid
     let pending_valid = create_transfer_proposal(
         storage.conn(),
         &cfg.limits,
@@ -902,7 +855,6 @@ fn test_f0_13_payment_safety_invariants() {
     );
     assert!(matches!(empty_sig_res, Err(CoreError::AuthProofInvalid)));
 
-    // 3. Успешное подтверждение и защита от повторного исполнения (PendingTxInvalidStatus)
     let secret_key = [0x43u8; 32];
     let (spki_der, valid_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, pending_valid.payload_hash.as_bytes());
@@ -1092,7 +1044,6 @@ mod experimental_tests {
             &secret_key,
             suggestion.pending_tx.payload_hash.as_bytes(),
         );
-        // 600 000 сум savings transfer is above the limit: needs the user-auth (biometric) slot.
         argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(
             storage.conn(),
             &hex::encode(&spki_der),

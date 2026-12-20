@@ -152,7 +152,6 @@ class PaymentHandoffLauncherTests {
             assertEquals(HandoffStepKind.PLAY_STORE, steps[3].kind)
             assertTrue(steps[3].uri.startsWith("https://play.google.com/store/apps/details?id="))
 
-            // 1. Native app installed -> launches native app
             val nativeRes = PaymentHandoffLauncher.executeLaunchSteps(
                 rail = rail,
                 steps = steps,
@@ -165,7 +164,6 @@ class PaymentHandoffLauncherTests {
                 (nativeRes as PaymentHandoffLaunchResult.LaunchedNativeApp).packageName
             )
 
-            // 2. Native app missing (or throws ActivityNotFoundException) -> falls back to HTTPS checkout
             val webRes = PaymentHandoffLauncher.executeLaunchSteps(
                 rail = rail,
                 steps = steps,
@@ -179,7 +177,6 @@ class PaymentHandoffLauncherTests {
             assertTrue(webRes is PaymentHandoffLaunchResult.LaunchedWebFallback)
             assertEquals(payload.fallbackUrl, (webRes as PaymentHandoffLaunchResult.LaunchedWebFallback).url)
 
-            // 3. Native app and browser unavailable -> falls back to Play Store
             val storeRes = PaymentHandoffLauncher.executeLaunchSteps(
                 rail = rail,
                 steps = steps,
@@ -188,7 +185,6 @@ class PaymentHandoffLauncherTests {
             )
             assertTrue(storeRes is PaymentHandoffLaunchResult.LaunchedPlayStore)
 
-            // 4. Nothing resolvable -> graceful Failed result
             val failRes = PaymentHandoffLauncher.executeLaunchSteps(
                 rail = rail,
                 steps = steps,
@@ -226,7 +222,6 @@ class PaymentHandoffLauncherTests {
         val calls = AtomicInteger(0)
         val core = createHandoffCore(calls)
 
-        // Blank ECDSA signature rejected before hitting ArgonCore
         val blankSig = PaymentHandoffLauncher.prepareSignedHandoffPayload(
             core = core,
             pendingTxId = "ptx_signed_1",

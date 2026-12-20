@@ -1,8 +1,3 @@
-/**
- * Pure mechanical odometer digit-column planning and easing helpers.
- * Extracted from OdometerBalance.tsx for zero-dependency unit testing.
- */
-
 export const CYCLIC_DIGITS = ['9', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
 export const SLOT_HEIGHT_EM = 1.2;
 
@@ -32,10 +27,6 @@ export function findLowestChangedPlace(absDiff: number): number {
   return place;
 }
 
-/**
- * Balanced mechanical drum curve: brief smooth acceleration into visible vertical travel,
- * followed by a crisp cubic deceleration and whisper-soft weighted settle at landing.
- */
 export function easeMechanicalOdometer(t: number): number {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
@@ -48,7 +39,7 @@ export function easeMechanicalOdometer(t: number): number {
 
 export function wheelToStripTranslate(wheelVal: number): string {
   const wrapped = ((wheelVal % 10) + 10) % 10;
-  const stripIndex = wrapped + 1; // Always in [1, 11)
+  const stripIndex = wrapped + 1;
   const pct = (stripIndex / CYCLIC_DIGITS.length) * 100;
   return `translate3d(0, -${pct.toFixed(5)}%, 0)`;
 }

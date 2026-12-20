@@ -1,9 +1,3 @@
-//! Верификация голоса владельца на устройстве (`speaker_profile`, F8.3–F8.7).
-//!
-//! Важное разграничение (§3 Ф8):
-//! - Это фильтр удобства и защиты от случайных/посторонних голосовых команд (ребёнок, коллега рядом, ТВ).
-//! - Это НЕ фактор аутентификации платежа: крупные суммы и платежи из чата требуют биометрии/кнопки (§0 п.7).
-
 use crate::error::CoreError;
 use crate::types::{SpeakerDecision, SpeakerEnrollmentState, SpeakerProfileInfo};
 use rusqlite::{params, Connection};
@@ -129,7 +123,6 @@ pub fn enroll_add_sample(
         }
     }
 
-    // Проверяем согласованность нового сэмпла с уже собранными (F8.4)
     for prev in &buf.samples {
         let sim = cosine_similarity(prev, &norm)?;
         if sim < MIN_INTRA_SAMPLE_SIMILARITY {
@@ -304,7 +297,6 @@ fn speaker_profile_exists(conn: &Connection) -> bool {
         .is_ok()
 }
 
-/// Проверяет политику верификации голоса владельца (§3 Ф8) с учётом TTL последней проверки.
 pub fn enforce_speaker_policy_for_voice(
     conn: &Connection,
     buf: &SpeakerEnrollmentBuffer,
@@ -373,19 +365,16 @@ mod tests {
         let mut buf = SpeakerEnrollmentBuffer::new();
         let emb = vec![0.5f32; 8];
 
-        // Verify before enrollment records last_decision = Some(NoProfile)
         let pre = verify_speaker(db.conn(), &mut buf, &emb, "spk_v1").unwrap();
         assert_eq!(pre, SpeakerDecision::NoProfile);
         assert!(enforce_speaker_policy_for_voice(db.conn(), &buf).is_ok());
 
-        // Enroll profile in DB
         let mut enroll_buf = SpeakerEnrollmentBuffer::new();
         for _ in 0..DEFAULT_ENROLLMENT_SAMPLES_REQUIRED {
             enroll_add_sample(&mut enroll_buf, emb.clone(), "spk_v1").unwrap();
         }
         enroll_finish(db.conn(), &mut enroll_buf, 0.7, 1_730_000_000).unwrap();
 
-        // Stale NoProfile cached in buf MUST be rejected now that profile exists in DB
         let err = enforce_speaker_policy_for_voice(db.conn(), &buf);
         assert!(matches!(err, Err(CoreError::SpeakerNotVerified)));
     }

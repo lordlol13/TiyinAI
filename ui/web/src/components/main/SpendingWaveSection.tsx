@@ -58,7 +58,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
   const isScrubbing = scrubbedIndex !== null;
   const activeDay = scrubbedIndex !== null ? profile.points[scrubbedIndex] ?? null : null;
 
-  // Direct-DOM refs for zero-lag 60 FPS curve morphing, color crossfade & finger scrubbing
   const waveSurfaceRef = useRef<HTMLDivElement | null>(null);
   const strokePathRef = useRef<SVGPathElement | null>(null);
   const fillPathRef = useRef<SVGPathElement | null>(null);
@@ -124,7 +123,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
     dot.style.opacity = '1';
     dot.style.transform = `translate3d(${xPx.toFixed(1)}px, ${yPx.toFixed(1)}px, 0) scale(1)`;
 
-    // Clamp floating mini-pill horizontally so it never clips off left/right screen edges
     const pillHalfW = 34;
     const clampedPillX = Math.max(pillHalfW + 10, Math.min(rect.width - pillHalfW - 10, xPx));
     const clampedPillY = Math.max(16, yPx - 28);
@@ -132,7 +130,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
     pill.style.transform = `translate3d(${clampedPillX.toFixed(1)}px, ${clampedPillY.toFixed(1)}px, 0)`;
   };
 
-  // Smoothly draw-in on mount and morph curve + adaptive color whenever active bank changes
   useEffect(() => {
     if (!isVisible) return;
     if (morphRafRef.current !== null) {
@@ -218,7 +215,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic events
     }
     updateScrubFromClientX(e.clientX);
   };
@@ -233,13 +229,11 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
-        // Ignore
       }
     }
     clearScrub();
   };
 
-  // Freeze mount-only baseline path and color so React never overwrites rAF-driven DOM morphs on bank switch
   const mountSeedRef = useRef<{
     fillD: string;
     strokeD: string;
@@ -265,7 +259,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
       aria-label={t('wave.ariaLabel')}
       className="relative flex flex-1 min-h-0 flex-col justify-between pt-3.5"
     >
-      {/* Live Metric Header: dynamically updates to scrubbed day & daily spend while dragging */}
       <div className="flex shrink-0 items-start justify-between gap-3 px-5">
         <div className="min-w-0">
           <p
@@ -290,7 +283,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
         </span>
       </div>
 
-      {/* Full-Width Edge-to-Edge Interactive Cubic Bézier Spending Wave */}
       <div
         ref={waveSurfaceRef}
         data-testid="spending-wave-surface"
@@ -347,7 +339,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
           />
         </svg>
 
-        {/* Crisp 1px Vertical Dashed Hairline Tracking Scrub Position */}
         <div
           ref={hairlineRef}
           aria-hidden="true"
@@ -362,7 +353,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
           className="pointer-events-none absolute bottom-0 top-2 left-0 w-px"
         />
 
-        {/* Subtle Floating Mini-Pill Above the Scrubbed Node */}
         <div
           ref={miniPillRef}
           aria-hidden="true"
@@ -380,7 +370,6 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
           {activeDay ? activeDay.shortLabel : ''}
         </div>
 
-        {/* Glowing Active Node Dot Snapped Directly Onto Spline Curve */}
         <div
           ref={nodeDotRef}
           aria-hidden="true"

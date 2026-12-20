@@ -3,10 +3,6 @@ import { getOrBuildLiteBankStaticMaps } from '../../utils/dockedCardTextures';
 import { getProgressiveCardSpec, ProgressiveBankId } from '../../utils/blankCardTextures';
 import { TIYIN_OBVERSE_URL } from '../../constants/coinAssets';
 
-/**
- * Module-level singleton cache mapping each of the 7 real Step-2 1024x646 bank card
- * front canvases to a crisp PNG data URL generated ONCE in memory.
- */
 const cardFrontDataUrlCache = new Map<ProgressiveBankId, string>();
 
 export function getCachedRealCardFrontDataUrl(bankId: ProgressiveBankId): string {
@@ -23,10 +19,6 @@ export function getCachedRealCardFrontDataUrl(bankId: ProgressiveBankId): string
   }
 }
 
-/**
- * Exact safe-zone typography & contrast configuration matched to each bank's
- * real 1024x646 canvas artwork (clear of network logos, rings, feathers & stripes).
- */
 interface CardOverlaySafeZone {
   leftPct: string;
   bottomPct: string;
@@ -90,10 +82,6 @@ export interface RealBankCardProps {
   className?: string;
 }
 
-/**
- * Full-size ISO 1.586:1 bank card rendered directly from the real Step-2 1024x646
- * high-resolution canvas texture (ZERO EMV chips, ZERO HTML/CSS mockups).
- */
 export const RealBankCard = memo(function RealBankCard({
   bankId,
   last4,
@@ -123,7 +111,6 @@ export const RealBankCard = memo(function RealBankCard({
         />
       )}
 
-      {/* Subtle physical specular PVC edge bevel */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-[20px]"
@@ -134,7 +121,6 @@ export const RealBankCard = memo(function RealBankCard({
         }}
       />
 
-      {/* Crisp tabular-nums last-4 digits positioned in each bank's exact safe zone */}
       <span
         aria-hidden={!showLast4}
         style={{
@@ -162,10 +148,6 @@ export interface RealBankCardThumbProps {
   className?: string;
 }
 
-/**
- * Exact cached real bank card thumbnail reused inside black card-selector pills (24x15px)
- * and inline Tiyin Chat source-card rows (36x23px).
- */
 export const RealBankCardThumb = memo(function RealBankCardThumb({
   bankId,
   size = 'row',
@@ -208,10 +190,6 @@ export interface RealTiyinCoinImgProps {
   className?: string;
 }
 
-/**
- * Exact photographic 1 Tiyin (1994) Uzbekistan brass coin asset reused from Steps 1-4
- * (ZERO flat yellow CSS circles or synthetic placeholders).
- */
 export const RealTiyinCoinImg = memo(function RealTiyinCoinImg({
   size,
   spinning = false,

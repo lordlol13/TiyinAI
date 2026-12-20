@@ -1,7 +1,3 @@
-//! EXPERIMENTAL: Вне MVP (включается только через Cargo feature `experimental`).
-//! Содержит текстовый парсер параметров URL Soliq.uz и регулярных выражений по готовой строке текста.
-//! Нативный OCR-движок в данный модуль НЕ подключён.
-
 use crate::card::{mask_balance_in_text, mask_pan_in_text};
 use crate::chat_templates::format_tiyin_ru;
 use crate::config::{EngineLimitsConfig, NotificationRulesConfig};
@@ -16,7 +12,6 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use uuid::Uuid;
 
-/// Разбирает фискальный QR-код Soliq.uz (URL `https://ofd.soliq.uz/check?...` или строку параметров `t=...&s=...&fn=...`).
 pub fn parse_soliq_qr_url(raw_qr: &str) -> Result<SoliqQrReceipt, CoreError> {
     let trimmed = raw_qr.trim();
     let query_part = match trimmed.split_once('?') {
@@ -35,7 +30,6 @@ pub fn parse_soliq_qr_url(raw_qr: &str) -> Result<SoliqQrReceipt, CoreError> {
         reason: "В QR-коде отсутствует параметр суммы 's'".to_string(),
     })?;
 
-    // В QR-кодах сумма `s` передаётся в сумах с копейками/тийинами через точку («85000.00») или в сумах («85000»)
     let clean_sum = raw_sum.replace(',', ".");
     let sum_uzs: f64 = clean_sum.parse().map_err(|_| CoreError::BillParseError {
         reason: format!("Некорректный формат суммы в QR: {raw_sum}"),
@@ -78,8 +72,6 @@ pub fn parse_soliq_qr_url(raw_qr: &str) -> Result<SoliqQrReceipt, CoreError> {
     })
 }
 
-/// Обрабатывает распознанный QR-код Soliq или русский текст счёта/квитанции со скриншота/фото (PaddleOCR).
-/// Маскирует возможные номера карт, сверяет сумму и формирует карточку в чате + PendingTransaction.
 pub fn scan_bill_from_qr_or_ocr_ru(
     conn: &Connection,
     limits: &EngineLimitsConfig,
@@ -90,7 +82,6 @@ pub fn scan_bill_from_qr_or_ocr_ru(
 ) -> Result<ScannedBillResult, CoreError> {
     let masked_input = mask_balance_in_text(&mask_pan_in_text(raw_input));
 
-    // 1. Проверяем, не является ли вход фискальным QR-кодом Soliq
     if raw_input.contains("soliq.uz") || (raw_input.contains("s=") && raw_input.contains('&')) {
         let qr = parse_soliq_qr_url(raw_input)?;
         let merchant = format!("Фискальный чек Soliq #{}", qr.fiscal_receipt_id);
@@ -155,9 +146,6 @@ pub fn scan_bill_from_qr_or_ocr_ru(
         });
     }
 
-    // 2. Разбор русского текста квитанции / скриншота счёта (после PaddleOCR)
-    // Извлекаем сумму из уже замаскированного текста (masked_input), чтобы 16-значный PAN карты,
-    // даты, время, номера счетов/договоров и телефоны никогда не воспринимались как сумма платежа.
     let amounts = extract_monetary_candidates_ru(&masked_input);
     let amount_tiyin =
         amounts

@@ -32,13 +32,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * Физика жестов уровня /gestures (aiforui.dev/skills/gestures · emilkowalski/skills):
- * - 1:1 трекинг указателя
- * - резиновое сопротивление (rubberBand) за границами диапазона
- * - учёт скорости свайпа (momentum dismissal) вместо жёсткого порога дистанции
- * - защита от мультитача
- */
 object GesturePhysics {
     const val VELOCITY_FLICK_PX_PER_MS: Float = 0.11f
     const val VELOCITY_FLICK_DP_PER_SEC: Float = 280f

@@ -1,11 +1,3 @@
-/* ==========================================================================
-   Tiyin A2UI v0.8 Client Renderer (github.com/a2ui-project/a2ui)
-   - Processes declarative surfaceUpdate, dataModelUpdate, beginRendering, deleteSurface
-   - Resolves JSON Pointer paths & bound values safely
-   - Renders native DOM with ZERO innerHTML (strict textContent / createElement only)
-   - Emits canonical A2UI userAction payloads back to ArgonCore / wallet server
-   ========================================================================== */
-
 (function (global) {
   'use strict';
 

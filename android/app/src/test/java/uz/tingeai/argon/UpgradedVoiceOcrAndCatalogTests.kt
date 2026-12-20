@@ -128,11 +128,9 @@ class UpgradedVoiceOcrAndCatalogTests {
             assertTrue("$id license must be MIT or Apache-2.0", e.license in setOf("MIT", "Apache-2.0"))
         }
 
-        // Primary LLM must resolve to Qwen3.5-2B-Q4_K_M while preserving Qwen3-1.7B compatibility
         val preferredLlm = LocalModelManager.parseLlmCatalogEntry(rootBytes.toString(Charsets.UTF_8))
         assertEquals("qwen3.5-2b-q4_k_m", preferredLlm?.id)
 
-        // OCR det and rec share upstream basename "inference.onnx", so catalog filename must disambiguate them
         assertEquals("PP-OCRv5_mobile_det.onnx", LocalModelManager.resolveModelFilename(byId["pp-ocrv5-mobile-det"]))
         assertEquals("cyrillic_PP-OCRv5_mobile_rec.onnx", LocalModelManager.resolveModelFilename(byId["pp-ocrv5-cyrillic-mobile-rec"]))
         assertEquals("wespeaker_en_voxceleb_CAM++_LM.onnx", LocalModelManager.resolveModelFilename(byId["wespeaker-en-voxceleb-campplus-lm"]))
@@ -179,7 +177,6 @@ class UpgradedVoiceOcrAndCatalogTests {
                 LocalModelManager.extractTarBz2ArchiveSafely(badArchive, File(tempDir, "evil_out"))
                 fail("Path traversal archive must throw SecurityException")
             } catch (_: SecurityException) {
-                // expected
             }
 
             val symlinkArchive = File(tempDir, "symlink.tar.bz2")
@@ -197,7 +194,6 @@ class UpgradedVoiceOcrAndCatalogTests {
                 LocalModelManager.extractTarBz2ArchiveSafely(symlinkArchive, symlinkOut)
                 fail("Symbolic link archive entry must throw SecurityException")
             } catch (_: SecurityException) {
-                // expected
             }
             assertFalse("Rejected symlink extraction must not leave target directory", symlinkOut.exists())
 
@@ -215,7 +211,6 @@ class UpgradedVoiceOcrAndCatalogTests {
                 LocalModelManager.extractTarBz2ArchiveSafely(hardlinkArchive, File(tempDir, "hardlink_out"))
                 fail("Hard link archive entry must throw SecurityException")
             } catch (_: SecurityException) {
-                // expected
             }
         } finally {
             tempDir.deleteRecursively()
@@ -224,7 +219,6 @@ class UpgradedVoiceOcrAndCatalogTests {
 
     @Test
     fun voiceEnginesFallbackGracefullyInJvmAndSupportNeuralBackends() {
-        // 1. AudioCapture VAD fallback when no file or no native JNI
         val tmpVad = File.createTempFile("silero_vad_stub", ".onnx")
         try {
             tmpVad.writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -240,7 +234,6 @@ class UpgradedVoiceOcrAndCatalogTests {
             tmpVad.delete()
         }
 
-        // 2. SpeakerEmbedder neural backend + L2 normalization + fallback
         val chirp = FloatArray(8_000) { i -> (0.35 * sin(2.0 * PI * 240.0 * i / 16_000.0)).toFloat() }
         try {
             val heuristicRes = SpeakerEmbedder.extractEmbeddingWithMetadata(chirp)
@@ -267,7 +260,6 @@ class UpgradedVoiceOcrAndCatalogTests {
             val norm = sqrt(neuralRes.embedding.sumOf { it.toDouble() * it.toDouble() })
             assertTrue("Neural embedding must be L2-normalized, norm=$norm", abs(norm - 1.0) < 1e-4)
 
-            // Silent buffer must NOT pass through neural backend as valid embedding
             val silentRes = SpeakerEmbedder.extractEmbeddingWithMetadata(FloatArray(8_000))
             assertFalse(silentRes.isNeuralOnnx)
             assertTrue(runCatching { SpeakerEmbedder.requireNeuralSample(FloatArray(8_000)) }.isFailure)
@@ -275,7 +267,6 @@ class UpgradedVoiceOcrAndCatalogTests {
             SpeakerEmbedder.setNeuralBackendForTest(null)
         }
 
-        // 3. OfflineSpeechRecognizer architecture detection and backend transcription
         val tempSttDir = Files.createTempDirectory("tinge_stt_test").toFile()
         try {
             File(tempSttDir, "tokens.txt").writeText("а 1\n")
@@ -312,13 +303,11 @@ class UpgradedVoiceOcrAndCatalogTests {
 
     @Test
     fun billOcrEngineDecodesRealSoliqQrCtcLogitsDbNetBoxesAndFeedsArgonCore() {
-        // 1. Dictionary covers Russian & Uzbek Cyrillic
         assertEquals(850, PpOcrV5CyrillicDict.CHARACTERS.size)
         for (ch in listOf("А", "я", "Ё", "ё", "Ў", "ў", "Қ", "қ", "Ғ", "ғ", "Ҳ", "ҳ")) {
             assertTrue("Missing Cyrillic char $ch", PpOcrV5CyrillicDict.CHARACTERS.contains(ch))
         }
 
-        // 2. Soliq.uz QR URL exact BigDecimal tiyin parsing
         val qrUrl = "https://ofd.soliq.uz/check?t=LG123456&s=85000.50&i=771&f=99887766"
         val parsedQr = BillOcrEngine.parseSoliqQrUrl(qrUrl)
         assertNotNull(parsedQr)
@@ -327,7 +316,6 @@ class UpgradedVoiceOcrAndCatalogTests {
         assertEquals("99887766", parsedQr.fiscalSign)
         assertNull(BillOcrEngine.parseSoliqQrUrl("https://ofd.soliq.uz/check?s=0"))
 
-        // 3. Real ZXing QR encoding -> ARGB pixel array -> BillOcrEngine.scanBillPixels -> ArgonCoreInterface
         val size = 160
         val matrix = QRCodeWriter().encode(
             qrUrl,
@@ -360,7 +348,6 @@ class UpgradedVoiceOcrAndCatalogTests {
         assertEquals("SOLIQ_QR", capturedCoreCalls[0].first)
         assertTrue(capturedCoreCalls[0].third.contains("85000.50"))
 
-        // 4. Detection preprocessing & DBNet box extraction
         val detTensor = BillOcrEngine.preprocessDetectionImage(qrPixels, size, size)
         assertEquals(0, detTensor.width % 32)
         assertEquals(0, detTensor.height % 32)
@@ -375,12 +362,11 @@ class UpgradedVoiceOcrAndCatalogTests {
         assertEquals(2, boxes.size)
         assertTrue(boxes[0].top < boxes[1].top)
 
-        // 5. CTC decoding with blanks (0), repeated characters, Cyrillic + digits + space (851)
         val vocabSize = 852
         fun idxOf(token: String): Int = PpOcrV5CyrillicDict.CHARACTERS.indexOf(token) + 1
         val seqIndices = listOf(
             idxOf("С"), idxOf("С"), 0, idxOf("ч"), idxOf("ё"), idxOf("т"),
-            851, // space
+            851,
             idxOf("8"), idxOf("5"), 851, idxOf("0"), 0, idxOf("0"), 0, idxOf("0")
         )
         val logits = Array(seqIndices.size) { t ->
@@ -392,7 +378,6 @@ class UpgradedVoiceOcrAndCatalogTests {
         assertEquals("Счёт 85 000", decoded)
         assertTrue(conf > 0.9f)
 
-        // 6. OCR backend -> PAN masking -> ArgonCoreInterface submission
         try {
             BillOcrEngine.setBackendForTest(object : BillOcrEngine.OcrRuntimeBackend {
                 override fun detectTextBoxes(argbPixels: IntArray, width: Int, height: Int): List<OcrBox> {
@@ -444,7 +429,6 @@ class UpgradedVoiceOcrAndCatalogTests {
             "счёт4187 **** **** 0123итого",
             BillOcrEngine.maskSensitiveReceiptNumbers("счёт4187800012345670123итого")
         )
-        // 20-digit bank settlement accounts (р/с) must NOT be masked
         val unspacedAccount = "Р/С 20208000900123456789 сумма 100 000"
         assertEquals(unspacedAccount, BillOcrEngine.maskSensitiveReceiptNumbers(unspacedAccount))
 

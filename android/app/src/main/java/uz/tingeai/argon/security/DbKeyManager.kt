@@ -24,10 +24,6 @@ object DbKeyManager {
 
     private const val DB_KEY_BYTES = 32
 
-    /**
-     * Возвращает ровно 32 байта (256 бит) для SQLCipher.
-     * Вызывающий код ОБЯЗАН вызвать `key.fill(0)` в блоке `finally` сразу после `ArgonCore(...)`.
-     */
     @Synchronized
     fun getOrCreateSqlCipherKey(context: Context): ByteArray {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -87,9 +83,7 @@ object DbKeyManager {
             try {
                 return generateStrongBoxKey()
             } catch (_: StrongBoxUnavailableException) {
-                // Фолбэк на стандартный TEE / AndroidKeyStore, если StrongBox отсутствует на устройстве
             } catch (_: ProviderException) {
-                // Некоторые OEM-реализации бросают ProviderException при недоступном StrongBox
             }
         }
 

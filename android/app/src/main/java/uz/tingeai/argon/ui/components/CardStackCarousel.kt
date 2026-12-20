@@ -70,15 +70,6 @@ import kotlin.math.roundToInt
 import uniffi.argon_core.Card
 import uz.tingeai.argon.ui.theme.CardThemeKind
 
-/**
- * Интерактивная 3D-стопка банковских карт 1:1 по макету Figma
- * (nodes 49:424, 45:3521, 45:3618, 45:3719, 45:3850, 45:3979).
- *
- * Точные размеры слоёв в стопке Figma (высота контейнера 263dp):
- * - depth 0 (передняя): 348×225dp, y = 38dp
- * - depth 1 (средняя):  338×215dp, y = 14dp (с матовой тонировкой)
- * - depth 2 (задняя):   324×212dp, y = 0dp  (с матовой тонировкой)
- */
 internal fun computeSafeActiveIndex(activeIndex: Int, cardCount: Int): Int {
     if (cardCount <= 0) return 0
     return activeIndex.coerceIn(0, cardCount - 1)
@@ -276,8 +267,6 @@ fun CardStackCarousel(
                 ) {
                     FigmaCardFaceContent(card = card, theme = theme)
 
-                    // В макете Figma задние карты (depth 1 и depth 2) выступают как приглушенные слои,
-                    // плавно проявляющиеся при свайпе передней карты (connected animation)
                     if (relativeDepth == 1) {
                         val alpha1 = GesturePhysics.lerpFloat(0.86f, 0f, dragProgress)
                         Box(
@@ -340,11 +329,6 @@ private fun FigmaCardFaceContent(card: Card, theme: CardThemeKind) {
     }
 }
 
-/**
- * 1. UZUM BANK (Figma node 49:424 / Image 1)
- * Глубокий фиолетовый фон #7000FF, крупная лавандовая надпись "uzum" (#BC83F0)
- * и золотой EMV-чип в правом нижнем углу (минималистичный дизайн без лишних надписей).
- */
 @Composable
 private fun UzumCardFace() {
     Box(
@@ -365,7 +349,6 @@ private fun UzumCardFace() {
             modifier = Modifier.offset(x = 12.dp, y = (-28).dp)
         )
 
-        // Золотой EMV-чип в правом нижнем углу
         EmvGoldChip(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -376,11 +359,6 @@ private fun UzumCardFace() {
     }
 }
 
-/**
- * 2. KAPITALBANK (Figma node 45:3618)
- * Графитовый фон #20211F, жёлтый шильдик KAPITALBANK (#FFE02B) сверху слева,
- * 7 волнообразных шёлковых линий и логотип VISA Gold.
- */
 @Composable
 private fun KapitalCardFace() {
     val wavePath = remember { Path() }
@@ -390,7 +368,6 @@ private fun KapitalCardFace() {
             .fillMaxSize()
             .background(Color(0xFF20211F))
     ) {
-        // Шёлковые золотисто-зелёные волны (переиспользование wavePath через .reset() исключает 7 аллокаций на кадр)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -411,7 +388,6 @@ private fun KapitalCardFace() {
             }
         }
 
-        // Жёлтый бейдж KAPITALBANK в левом верхнем углу (120×30dp, roundedBottomEnd = 10dp)
         Box(
             modifier = Modifier
                 .width(120.dp)
@@ -429,7 +405,6 @@ private fun KapitalCardFace() {
             )
         }
 
-        // Горизонтальный EMV-чип слева (42×31dp)
         EmvGoldChip(
             modifier = Modifier
                 .padding(start = 26.dp, top = 77.dp)
@@ -437,7 +412,6 @@ private fun KapitalCardFace() {
                 .height(31.dp)
         )
 
-        // VISA Gold в правом нижнем углу
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -461,11 +435,6 @@ private fun KapitalCardFace() {
     }
 }
 
-/**
- * 3. MONIX (Figma node 45:3719)
- * Мятно-бирюзовый градиент, крупный тёмный логотип MONIX сверху слева,
- * EMV-чип, номер карты 4400 9980 2841 2872 и подпись CARD HOLDER / MATTEO RICCI.
- */
 @Composable
 private fun MonixCardFace() {
     val darkTeal = Color(0xFF0A2E2C)
@@ -507,11 +476,6 @@ private fun MonixCardFace() {
     }
 }
 
-/**
- * 4. TBC BANK (Figma node 45:3850)
- * Светло-оливковый корпус #E8EAE3 с 12 вертикальными цветными полосами по центру,
- * золотым EMV-чипом слева и логотипом TBC справа сверху.
- */
 @Composable
 private fun TbcCardFace() {
     val stripeColors = listOf(
@@ -534,7 +498,6 @@ private fun TbcCardFace() {
             .fillMaxSize()
             .background(Color(0xFFE8EAE3))
     ) {
-        // 12 вертикальных цветных полос (x = 92dp, ширина каждой 13dp)
         Row(
             modifier = Modifier
                 .padding(start = 92.dp)
@@ -550,7 +513,6 @@ private fun TbcCardFace() {
             }
         }
 
-        // EMV-чип слева
         EmvGoldChip(
             modifier = Modifier
                 .padding(start = 26.dp, top = 77.dp)
@@ -558,7 +520,6 @@ private fun TbcCardFace() {
                 .height(31.dp)
         )
 
-        // Бренд TBC в правом верхнем углу
         Text(
             text = "TBC",
             color = Color(0xFF128B99),
@@ -571,11 +532,6 @@ private fun TbcCardFace() {
     }
 }
 
-/**
- * 5. TEZ (Figma node 45:3979)
- * Чёрный шлифованный металл (#141515 -> #242625) с диагональным стальным отблеском,
- * логотипом "Tez" сверху слева, EMV-чипом и белым логотипом VISA.
- */
 @Composable
 private fun TezCardFace() {
     Box(

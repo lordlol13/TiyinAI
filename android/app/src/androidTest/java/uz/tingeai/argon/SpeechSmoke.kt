@@ -15,7 +15,6 @@ import uz.tingeai.argon.voice.OfflineSpeechRecognizer
 import uz.tingeai.argon.voice.SpeakerEmbedder
 import uz.tingeai.argon.voice.SttRecognitionResult
 
-/** Opt-in device smoke test. Uses only the catalog's pinned GigaAM example, never the microphone. */
 class SpeechSmoke : Instrumentation() {
     private var suite: String? = null
 

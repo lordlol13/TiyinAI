@@ -45,8 +45,6 @@ object NotificationCaptureStore {
 
     fun isCaptureAllAppsEnabled(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NOTIF, Context.MODE_PRIVATE)
-        // Off unless the user explicitly opted in: with it on, any app's notification that looks
-        // financial is parsed outside the verified bank allowlist.
         return prefs.getBoolean(KEY_CAPTURE_ALL_APPS, false)
     }
 
@@ -238,10 +236,6 @@ class ArgonNotificationListenerService : NotificationListenerService() {
             return bodyTexts.any(::hasCandidateFinancialText)
         }
 
-        /**
-         * Извлекает непустые тексты из уведомления с поддержкой BigTextStyle,
-         * сгруппированных InboxStyle (`EXTRA_TEXT_LINES`), обычного `EXTRA_TEXT` и заголовка.
-         */
         internal fun extractNotificationTexts(
             title: CharSequence?,
             bigText: CharSequence?,
@@ -269,12 +263,6 @@ class ArgonNotificationListenerService : NotificationListenerService() {
             return if (cleanTitle != null) listOf(cleanTitle) else emptyList()
         }
 
-        /**
-         * Durable dedup key for a credit captured outside the bank allowlist. The Android
-         * notification key stays the same when a notification is updated or re-posted, so repeats
-         * of the same line collapse; a different message gets a different key or text. Without a
-         * key (manual test ingest) the exact post time is used instead.
-         */
         internal fun computeIncomingCreditDedupHash(
             sourcePackage: String,
             notificationKey: String?,
@@ -329,7 +317,6 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                 .trim()
             if (cleaned.isEmpty()) return null
 
-            // Отбрасываем дробные тийины вида ".00" / ",00", но сохраняем разделители тысяч "500.000" / "500,000"
             val decimalMatch = UZS_DECIMAL_TAIL_REGEX.matchEntire(cleaned)
             if (decimalMatch != null) {
                 cleaned = decimalMatch.groupValues[1]
@@ -353,7 +340,6 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                 return null
             }
 
-            // Ищем сумму до маркера остатка баланса, чтобы не спутать сумму перевода с остатком
             var cutIdx = rawText.length
             for (marker in BALANCE_TAIL_MARKERS) {
                 val idx = lower.indexOf(marker)
@@ -451,58 +437,59 @@ class ArgonNotificationListenerService : NotificationListenerService() {
         )
         if (bodyTexts.isEmpty()) return false
         val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() }
-        // Предварительная фильтрация пакета и финансового содержимого ДО открытия SQLCipher (EngineHolder.getCoreOnly).
-        val passesPackageGate = isAllowedSourcePackageCandidate(pkg, cleanTitle, bodyTexts) || captureAllApps
+        val isAllowlistedPackage = isAllowedSourcePackageCandidate(pkg, cleanTitle, bodyTexts)
+        val passesPackageGate = isAllowlistedPackage || captureAllApps
         if (!passesPackageGate || bodyTexts.none(::hasCandidateFinancialText)) {
             return false
         }
 
         return try {
-            // F3.3 / F3.7 / I-06: передаём заголовок (title) отдельно для фильтрации SMS-отправителей,
-            // и никогда не инициализируем языковую модель из фонового сервиса уведомлений.
             val core = coreProvider()
             var anyAccepted = false
             for (bodyText in bodyTexts) {
                 if (!hasCandidateFinancialText(bodyText)) continue
-                val outgoingDebit = extractOutgoingDebit(
-                    sourcePackage = pkg,
-                    title = cleanTitle,
-                    rawText = bodyText,
-                    timestampMs = postedTimeMs
-                )
-                if (outgoingDebit != null) {
-                    val reconcileOutcome = runCatching {
-                        core.reconcileIncomingNotification(
-                            bank = outgoingDebit.bank,
-                            amountUzs = outgoingDebit.amountUzs,
-                            timestampMs = postedTimeMs,
-                            rawHash = outgoingDebit.rawHash
-                        )
-                    }.getOrNull()
-                    when (reconcileOutcome) {
-                        is ReconcileResult.Confirmed -> {
-                            anyAccepted = true
-                            NotificationCaptureStore.recordEvent(
-                                CapturedNotificationRecord(
-                                    id = "rec_${outgoingDebit.rawHash.take(10)}",
-                                    sourcePackage = pkg,
-                                    title = cleanTitle ?: outgoingDebit.bank,
-                                    maskedText = maskSensitiveNotificationText(bodyText),
-                                    outcome = "RECONCILED",
-                                    amountTiyin = outgoingDebit.amountUzs * 100L,
-                                    timestampSec = postedEpochSec
-                                )
+                if (isAllowlistedPackage) {
+                    val outgoingDebit = extractOutgoingDebit(
+                        sourcePackage = pkg,
+                        title = cleanTitle,
+                        rawText = bodyText,
+                        timestampMs = postedTimeMs
+                    )
+                    if (outgoingDebit != null) {
+                        val reconcileOutcome = runCatching {
+                            core.reconcileIncomingNotification(
+                                bank = outgoingDebit.bank,
+                                amountUzs = outgoingDebit.amountUzs,
+                                timestampMs = postedTimeMs,
+                                rawHash = outgoingDebit.rawHash
                             )
-                            onReconcileConfirmed(reconcileOutcome)
-                            continue
+                        }.getOrNull()
+                        when (reconcileOutcome) {
+                            is ReconcileResult.Confirmed -> {
+                                anyAccepted = true
+                                NotificationCaptureStore.recordEvent(
+                                    CapturedNotificationRecord(
+                                        id = "rec_${outgoingDebit.rawHash.take(10)}",
+                                        sourcePackage = pkg,
+                                        title = cleanTitle ?: outgoingDebit.bank,
+                                        maskedText = maskSensitiveNotificationText(bodyText),
+                                        outcome = "RECONCILED",
+                                        amountTiyin = outgoingDebit.amountUzs * 100L,
+                                        timestampSec = postedEpochSec
+                                    )
+                                )
+                                onReconcileConfirmed(reconcileOutcome)
+                                continue
+                            }
+                            is ReconcileResult.DuplicateIgnored -> {
+                                continue
+                            }
+                            is ReconcileResult.NoMatch, null -> Unit
                         }
-                        is ReconcileResult.DuplicateIgnored -> {
-                            continue
-                        }
-                        is ReconcileResult.NoMatch, null -> Unit
                     }
                 }
 
+                var wasUntrustedSource = false
                 var outcome: IngestOutcome = try {
                     core.ingestNotificationWithTitle(
                         sourcePackage = pkg,
@@ -511,13 +498,18 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                         timestamp = postedEpochSec
                     )
                 } catch (_: CoreException.UntrustedNotificationSource) {
+                    wasUntrustedSource = true
                     if (!captureAllApps) {
                         continue
                     }
                     IngestOutcome.IgnoredNotAllowed
                 }
 
-                if (outcome is IngestOutcome.IgnoredNotAllowed && captureAllApps) {
+                if (outcome is IngestOutcome.IgnoredNotAllowed) {
+                    wasUntrustedSource = true
+                }
+
+                if (wasUntrustedSource && captureAllApps) {
                     outcome = runCatching {
                         core.ingestSharedText(rawText = bodyText, timestamp = postedEpochSec)
                     }.getOrDefault(IngestOutcome.IgnoredNotAllowed)
@@ -570,7 +562,7 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                                 if (targetCard != null) {
                                     val senderLabel = resolveBankName(pkg, cleanTitle, bodyText)
                                     val masked = maskSensitiveNotificationText(bodyText)
-                                    if (outcome is IngestOutcome.IgnoredNotAllowed) {
+                                    if (wasUntrustedSource || outcome is IngestOutcome.IgnoredNotAllowed) {
                                         val queuedItem = runCatching {
                                             core.enqueueCapturedCreditReview(
                                                 amountTiyin = creditUzs * 100L,
@@ -596,7 +588,6 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                                             )
                                         }
                                     } else {
-                                        // Allowlisted bank package: keep direct deduped inflow path.
                                         val receipt = runCatching {
                                             core.recordIncomingTransferDedup(
                                                 cardId = targetCard.id,
@@ -633,10 +624,8 @@ class ArgonNotificationListenerService : NotificationListenerService() {
             }
             anyAccepted
         } catch (_: CoreException.UntrustedNotificationSource) {
-            // Пакет вне белого списка — штатно игнорируем
             false
         } catch (_: Exception) {
-            // Игнорируем сбои без логирования банковского текста в Logcat
             false
         }
     }

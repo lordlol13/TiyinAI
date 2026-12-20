@@ -1,9 +1,3 @@
-/**
- * Zero-dependency Web Audio API procedural leather & card foley synthesizer.
- * Generates subtle tactile leather pocket glide friction, soft muffled pocket-seat
- * thumps, and gentle card-slide accents without any external audio files.
- */
-
 export type FoleyEventKind =
   | 'card-launch'
   | 'pocket-glide'
@@ -51,10 +45,6 @@ export interface LeatherSeatEnvelope {
 
 const MIN_EXP_GAIN = 0.0001;
 
-/**
- * Computes safe, strictly-positive, monotonic Web Audio parameters for the
- * leather-on-PVC friction glide as a card slides snugly into a wallet pocket.
- */
 export function computePocketGlideEnvelope(
   durationSec = 0.26,
   intensity = 1.0,
@@ -80,11 +70,6 @@ export function computePocketGlideEnvelope(
   };
 }
 
-/**
- * Computes safe, strictly-positive, monotonic Web Audio parameters for the
- * tactile muffled leather pocket-bottom seat impact + subtle PVC settle tap.
- * Supports subtle pitchMultiplier (+4% per added card) for progressive tactile feedback.
- */
 export function computeLeatherSeatEnvelope(
   intensity = 1.0,
   pitchMultiplier = 1.0,
@@ -143,10 +128,6 @@ class LeatherFoleyEngine {
     return this.eventCount;
   }
 
-  /**
-   * Synchronously initializes and resumes AudioContext inside a user-gesture call stack
-   * so delayed animation-frame foley cues (e.g. wallet pocket glide & seat) play reliably.
-   */
   public unlock(): boolean {
     if (typeof window === 'undefined') return false;
     const AudioCtx =
@@ -173,10 +154,6 @@ class LeatherFoleyEngine {
     return true;
   }
 
-  /**
-   * Attaches lightweight passive first-gesture listeners to unlock Web Audio cleanly.
-   * Returns a cleanup function suitable for React useEffect teardown.
-   */
   public bindAutoUnlock(): () => void {
     if (typeof window === 'undefined') return () => {};
     const handleGesture = () => {
@@ -200,7 +177,6 @@ class LeatherFoleyEngine {
       const len = Math.floor(ctx.sampleRate * 0.75);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
-      // Warm pink-tinted noise for authentic matte calfskin leather friction
       let b0 = 0;
       let b1 = 0;
       let b2 = 0;
@@ -224,7 +200,6 @@ class LeatherFoleyEngine {
       const len = Math.floor(ctx.sampleRate * 0.4);
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
-      // Crisp bright white-noise grain with micro-grit modulation for brushed silver scratch-off foil
       for (let i = 0; i < len; i++) {
         const raw = Math.random() * 2 - 1;
         const grit = 0.72 + 0.28 * Math.sin(i * 0.14);
@@ -260,9 +235,6 @@ class LeatherFoleyEngine {
     this.eventCount += 1;
   }
 
-  /**
-   * Subtle airy card launch whoosh as the card lifts off toward the wallet.
-   */
   public playCardLaunch(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
@@ -292,14 +264,9 @@ class LeatherFoleyEngine {
       src.stop(now + 0.3);
       this.recordEvent('card-launch');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Continuous tactile leather-on-PVC glide friction triggered the instant
-   * a card enters the wallet pocket lip and slides snugly downward.
-   */
   public playPocketGlide(durationSec = 0.26, intensity = 1.0): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
@@ -308,7 +275,6 @@ class LeatherFoleyEngine {
       const env = computePocketGlideEnvelope(durationSec, intensity);
       const now = ctx.currentTime;
 
-      // 1. Soft low-pass filtered pink-noise leather slide swish
       const bodySrc = ctx.createBufferSource();
       bodySrc.buffer = this.noiseBuffer;
 
@@ -332,7 +298,6 @@ class LeatherFoleyEngine {
       bodySrc.start(now);
       bodySrc.stop(now + env.stopSec);
 
-      // 2. Subtle high-damped satin card edge brush against leather lip
       const sheenSrc = ctx.createBufferSource();
       sheenSrc.buffer = this.noiseBuffer;
 
@@ -356,15 +321,9 @@ class LeatherFoleyEngine {
 
       this.recordEvent('pocket-glide');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Tactile leather pocket seat impact: compressed friction tail + warm muffled
-   * low-end pocket-bottom thump + ultra-subtle muted PVC settle tap.
-   * pitchMultiplier subtly raises pitch (+4% per added card) for progressive feel.
-   */
   public playLeatherSeat(
     intensity = 1.0,
     requirePriorUnlock = false,
@@ -381,7 +340,6 @@ class LeatherFoleyEngine {
       const env = computeLeatherSeatEnvelope(intensity, pitch);
       const now = ctx.currentTime;
 
-      // 1. Short low-pass leather pocket compression swish tail
       const swish = ctx.createBufferSource();
       swish.buffer = this.noiseBuffer;
 
@@ -403,7 +361,6 @@ class LeatherFoleyEngine {
       swish.start(now);
       swish.stop(now + env.swishDurationSec + 0.03);
 
-      // 2. Warm muffled low-end leather pocket-bottom thump
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(env.thumpStartHz, now + env.thumpDelaySec);
@@ -425,7 +382,6 @@ class LeatherFoleyEngine {
       osc.start(now + env.thumpDelaySec);
       osc.stop(now + env.thumpEndSec + 0.02);
 
-      // 3. Ultra-subtle muted PVC-card settle click inside the padded leather pocket
       const tapOsc = ctx.createOscillator();
       tapOsc.type = 'sine';
       tapOsc.frequency.setValueAtTime(env.tapStartHz, now + env.tapDelaySec);
@@ -444,13 +400,9 @@ class LeatherFoleyEngine {
 
       this.recordEvent('leather-seat');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Subtle crisp leather-slide accent when pulling a card up or pushing it back.
-   */
   public playCardSlide(pullUp: boolean): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
@@ -479,14 +431,9 @@ class LeatherFoleyEngine {
       src.stop(now + 0.19);
       this.recordEvent(pullUp ? 'card-slide-up' : 'card-slide-down');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Crisp 130ms band-pass filtered white-noise metallic foil scrape for the
-   * Beat 4A scratch-off bingo coin interaction. Pitch lifts subtly across strokes 0..3.
-   */
   public playFoilScratch(strokeIndex = 0, fast = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -498,7 +445,6 @@ class LeatherFoleyEngine {
       const dur = fast ? 0.095 : 0.13;
       const pitchBoost = 1 + Math.min(3, Math.max(0, strokeIndex)) * 0.085;
 
-      // 1. Primary metallic foil scrape body (bandpass white noise sweeping 2.8kHz -> 4.6kHz -> 2.1kHz)
       const scrapeSrc = ctx.createBufferSource();
       scrapeSrc.buffer = whiteBuf;
 
@@ -527,7 +473,6 @@ class LeatherFoleyEngine {
       scrapeSrc.start(now, Math.random() * 0.08);
       scrapeSrc.stop(now + dur + 0.02);
 
-      // 2. Subtle high-frequency metallic bristle shimmer (5.8kHz glint)
       const gritSrc = ctx.createBufferSource();
       gritSrc.buffer = whiteBuf;
 
@@ -551,25 +496,19 @@ class LeatherFoleyEngine {
 
       this.recordEvent('foil-scratch');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Soft, warm resonant brass coin chime when the 4th digit (or Biometric Mega-Scratch)
-   * clears 100% of the silver foil and unveils the gleaming 1 Tiyin coin.
-   */
   public playBrassChime(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     try {
       const now = ctx.currentTime;
-      // Warm major-fifth + golden overtone triad inspired by real solid brass coin ring
       const partials: Array<{ freq: number; peak: number; decay: number; delay: number }> = [
-        { freq: 1174.66, peak: 0.044, decay: 0.44, delay: 0.0 }, // D6 fundamental warmth
-        { freq: 1760.0, peak: 0.032, decay: 0.36, delay: 0.024 }, // A6 bright fifth shimmer
-        { freq: 2349.32, peak: 0.018, decay: 0.28, delay: 0.042 }, // D7 subtle metallic bell tail
+        { freq: 1174.66, peak: 0.044, decay: 0.44, delay: 0.0 },
+        { freq: 1760.0, peak: 0.032, decay: 0.36, delay: 0.024 },
+        { freq: 2349.32, peak: 0.018, decay: 0.28, delay: 0.042 },
       ];
 
       partials.forEach(({ freq, peak, decay, delay }) => {
@@ -592,14 +531,9 @@ class LeatherFoleyEngine {
 
       this.recordEvent('brass-chime');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Crisp, short mechanical camera-shutter "snick-whir" as the 8 titanium iris blades
-   * twist open behind the 1 Tiyin coin (~165ms, respects mute toggle).
-   */
   public playIrisOpen(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -609,7 +543,6 @@ class LeatherFoleyEngine {
     try {
       const now = ctx.currentTime;
 
-      // 1. Initial metallic latch "snick" transient (18ms sharp titanium click)
       const snickOsc = ctx.createOscillator();
       snickOsc.type = 'triangle';
       snickOsc.frequency.setValueAtTime(3400, now);
@@ -625,7 +558,6 @@ class LeatherFoleyEngine {
       snickOsc.start(now);
       snickOsc.stop(now + 0.032);
 
-      // 2. Smooth precision mechanical shutter blade-slide "whir" (165ms bandpass sweep)
       const whirSrc = ctx.createBufferSource();
       whirSrc.buffer = whiteBuf;
 
@@ -651,14 +583,9 @@ class LeatherFoleyEngine {
 
       this.recordEvent('iris-open');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Low, hollow metallic "drop-echo" fading into the dark obsidian vault pit as the
-   * mismatched coin tumbles downward out of sight (~360ms, respects mute toggle).
-   */
   public playVaultDropEcho(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -666,7 +593,6 @@ class LeatherFoleyEngine {
     try {
       const now = ctx.currentTime;
 
-      // 1. Hollow obsidian shaft downward pitch descent (subtle resonant air-cavity drop)
       const shaftOsc = ctx.createOscillator();
       shaftOsc.type = 'sine';
       shaftOsc.frequency.setValueAtTime(290, now);
@@ -688,7 +614,6 @@ class LeatherFoleyEngine {
       shaftOsc.start(now);
       shaftOsc.stop(now + 0.36);
 
-      // 2. Two muffled distant metallic vault-floor echo pings fading deep into the pit
       const scheduleEchoPing = (delaySec: number, hz: number, peak: number, decay: number) => {
         const osc = ctx.createOscillator();
         osc.type = 'sine';
@@ -717,14 +642,9 @@ class LeatherFoleyEngine {
 
       this.recordEvent('vault-drop-echo');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 
-  /**
-   * Razor-crisp metallic shutter "click" as the 8 mechanical iris blades snap tightly shut,
-   * sealing the obsidian vault back into pure #FAFAFC white (~70ms, respects mute toggle).
-   */
   public playIrisSnapShut(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -734,7 +654,6 @@ class LeatherFoleyEngine {
     try {
       const now = ctx.currentTime;
 
-      // 1. Short inward blade zip (38ms) leading directly into the metallic latch click
       const zipSrc = ctx.createBufferSource();
       zipSrc.buffer = whiteBuf;
 
@@ -755,7 +674,6 @@ class LeatherFoleyEngine {
       zipSrc.start(now, 0.05);
       zipSrc.stop(now + 0.052);
 
-      // 2. Crisp precision metallic titanium shutter-lock click at +24ms
       const clickAt = now + 0.024;
       const clickOsc = ctx.createOscillator();
       clickOsc.type = 'triangle';
@@ -772,7 +690,6 @@ class LeatherFoleyEngine {
       clickOsc.start(clickAt);
       clickOsc.stop(clickAt + 0.042);
 
-      // 3. Subtle low damped mechanical seat thock
       const seatOsc = ctx.createOscillator();
       seatOsc.type = 'sine';
       seatOsc.frequency.setValueAtTime(240, clickAt);
@@ -790,7 +707,6 @@ class LeatherFoleyEngine {
 
       this.recordEvent('iris-snap-shut');
     } catch {
-      // Ignore audio scheduling errors in restricted browser environments
     }
   }
 }

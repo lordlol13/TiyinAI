@@ -1,11 +1,3 @@
-//! Декларативный протокол A2UI v0.8 (Agent-to-User Interface, `github.com/a2ui-project/a2ui`).
-//!
-//! Строгий инвариант безопасности (`I-01`..`I-12`):
-//! LLM никогда не генерирует произвольный UI и не исполняет платежи.
-//! Деревья компонентов `surfaceUpdate` и связанные данные `dataModelUpdate` формируются
-//! исключительно детерминированным Rust-кодом на основе уже провалидированных структур
-//! `CommandProposal` и `ChatItem`.
-
 use crate::card::mask_pan_in_text;
 use crate::chat_templates::format_tiyin_ru;
 use crate::types::{ChatItem, CommandProposal, ParseTier};
@@ -341,7 +333,6 @@ fn build_surface_triplet(
     messages
 }
 
-/// Строит канонический поток сообщений A2UI v0.8 для результата разбора команды `CommandProposal`.
 pub fn build_command_proposal_surface(
     surface_id: &str,
     proposal: &CommandProposal,
@@ -644,7 +635,6 @@ pub fn build_command_proposal_surface(
     }
 }
 
-/// Строит A2UI v0.8 поверхность для разговорного ответа ассистента (например, Coarena AI).
 pub fn build_ai_reply_surface(
     surface_id: &str,
     reply_text: &str,
@@ -665,7 +655,6 @@ pub fn build_ai_reply_surface(
     build_surface_triplet(surface_id, components, "/reply", data_contents)
 }
 
-/// Строит A2UI v0.8 поверхность для проактивной карточки ленты `ChatItem`.
 pub fn build_chat_item_surface(surface_id: &str, item: &ChatItem) -> Vec<A2UiMessage> {
     let kind_label = item.trigger_kind.as_deref().unwrap_or("Событие");
     if kind_label == "CAPTURED_CREDIT_REVIEW" {
@@ -769,7 +758,6 @@ pub fn build_chat_item_surface(surface_id: &str, item: &ChatItem) -> Vec<A2UiMes
     build_surface_triplet(surface_id, components, "/chat_item", data_contents)
 }
 
-/// Строит компактную A2UI v0.8 статус-карточку (после подтверждения/отмены операции).
 pub fn build_status_surface(
     surface_id: &str,
     title: &str,
@@ -831,7 +819,6 @@ mod tests {
         let parsed: Value = serde_json::from_str(&json_str).expect("parse serialized JSON");
         let arr = parsed.as_array().expect("JSON array");
 
-        // 1. surfaceUpdate first
         assert!(arr[0].get("surfaceUpdate").is_some());
         assert_eq!(
             arr[0]["surfaceUpdate"]["surfaceId"],
@@ -841,7 +828,6 @@ mod tests {
             .as_array()
             .expect("components array");
 
-        // Verify explicitList + bound path + explicit confirm_payment button
         let card_col = comps
             .iter()
             .find(|c| c["id"] == "card_col")
@@ -868,11 +854,9 @@ mod tests {
         assert!(comps.iter().any(|c| c["id"] == "voice_confirm_btn"));
         assert!(comps.iter().any(|c| c["id"] == "feedback_up_btn"));
 
-        // 2. dataModelUpdate second
         assert!(arr[1].get("dataModelUpdate").is_some());
         assert_eq!(arr[1]["dataModelUpdate"]["path"], json!("/proposal"));
 
-        // 3. beginRendering third
         assert!(arr[2].get("beginRendering").is_some());
         assert_eq!(arr[2]["beginRendering"]["root"], json!("root"));
         assert_eq!(
@@ -1014,7 +998,6 @@ mod tests {
         let clarify_msgs = build_command_proposal_surface("s_clarify", &clarify, None, None);
         assert_eq!(clarify_msgs.len(), 3);
 
-        // AI reply and status surfaces mask any accidental 16-digit PANs (I-11 defense-in-depth)
         let ai_msgs = build_ai_reply_surface(
             "s_ai",
             "Карта 8600 4912 3456 7890 проверена",
@@ -1025,7 +1008,6 @@ mod tests {
         assert!(!ai_json.contains("4912 3456"));
         assert!(ai_json.contains("8600 **** **** 7890"));
 
-        // SPEND_ANOMALY chat item must NOT emit pay_btn
         let anomaly_item = ChatItem {
             id: "chat_anom".to_string(),
             role: "ASSISTANT_SUGGESTION".to_string(),

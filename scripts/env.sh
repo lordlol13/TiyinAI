@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# scripts/env.sh — окружение сборки для macOS / Linux (F0.1)
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 if ! command -v cargo >/dev/null 2>&1; then

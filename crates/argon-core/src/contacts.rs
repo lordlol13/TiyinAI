@@ -25,8 +25,6 @@ pub fn normalize_ru_alias(input: &str) -> String {
         .join(" ")
 }
 
-/// Детерминированно генерирует русские падежные формы для родственных слов и частых имён (F4.2).
-/// Возвращает уникальные нормализованные формы (не включая исходную `norm`, если она уже передана отдельно).
 pub fn alias_forms_ru(raw_alias: &str) -> Vec<String> {
     let norm = normalize_ru_alias(raw_alias);
     if norm.is_empty() {
@@ -41,7 +39,6 @@ pub fn alias_forms_ru(raw_alias: &str) -> Vec<String> {
     };
     push_unique(norm.clone());
 
-    // 1. Словарь частых родственных и неформальных обращений
     let kinship_groups: &[&[&str]] = &[
         &[
             "папа", "папы", "папе", "папу", "папой", "папуля", "папули", "папуле", "папулю",
@@ -93,7 +90,6 @@ pub fn alias_forms_ru(raw_alias: &str) -> Vec<String> {
         }
     }
 
-    // 2. Морфологические правила для однословных русских и узбекских имён
     if !norm.contains(' ') && norm.chars().all(|c| c.is_alphabetic()) {
         if let Some(stem) = norm.strip_suffix("ия") {
             if !stem.is_empty() {
@@ -126,7 +122,6 @@ pub fn alias_forms_ru(raw_alias: &str) -> Vec<String> {
                 }
             }
         } else {
-            // Согласная на конце («рустам», «тимур», «сардор», «алишер», «азиз», «иван», «максим»)
             for suf in ["", "а", "у", "ом"] {
                 push_unique(format!("{norm}{suf}"));
             }
@@ -136,9 +131,6 @@ pub fn alias_forms_ru(raw_alias: &str) -> Vec<String> {
     forms
 }
 
-/// Добавляет контакт получателя и его русские алиасы («папа», «папе», «отец»),
-/// автоматически генерируя падежные формы с `is_generated = 1` (F4.2).
-/// Полный номер карты маскируется до записи в БД (п. 6).
 pub fn add_contact_with_aliases(
     conn: &Connection,
     bins_cfg: &CardBinsConfig,
@@ -205,8 +197,6 @@ pub fn add_contact_with_aliases(
         }
     }
 
-    // Индексируем нормализованное отображаемое имя как сгенерированный алиас,
-    // чтобы поиск по полному имени («Брат Рустам») работал даже без отдельного алиаса.
     let display_norm = normalize_ru_alias(trimmed_name);
     if !display_norm.is_empty() {
         tx.execute(
@@ -227,8 +217,6 @@ pub fn add_contact_with_aliases(
     })
 }
 
-/// Удаляет контакт и каскадно удаляет его алиасы (F4.1), предварительно отвязывая
-/// ссылки `pending_transactions.recipient_contact_id` для соблюдения `PRAGMA foreign_keys = ON`.
 pub fn delete_contact(conn: &Connection, contact_id: &str) -> Result<(), CoreError> {
     let tx = conn.unchecked_transaction()?;
     tx.execute(
@@ -244,7 +232,6 @@ pub fn delete_contact(conn: &Connection, contact_id: &str) -> Result<(), CoreErr
     Ok(())
 }
 
-/// Возвращает список всех сохранённых контактов с их русскими алиасами.
 pub fn list_contacts(conn: &Connection) -> Result<Vec<ContactRecord>, CoreError> {
     let mut alias_stmt = conn.prepare(
         "SELECT contact_id, alias_normalized
@@ -314,8 +301,6 @@ pub fn resolve_recipient_by_id(
     })
 }
 
-/// Ищет контакт по русскому алиасу.
-/// Если алиас совпал у нескольких контактов, возвращает DisambiguationRequired (п. 12).
 pub fn resolve_recipient_by_alias(
     conn: &Connection,
     raw_query_ru: &str,
@@ -350,10 +335,6 @@ pub fn resolve_recipient_by_alias(
         matches.push(r?);
     }
 
-    // Если точный индексный поиск не дал совпадений, применяем безопасное
-    // токен-пересечение по display_name + всем алиасам (с падежными формами).
-    // Например: «брату Рустаму» -> ["брату", "рустаму"] однозначно найдёт «Брат Рустам»,
-    // но «брату Васе» вернёт RecipientNotFound (токен «васе» отсутствует).
     if matches.is_empty() {
         let query_tokens = clean_query_tokens(&norm);
         if !query_tokens.is_empty() {
@@ -401,7 +382,6 @@ fn clean_query_tokens(norm: &str) -> Vec<String> {
 
 fn bilingual_canonical_tokens(tok: &str) -> Vec<String> {
     let mut out = vec![tok.to_string()];
-    // Узбекские дативные/притяжательные окончания в бытовых обращениях («Rustamga» -> «rustam», «otamga» -> «ota»)
     let mut bases = vec![tok.to_string()];
     for suf in ["larga", "lar", "mni", "mga", "ga", "ni", "da", "dan"] {
         if tok.len() > suf.len() + 2 {
@@ -433,7 +413,6 @@ fn bilingual_canonical_tokens(tok: &str) -> Vec<String> {
         if let Some(ru) = eq {
             out.push(ru.to_string());
         }
-        // Транслитерация латиницы в кириллицу и обратно
         let mut cyr = String::with_capacity(b.len() * 2);
         let chars: Vec<char> = b.chars().collect();
         let mut i = 0;
@@ -559,8 +538,6 @@ fn match_by_token_intersection(
             add_phrase_forms(alias);
         }
 
-        // Все значимые токены запроса (или одна из их падежных форм) должны
-        // присутствовать в словаре контакта.
         if query_forms
             .iter()
             .all(|q_set| q_set.iter().any(|qf| vocab.contains(qf)))
@@ -629,26 +606,21 @@ mod tests {
         )
         .unwrap();
 
-        // Неформальное обращение
         let dad = resolve_recipient_by_alias(db.conn(), "папуле").unwrap();
         assert_eq!(dad.display_name, "Папа");
 
-        // Одно слово «брату» по-прежнему даёт DisambiguationRequired
         let ambig = resolve_recipient_by_alias(db.conn(), "брату");
         assert!(matches!(
             ambig,
             Err(CoreError::DisambiguationRequired { candidates, .. }) if candidates.len() == 2
         ));
 
-        // Уточнённое «брату Рустаму» однозначно находит «Брат Рустам»
         let rustam = resolve_recipient_by_alias(db.conn(), "брату Рустаму").unwrap();
         assert_eq!(rustam.display_name, "Брат Рустам");
 
-        // Несуществующий «брату Васе» НЕ попадает в Рустама/Тимура
         let unknown = resolve_recipient_by_alias(db.conn(), "брату Васе");
         assert!(matches!(unknown, Err(CoreError::RecipientNotFound { .. })));
 
-        // Поиск по падежной форме полного имени без явных алиасов
         let alisa = resolve_recipient_by_alias(db.conn(), "Алисе Смирновой").unwrap();
         assert_eq!(alisa.display_name, "Алиса Смирнова");
     }
@@ -661,7 +633,6 @@ mod tests {
         let limits: crate::config::EngineLimitsConfig =
             serde_json::from_str(include_str!("../../../config/engine_limits.json")).unwrap();
 
-        // Reject empty display name or empty token
         assert!(matches!(
             add_contact_with_aliases(db.conn(), &bins, "   ", "8600 4900 0000 0000", "tok_1", &[], 1_700_000_000),
             Err(CoreError::ConfigError { .. })
@@ -703,7 +674,6 @@ mod tests {
         )
         .unwrap();
 
-        // Deleting contact under PRAGMA foreign_keys = ON must succeed and detach pending_tx FK
         delete_contact(db.conn(), &contact.id).unwrap();
         assert!(list_contacts(db.conn()).unwrap().is_empty());
         let detached = crate::tx_pipeline::get_pending_tx(db.conn(), &ptx.id).unwrap();

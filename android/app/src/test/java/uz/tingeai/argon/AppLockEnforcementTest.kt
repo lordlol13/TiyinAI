@@ -11,11 +11,6 @@ import uz.tingeai.argon.ui.lockScreenModeFor
 import uz.tingeai.argon.ui.screens.PinLockMode
 import uz.tingeai.argon.ui.web.TiyinWebAssets
 
-/**
- * Regression guard for the lock bypass introduced in 9f9a97d, where PIN_REQUIRED rendered the
- * wallet. MainActivity draws [lockScreenModeFor]'s screen over the wallet and the bridge refuses
- * requests through [TiyinWebAssets.lockGateStatus].
- */
 class AppLockEnforcementTest {
 
     @Test
@@ -29,7 +24,6 @@ class AppLockEnforcementTest {
 
     @Test
     fun everyAppLockStateIsDecidedExplicitly() {
-        // Adding a new state must not silently fall through to "show the wallet".
         val locked = AppLockState.entries.filter { lockScreenModeFor(it) != null }.toSet()
         assertEquals(setOf(AppLockState.PIN_REQUIRED, AppLockState.PIN_SETUP_PROMPT), locked)
     }
@@ -61,7 +55,6 @@ class AppLockEnforcementTest {
 
     @Test
     fun pinSetupIsIgnoredWhenAPinAlreadyExists() {
-        // The setup screen offers "skip", which would mark an existing PIN as unset.
         val vm = WalletViewModel()
         vm.onPinSetupCompleted()
         vm.requestPinSetup()

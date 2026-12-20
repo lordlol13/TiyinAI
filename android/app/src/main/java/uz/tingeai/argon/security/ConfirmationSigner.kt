@@ -15,32 +15,12 @@ import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
-/**
- * F4.7 / Q5: Аппаратная подпись `payload_hash` (ECDSA P-256 `SHA256withECDSA`) через Android Keystore.
- *
- * Поддерживает два аппаратных ключа P-256:
- * - [BIO_CONFIRM_KEY_ALIAS]: ключ с обязательной аутентификацией пользователя (`setUserAuthenticationRequired(true)`),
- *   разблокируемый на одну подпись через `BiometricPrompt.CryptoObject(Signature)` биометрией или,
- *   на API 30+, PIN-кодом устройства ([UserAuthPrompt]). Только этот слот Rust принимает сверх лимита.
- * - [CONFIRM_KEY_ALIAS]: базовый аппаратный ключ AndroidKeyStore для подтверждений кнопкой;
- *   Rust принимает его только в пределах лимита подтверждения.
- *
- * Публичные ключи в формате SubjectPublicKeyInfo (DER) регистрируются в `argon-core`
- * в двух независимых слотах: стандартный (`registerConfirmationPublicKey`) и биометрический
- * (`registerBiometricConfirmationPubkeyHex`), после чего `confirm_and_execute_tx` fail-closed
- * проверяет криптографическую подпись каждой транзакции против обоих активных ключей.
- */
 object ConfirmationSigner {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     const val CONFIRM_KEY_ALIAS = "argon_tx_confirm_p256_v1"
 
-    /**
-     * User-auth key (v2): unlocked once per signature by strong biometrics or, on API 30+, the device
-     * credential (see [UserAuthPrompt]). Rust accepts only this slot above the confirmation limit.
-     */
     const val BIO_CONFIRM_KEY_ALIAS = "argon_tx_confirm_userauth_p256_v2"
 
-    /** v1 key (biometric-only); deleted when the v2 key is created. */
     internal const val LEGACY_BIO_CONFIRM_KEY_ALIAS = "argon_tx_confirm_bio_p256_v1"
 
     private val keystoreLock = Any()
@@ -83,10 +63,6 @@ object ConfirmationSigner {
         lastRegisteredBioSpki = null
     }
 
-    /**
-     * Регистрирует публичный ключ ECDSA P-256 (DER SPKI) в `argon-core`.
-     * В продакшене НЕ глотает ошибки AndroidKeyStore — бросает [IllegalStateException].
-     */
     fun ensureRegisteredWithCore(core: ArgonCoreInterface) {
         ensureRegisteredWithCoreInternal(core)
     }
@@ -107,9 +83,6 @@ object ConfirmationSigner {
         }
     }
 
-    /**
-     * Регистрирует публичный ключ биометрически связанного ключа [BIO_CONFIRM_KEY_ALIAS] в `argon-core`.
-     */
     fun ensureBiometricKeyRegisteredWithCore(core: ArgonCoreInterface) {
         ensureBiometricKeyRegisteredWithCoreInternal(core)
     }
@@ -130,15 +103,6 @@ object ConfirmationSigner {
         }
     }
 
-    /**
-     * Инициализирует [Signature] (`SHA256withECDSA`) на биометрически связанном ключе P-256
-     * для передачи в `BiometricPrompt.CryptoObject(signature)`.
-     *
-     * При [KeyPermanentlyInvalidatedException] (например, после добавления нового отпечатка в системе)
-     * автоматически пересоздаёт биометрический ключ, перерегистрирует публичный ключ в ядре
-     * и повторяет инициализацию один раз.
-     * Возвращает `null`, если устройство не поддерживает или не имеет настроенной `BIOMETRIC_STRONG`.
-     */
     fun prepareBiometricSignature(): Signature? {
         return prepareBiometricSignatureInternal(EngineHolder.currentOrNull())
     }
@@ -179,10 +143,6 @@ object ConfirmationSigner {
         }
     }
 
-    /**
-     * Завершает подпись `payloadHash` с использованием разблокированного биометрией объекта [Signature]
-     * из `BiometricPrompt.AuthenticationResult.cryptoObject?.signature`.
-     */
     fun completeBiometricSignatureHex(signature: Signature, payloadHash: String): String {
         require(payloadHash.isNotEmpty()) { "payloadHash не может быть пустым" }
         try {
@@ -194,10 +154,6 @@ object ConfirmationSigner {
         }
     }
 
-    /**
-     * Подписывает `payloadHash` стандартным аппаратным ключом [CONFIRM_KEY_ALIAS].
-     * Используется для подтверждений кнопкой (когда биометрия не требуется) или фолбэка `DEVICE_CREDENTIAL`.
-     */
     fun signPayloadHashHex(payloadHash: String): String {
         require(payloadHash.isNotEmpty()) { "payloadHash не может быть пустым" }
         return synchronized(keystoreLock) {
@@ -306,7 +262,6 @@ object ConfirmationSigner {
             .setInvalidatedByBiometricEnrollment(true)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Timeout 0 = authentication is required for every single signature (CryptoObject).
             builder.setUserAuthenticationParameters(
                 0,
                 KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
@@ -318,8 +273,6 @@ object ConfirmationSigner {
 
         kpg.initialize(builder.build())
         val publicKey = kpg.generateKeyPair().public.encoded
-        // The v1 biometric-only key is superseded; its public key in the core slot is replaced on the
-        // next ensureBiometricKeyRegisteredWithCore().
         deleteKeyAliasQuietlyLocked(LEGACY_BIO_CONFIRM_KEY_ALIAS)
         return publicKey
     }
@@ -331,7 +284,6 @@ object ConfirmationSigner {
                 ks.deleteEntry(alias)
             }
         } catch (_: Exception) {
-            // Игнорируем ошибку очистки устаревшего ключа
         }
     }
 

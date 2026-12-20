@@ -35,11 +35,6 @@ internal enum class SttModelArchitecture {
     SENSE_VOICE
 }
 
-/**
- * Локальный офлайн-распознаватель речи поверх `sherpa-onnx` (`GigaAM v3 Russian CTC` или
- * `SenseVoiceSmall int8`) с безопасным фолбэком в JVM-тестах или до загрузки весов.
- * Аудио передаётся строго в оперативной памяти (I-12).
- */
 object OfflineSpeechRecognizer {
     private const val DEFAULT_SAMPLE_RATE_HZ: Int = 16_000
 

@@ -22,9 +22,26 @@ import { RealBankCardThumb } from './BankCardArtwork';
 import { MerchantBrandIcon, PaymentNetworkSvg } from './BrandIcons';
 import { HoldToConfirmButton } from './HoldToConfirmButton';
 
+export interface TransferExecutionFeedback {
+  kind?: string;
+  transfer_state?: string;
+  demo_mode?: boolean;
+  execution_mode?: string;
+  handoff_status?: string;
+  handoff_bank?: string;
+  handoff_message?: string;
+  bank_launched?: boolean;
+  settlement_verified?: boolean;
+  installed_banks?: string[];
+  already_executed?: boolean;
+  already_submitted?: boolean;
+  summary_ru?: string;
+}
+
 export interface MainTransferScreenProps {
   platform: DevicePlatform;
   isNativeAndroid?: boolean;
+  railMode?: 'DEMO' | 'SMART_HANDOFF';
   cards: WalletCardAccount[];
   activeCardIndex: number;
   contacts: TransferRecipient[];
@@ -35,7 +52,7 @@ export interface MainTransferScreenProps {
     amountUzs: number;
     note: string;
     clientRequestId: string;
-  }) => Promise<void>;
+  }) => Promise<TransferExecutionFeedback | void>;
   onAddContact: (payload: {
     display_name: string;
     raw_card_pan: string;
@@ -50,6 +67,7 @@ const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 export function MainTransferScreen({
   platform,
   isNativeAndroid = false,
+  railMode = 'DEMO',
   cards,
   activeCardIndex,
   contacts,
@@ -80,13 +98,25 @@ export function MainTransferScreen({
   const [submitting, setSubmitting] = useState(false);
   const [awaitingAuth, setAwaitingAuth] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
-  // Idempotency key of the current attempt. Kept only after a timeout (native may still complete
-  // the transfer), so retrying the same card/recipient/amount cannot create a second transfer.
   const attemptRef = useRef<{ key: string; signature: string } | null>(null);
   const [sentFeedback, setSentFeedback] = useState<{
     amount: number;
     recipientName: string;
+    stateKind: 'success' | 'handoff' | 'processing' | 'pending' | 'warning' | 'error';
+    statusText: string;
+    subText?: string;
   } | null>(null);
+  const mountedRef = useRef(true);
+  const feedbackTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!submitting) {
@@ -150,24 +180,84 @@ export function MainTransferScreen({
       attemptRef.current = { key: newAttemptKey(), signature };
     }
     try {
-      await onExecuteTransfer({
+      const result = await onExecuteTransfer({
         cardId: activeCard.id,
         recipient,
         amountUzs: amountValue,
         note: note.trim(),
         clientRequestId: attemptRef.current.key,
       });
+      if (!mountedRef.current) return;
+      const tState = result?.transfer_state;
+      const isFailed = tState === 'LAUNCH_FAILED' || result?.kind === 'TRANSFER_HANDOFF_FAILED';
+      const isProcessing = tState === 'PROCESSING' || result?.kind === 'TRANSFER_PROCESSING';
+      const isPendingConf =
+        tState === 'PENDING_CONFIRMATION' || result?.handoff_status === 'PENDING_CONFIRMATION';
+      const isNeedsPicker =
+        tState === 'NEEDS_BANK_PICKER' || result?.handoff_status === 'NEEDS_BANK_PICKER';
+      const isBankOpened =
+        tState === 'BANK_OPENED' ||
+        (result?.kind === 'TRANSFER_HANDOFF' && result?.bank_launched === true);
+      const isRetriedDemo = Boolean(result?.already_executed || result?.already_submitted);
+
+      if (isFailed) {
+        attemptRef.current = null;
+        setSentFeedback({
+          amount: amountValue,
+          recipientName: recipient.name,
+          stateKind: 'error',
+          statusText: result?.handoff_message || t('transfer.handoffFailed'),
+        });
+        return;
+      }
+
       attemptRef.current = null;
+      let stateKind: 'success' | 'handoff' | 'processing' | 'pending' | 'warning' = 'success';
+      let statusText = t('transfer.done');
+      let subText: string | undefined;
+
+      if (isProcessing) {
+        stateKind = 'processing';
+        statusText = result?.summary_ru || t('transfer.processing');
+      } else if (isPendingConf) {
+        stateKind = 'pending';
+        statusText = result?.summary_ru || t('transfer.pendingConfirmation');
+      } else if (isNeedsPicker) {
+        stateKind = 'warning';
+        statusText = result?.handoff_message || t('transfer.handoffNeedsBank');
+        if (result?.installed_banks && result.installed_banks.length > 0) {
+          subText = result.installed_banks.join(', ');
+        }
+      } else if (isBankOpened || result?.kind === 'TRANSFER_HANDOFF' || result?.execution_mode === 'SMART_HANDOFF') {
+        stateKind = 'handoff';
+        statusText =
+          result?.handoff_message ||
+          (result?.handoff_bank
+            ? t('transfer.handoffBank', { bank: result.handoff_bank })
+            : t('transfer.handoffOpened'));
+      } else if (result?.demo_mode === true || result?.execution_mode === 'DEMO' || railMode === 'DEMO') {
+        stateKind = 'success';
+        statusText = isRetriedDemo ? t('transfer.demoRetried') : t('transfer.doneDemo');
+        subText = 'DEMO';
+      }
+
       setSentFeedback({
         amount: amountValue,
         recipientName: recipient.name,
+        stateKind,
+        statusText,
+        subText,
       });
       setAmountDigits('');
       setNote('');
-      window.setTimeout(() => {
-        setSentFeedback(null);
-      }, 1900);
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
+        if (mountedRef.current) setSentFeedback(null);
+      }, 2400);
     } catch (err) {
+      if (!mountedRef.current) return;
       if (!(err instanceof NativeTimeoutError)) {
         attemptRef.current = null;
       }
@@ -212,7 +302,6 @@ export function MainTransferScreen({
       data-testid="main-transfer-screen"
       className="relative flex h-full w-full flex-col bg-[#FAFAFC] overflow-hidden"
     >
-      {/* Top Bar */}
       <div className={`flex shrink-0 items-center justify-between px-4 ${topInsetClass}`}>
         <button
           type="button"
@@ -224,9 +313,17 @@ export function MainTransferScreen({
           <ChevronLeft className="h-[21px] w-[21px]" strokeWidth={2} />
         </button>
 
-        <h1 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-          {t('transfer.title')}
-        </h1>
+          <h1 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
+            {t('transfer.title')}
+          </h1>
+          {railMode === 'DEMO' && (
+            <span
+              data-testid="transfer-demo-badge"
+              className="mt-0.5 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[9.5px] font-semibold tracking-[0.02em] text-[#92400E]"
+            >
+              DEMO
+            </span>
+          )}
 
         <button
           type="button"
@@ -239,7 +336,6 @@ export function MainTransferScreen({
         </button>
       </div>
 
-      {/* Zero-Scroll Monochrome Content Stack */}
       <div className="flex flex-1 flex-col justify-between px-5 pt-2 pb-[86px]">
         <div>
           <div className="flex justify-center">
@@ -291,22 +387,50 @@ export function MainTransferScreen({
           </div>
         </div>
 
-        {/* Centered Live UZS Amount + Balance OR Confirmation */}
         <div className="flex flex-col items-center justify-center py-1 text-center">
           {sentFeedback ? (
             <div
               data-testid="transfer-sent-confirmation"
+              data-state={sentFeedback.stateKind}
               className="spring-check-pop flex flex-col items-center"
             >
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#111114] text-white shadow-sm">
-                <Check className="h-5 w-5" strokeWidth={2.5} />
+              <span
+                className={`flex h-10 w-10 items-center justify-center rounded-full shadow-sm ${
+                  sentFeedback.stateKind === 'error'
+                    ? 'bg-[#DC2626] text-white'
+                    : sentFeedback.stateKind === 'warning' || sentFeedback.stateKind === 'pending' || sentFeedback.stateKind === 'processing'
+                      ? 'bg-[#FEF3C7] text-[#92400E]'
+                      : 'bg-[#111114] text-white'
+                }`}
+              >
+                {sentFeedback.stateKind === 'error' ? (
+                  <X className="h-5 w-5" strokeWidth={2.5} />
+                ) : (
+                  <Check className="h-5 w-5" strokeWidth={2.5} />
+                )}
               </span>
-              <p className="mt-2 text-[17px] font-semibold tracking-[-0.02em] text-[#111114] tabular-nums">
-                {t('transfer.done')}
+              <p
+                data-testid="transfer-sent-status"
+                className={`mt-2 text-[15.5px] font-semibold tracking-[-0.02em] tabular-nums ${
+                  sentFeedback.stateKind === 'error' ? 'text-[#DC2626]' : 'text-[#111114]'
+                }`}
+              >
+                {sentFeedback.statusText}
               </p>
               <p className="mt-0.5 text-[12px] text-[#71717A] tabular-nums">
                 {formatUzs(sentFeedback.amount)} → {sentFeedback.recipientName}
+                {sentFeedback.subText ? ` · ${sentFeedback.subText}` : ''}
               </p>
+              {sentFeedback.stateKind === 'error' && (
+                <button
+                  type="button"
+                  data-testid="transfer-dismiss-error-btn"
+                  onClick={() => setSentFeedback(null)}
+                  className="mt-2 rounded-full bg-[#F4F4F6] px-3 py-1 text-[11.5px] font-medium text-[#111114] cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -335,7 +459,6 @@ export function MainTransferScreen({
           )}
         </div>
 
-        {/* Note + Keypad + Hold-to-Confirm CTA */}
         <div>
           <div className="flex h-[38px] items-center gap-2 rounded-[12px] bg-[#F4F4F5] px-3.5">
             <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" strokeWidth={1.9} />
@@ -410,7 +533,6 @@ export function MainTransferScreen({
         </div>
       </div>
 
-      {/* Inline Contact Picker & Add Contact Overlay */}
       {pickerOpen && (
         <div
           data-testid="transfer-contact-picker"

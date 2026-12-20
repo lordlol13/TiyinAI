@@ -150,7 +150,6 @@ class Workstream2NativeAndSecurityTests {
             assertEquals(1, speakerReleases.get())
             assertEquals(1, ocrReleases.get())
 
-            // Re-initialization after release succeeds cleanly
             OfflineSpeechRecognizer.setBackendForTest(object : OfflineSpeechRecognizer.SttBackend {
                 override val modelId: String = "stt-reinit"
                 override fun transcribe(pcmFloatMono16k: FloatArray, sampleRateHz: Int): String = "снова готов"
@@ -187,7 +186,6 @@ class Workstream2NativeAndSecurityTests {
             }
             assertTrue("Inference should enter backend", entered.await(5, TimeUnit.SECONDS))
 
-            // Calling release on another thread must clear readiness immediately without blocking or premature native free
             EngineHolder.releaseNativeMemory()
             assertFalse(OfflineSpeechRecognizer.isReady())
             assertEquals("release() must be deferred while transcribe is in flight", 0, sttReleases.get())
@@ -219,7 +217,6 @@ class Workstream2NativeAndSecurityTests {
         vm.lockAppIfPinSet()
         assertEquals("PIN-protected app must lock on background", AppLockState.PIN_REQUIRED, vm.uiState.value.lockState)
 
-        // MainActivity.onTrimMemory and onStop release native memory
         val ocrReleases = AtomicInteger(0)
         try {
             BillOcrEngine.setBackendForTest(object : BillOcrEngine.OcrRuntimeBackend {
@@ -229,16 +226,13 @@ class Workstream2NativeAndSecurityTests {
             })
             val activity = Robolectric.buildActivity(MainActivity::class.java).get()
 
-            // Below threshold should not release
             activity.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
             assertTrue(BillOcrEngine.isOcrNeuralReady())
 
-            // At/above TRIM_MEMORY_RUNNING_LOW releases native memory
             activity.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             assertFalse(BillOcrEngine.isOcrNeuralReady())
             assertEquals(1, ocrReleases.get())
 
-            // Re-arm and verify onBackgroundStop releases native memory and locks PIN-protected ViewModel
             BillOcrEngine.setBackendForTest(object : BillOcrEngine.OcrRuntimeBackend {
                 override fun detectTextBoxes(argbPixels: IntArray, width: Int, height: Int): List<OcrBox> = emptyList()
                 override fun recognizeTextLine(argbPixels: IntArray, width: Int, height: Int, box: OcrBox): OcrLineResult? = null
@@ -276,7 +270,6 @@ class Workstream2NativeAndSecurityTests {
             val context = RuntimeEnvironment.getApplication()
             while (stop.get() == 0) {
                 AppLockManager.verifyPinWithPrefs(prefs, "000000", nowMs, elapsedMs)
-                // Also verify Robolectric Context wrapper path returns consistent bounds
                 AppLockManager.getLockoutRemainingMs(context, nowMs)
             }
         }
@@ -343,7 +336,6 @@ class Workstream2NativeAndSecurityTests {
         } as ArgonCoreInterface
 
         runBlocking {
-            // 1. ML Kit returns null -> single pixelExtractor call shared with ZXing QR decode
             val extractCalls1 = AtomicInteger(0)
             val qrOutcome = BillOcrEngine.scanBillBitmapInternal(
                 context = null,
@@ -362,7 +354,6 @@ class Workstream2NativeAndSecurityTests {
             assertEquals("SOLIQ_QR", qrOutcome.sourceKind)
             assertEquals(4_200_000L, qrOutcome.amountTiyin)
 
-            // 2. ML Kit finds Soliq QR -> 0 getPixels passes
             val extractCalls2 = AtomicInteger(0)
             val mlKitOutcome = BillOcrEngine.scanBillBitmapInternal(
                 context = null,
@@ -378,7 +369,6 @@ class Workstream2NativeAndSecurityTests {
             assertEquals("Expected 0 getPixels passes when ML Kit decodes Soliq QR", 0, extractCalls2.get())
             assertEquals("SOLIQ_QR", mlKitOutcome.sourceKind)
 
-            // 3. Non-QR receipt -> single getPixels pass reused for OCR backend
             val blankBitmap = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
             val extractCalls3 = AtomicInteger(0)
             try {
@@ -408,7 +398,6 @@ class Workstream2NativeAndSecurityTests {
             }
         }
 
-        // 4. L-shaped connected component BFS via primitive IntArray queue merges into 1 bounding box
         val mapW = 40
         val mapH = 40
         val probMap = FloatArray(mapW * mapH)
@@ -421,11 +410,9 @@ class Workstream2NativeAndSecurityTests {
 
     @Test
     fun localModelManagerUsesPerKindMutexesAndCancelsSha256() = runBlocking {
-        // 1. Per-kind mutex normalization and isolation
         assertSame(LocalModelManager.downloadMutexForKind("LLM"), LocalModelManager.downloadMutexForKind("llm"))
         assertNotSame(LocalModelManager.downloadMutexForKind("LLM"), LocalModelManager.downloadMutexForKind("VAD"))
 
-        // 2. Concurrent LLM (slow) and VAD (fast) downloads do not block each other
         val llmPayload = "LLM-BYTES".toByteArray(Charsets.UTF_8)
         val vadPayload = "VAD-BYTES".toByteArray(Charsets.UTF_8)
         val sha256 = { bytes: ByteArray ->
@@ -518,7 +505,6 @@ class Workstream2NativeAndSecurityTests {
             }
             llmStarted.await()
 
-            // VAD download must complete while LLM is still blocked inside its HTTP body
             val vadResult = withTimeout(3_000L) {
                 LocalModelManager.downloadAndVerifyToDir(
                     modelsDir = tempDir,
@@ -540,7 +526,6 @@ class Workstream2NativeAndSecurityTests {
             tempDir.deleteRecursively()
         }
 
-        // 3. computeSha256Hex respects coroutine cancellation
         val tmpShaFile = File.createTempFile("ws2_cancel_sha", ".bin")
         try {
             tmpShaFile.writeBytes(ByteArray(128 * 1024) { 0x42 })
@@ -573,7 +558,6 @@ class Workstream2NativeAndSecurityTests {
             }
         } as ArgonCoreInterface
 
-        // Non-bank packages must NEVER invoke coreProvider (no SQLCipher open)
         assertFalse(
             service.processNotificationFields(
                 sourcePackage = "com.instagram.android",
@@ -598,7 +582,6 @@ class Workstream2NativeAndSecurityTests {
                 onVaultUpdated = {}
             )
         )
-        // Bank app promo notification without amount/financial text must NOT open SQLCipher
         assertFalse(
             service.processNotificationFields(
                 sourcePackage = "uz.dida.payme",
@@ -611,7 +594,6 @@ class Workstream2NativeAndSecurityTests {
                 onVaultUpdated = {}
             )
         )
-        // Non-financial SMS must NOT open SQLCipher
         assertFalse(
             service.processNotificationFields(
                 sourcePackage = "com.google.android.apps.messaging",
@@ -626,7 +608,6 @@ class Workstream2NativeAndSecurityTests {
         )
         assertEquals("Non-financial / non-bank notifications must never open core", 0, coreProviderCalls.get())
 
-        // Valid bank payment notification passes pre-filter and opens core once
         assertTrue(
             service.processNotificationFields(
                 sourcePackage = "uz.dida.payme",
@@ -641,7 +622,6 @@ class Workstream2NativeAndSecurityTests {
         )
         assertEquals(1, coreProviderCalls.get())
 
-        // parseUzsWholeAmount coverage
         assertEquals(50_000L, ArgonNotificationListenerService.parseUzsWholeAmount("50 000"))
         assertEquals(85_000L, ArgonNotificationListenerService.parseUzsWholeAmount("85 000.00"))
         assertEquals(1_250_000L, ArgonNotificationListenerService.parseUzsWholeAmount("1\u00A0250\u00A0000,50"))
@@ -710,7 +690,6 @@ class Workstream2NativeAndSecurityTests {
         }
 
         try {
-            // Capture 1 from first AudioCapture instance
             val cap1 = AudioCapture(sampleRateHz = 16_000, maxDurationSeconds = 2, sileroVadModelPath = tmpVad.absolutePath)
             val vad1 = cap1.createVadEngine()
             assertTrue(vad1.isNeuralSileroVad())
@@ -732,14 +711,12 @@ class Workstream2NativeAndSecurityTests {
             assertEquals(0, releaseCount.get())
             assertTrue(capturedLen1 > 0)
 
-            // Capture 2 from a brand-new AudioCapture instance reuses the same native Silero handle!
             val cap2 = AudioCapture(sampleRateHz = 16_000, maxDurationSeconds = 2, sileroVadModelPath = tmpVad.absolutePath)
             val vad2 = cap2.createVadEngine()
             assertSame("SileroSherpaVadEngine instance must be reused across captures", vad1, vad2)
             assertTrue("reset() must be called when reusing VAD", resetCount.get() >= 1)
             assertEquals(1, createdCount.get())
 
-            // Coroutine cancellation mid-capture throws CancellationException and cleanly returns VAD
             var cancelFrames = 0
             var jobRef: Job? = null
             var cancelledDuringCapture = false
@@ -768,7 +745,6 @@ class Workstream2NativeAndSecurityTests {
             vad2.close()
             assertEquals(0, releaseCount.get())
 
-            // EngineHolder.releaseNativeMemory() releases the cached Silero VAD handle
             EngineHolder.releaseNativeMemory()
             assertEquals(1, releaseCount.get())
         } finally {

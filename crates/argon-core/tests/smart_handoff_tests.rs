@@ -99,7 +99,6 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     let db_str = db_path.to_string_lossy().to_string();
     let key = b"0123456789abcdef0123456789abcdef";
 
-    // Create a legacy v1 SQLCipher DB without target_bank / handoff_created_at_ms / reconciled_notifications
     {
         let conn = Connection::open(&db_str).unwrap();
         let hex_key = hex::encode(key);
@@ -139,7 +138,6 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
             .unwrap();
         assert!(has_composite_idx);
 
-        // Simulate a DB that already has idx_reconciled_notifications_pending_tx but predates idx_pending_tx_status_amount
         storage
             .conn()
             .execute_batch("DROP INDEX IF EXISTS idx_pending_tx_status_amount;")
@@ -176,7 +174,6 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     .unwrap();
     let secret = [0x31u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
-    // Above-limit confirmations need the user-auth (biometric) slot.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -227,7 +224,6 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
     let good_secret = [0x44u8; 32];
     let bad_secret = [0x99u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&good_secret, b"init");
-    // Above-limit confirmations need the user-auth (biometric) slot.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -242,7 +238,6 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         )
         .unwrap();
 
-    // 1. Reject fallback sig
     assert!(matches!(
         core.confirm_and_handoff_tx(
             pending.id.clone(),
@@ -256,7 +251,6 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         Err(CoreError::AuthProofInvalid)
     ));
 
-    // 2. Reject signature from wrong P-256 key
     let (_, bad_sig) = derive_spki_and_sign_for_test(&bad_secret, pending.payload_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_handoff_tx(
@@ -271,7 +265,6 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         Err(CoreError::AuthProofInvalid)
     ));
 
-    // 3. Reject VoiceConfirmed for high amount (> limit)
     assert!(matches!(
         core.confirm_and_handoff_tx(
             pending.id.clone(),
@@ -284,7 +277,6 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         Err(CoreError::BiometricRequired)
     ));
 
-    // 4. Reject tampered payload hash
     let (_, sig_good) = derive_spki_and_sign_for_test(&good_secret, pending.payload_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_handoff_tx(
@@ -299,7 +291,6 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         Err(CoreError::PayloadHashMismatch)
     ));
 
-    // 5. Valid signature succeeds -> PENDING_HANDOFF, balance untouched!
     let instr = core
         .confirm_and_handoff_tx(
             pending.id.clone(),
@@ -326,14 +317,12 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         .contains("123456"));
     assert_eq!(instr.rail_mode, RailMode::SmartHandoff);
 
-    // Status is PENDING_HANDOFF, balance is still 100_000_000 tiyin
     assert_eq!(
         core.get_pending_tx(pending.id.clone()).unwrap().status,
         "PENDING_HANDOFF"
     );
     assert_eq!(core.get_total_balance_tiyin().unwrap(), 100_000_000);
 
-    // 6. Replay on already PENDING_HANDOFF tx is rejected
     assert!(matches!(
         core.confirm_and_handoff_tx(
             pending.id,
@@ -366,11 +355,9 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
 
     let secret = [0x55u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
-    // Above-limit confirmations need the user-auth (biometric) slot.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
-    // Create two PENDING_HANDOFF transfers of 300 000 UZS
     let p1 = core
         .create_transfer_proposal(
             card.id.clone(),
@@ -416,7 +403,6 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
     )
     .unwrap();
 
-    // Incoming Payme debit notification 2 minutes later -> matches exact bank p1!
     let res1 = core
         .reconcile_incoming_notification(
             "uz.dida.payme".to_string(),
@@ -451,7 +437,6 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
     );
     assert_eq!(core.get_total_balance_tiyin().unwrap(), 70_000_000);
 
-    // Duplicate notification with SAME raw_hash MUST NOT confirm p2 or double-debit!
     let dup = core
         .reconcile_incoming_notification(
             "uz.dida.payme".to_string(),
@@ -488,7 +473,6 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
     .unwrap();
     let secret = [0x66u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
-    // Above-limit confirmations need the user-auth (biometric) slot.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -515,7 +499,6 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
     )
     .unwrap();
 
-    // 1. Wrong amount within window -> NoMatch
     assert_eq!(
         core.reconcile_incoming_notification(
             "AVO Bank".to_string(),
@@ -527,7 +510,6 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
         ReconcileResult::NoMatch
     );
 
-    // 2. Notification timestamp BEFORE handoff created -> NoMatch
     assert_eq!(
         core.reconcile_incoming_notification(
             "AVO Bank".to_string(),
@@ -539,7 +521,6 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
         ReconcileResult::NoMatch
     );
 
-    // 3. Notification older than 10 minutes (e.g. 11 minutes) -> NoMatch
     assert_eq!(
         core.reconcile_incoming_notification(
             "AVO Bank".to_string(),
@@ -551,7 +532,6 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
         ReconcileResult::NoMatch
     );
 
-    // 4. Not yet expired at exactly 15 minutes
     assert_eq!(
         core.expire_stale_pending_transfers(created_ms + 15 * 60 * 1_000)
             .unwrap(),
@@ -562,7 +542,6 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
         "PENDING_HANDOFF"
     );
 
-    // 5. Marked EXPIRED when > 15 minutes
     assert_eq!(
         core.expire_stale_pending_transfers(created_ms + 15 * 60 * 1_000 + 1)
             .unwrap(),
@@ -589,11 +568,9 @@ fn test_wildcard_and_user_picked_another_bank_reconcile_and_demo_mode_executes_i
     .unwrap();
     let secret = [0x77u8; 32];
     let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
-    // Above-limit confirmations need the user-auth (biometric) slot.
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
-    // 1. User launched Payme handoff, wasn't installed, picked Paynet in bank picker -> HUMO/Paynet reconciles!
     let p_handoff = core
         .create_transfer_proposal(
             card.id.clone(),
@@ -641,7 +618,6 @@ fn test_wildcard_and_user_picked_another_bank_reconcile_and_demo_mode_executes_i
         }
     ));
 
-    // 2. Toggle to RailMode::Demo -> confirm_transfer executes immediately on MockLedgerRail!
     core.set_rail_mode(RailMode::Demo).unwrap();
     let p_demo = core
         .create_transfer_proposal(

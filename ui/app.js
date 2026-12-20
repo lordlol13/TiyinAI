@@ -1,21 +1,14 @@
-/* ==========================================================================
-   Tiyin × Figma MCP Interactive Wallet Controller (app.js)
-   Pixel-perfect implementation of Figma designs + ArgonCore Rust backend
-   ========================================================================== */
-
 (function () {
   'use strict';
 
-  const REVEAL_DURATION_MS = 2500; // 2.5 секунды показа баланса выбранной карты
+  const REVEAL_DURATION_MS = 2500;
 
-  // 12 вертикальных цветных полос для карты TBC Bank (Figma node 45:3850)
   const TBC_STRIPES = [
     '#64c7a8', '#3ca378', '#08616b', '#4886bf',
     '#092f65', '#76c67e', '#128b99', '#7a6b4d',
     '#b24c97', '#08adbb', '#767a3c', '#93b840'
   ];
 
-  // Спецификации 5 карт из Figma
   const CARD_SPECS = [
     {
       id: 'card-uzum-1',
@@ -86,7 +79,6 @@
 
   const UZS_PER_USD = 12800;
 
-  // Офлайн-транзакции по умолчанию (заменяются живыми данными из /api/state при подключении)
   function buildDefaultTransactions() {
     const nowSec = Math.floor(Date.now() / 1000);
     return [
@@ -126,12 +118,11 @@
     ];
   }
 
-  // Состояние
   const state = {
     isOnline: false,
     demoMode: true,
     privacyContextShared: false,
-    currencyMode: 'UZS', // 'UZS' (сум) по умолчанию для Узбекистана, переключается на 'USD' ($)
+    currencyMode: 'UZS',
     activeCardIndex: 0,
     activeScreen: 'wallet',
     showingCardBalance: false,
@@ -146,12 +137,11 @@
     ],
     transactions: buildDefaultTransactions(),
     selectedContactIndex: 0,
-    payAmountDigits: '250000', // 250 000 сум в режиме UZS
+    payAmountDigits: '250000',
     txFilterLast4: null,
     txSearchQuery: ''
   };
 
-  // Форматирование чисел
   function formatMoney(amountUsd, amountTiyin) {
     if (state.currencyMode === 'UZS') {
       const sum = Math.trunc((amountTiyin || 0) / 100);
@@ -198,7 +188,6 @@
     return state.cards[state.activeCardIndex] || state.cards[0];
   }
 
-  // Загрузка состояния из Rust-сервера ArgonCore
   async function syncServerState() {
     try {
       const res = await fetch('/api/state');
@@ -210,7 +199,6 @@
       state.totalBalanceTiyin = data.total_balance_tiyin;
       state.totalBalanceUsd = (data.total_balance_tiyin / 100) / UZS_PER_USD;
 
-      // Обновляем балансы и идентификаторы карт
       if (Array.isArray(data.cards) && data.cards.length > 0) {
         data.cards.forEach((srvCard, idx) => {
           const srvLast4 = srvCard.card_last4 || srvCard.last4;
@@ -384,7 +372,6 @@
     return img;
   }
 
-  // Безопасная DOM-сборка лицевой стороны для каждой из 5 карт Figma (без innerHTML)
   function buildCardFaceElement(card) {
     const key = card.themeKey;
 
@@ -489,7 +476,6 @@
       return root;
     }
 
-    // Tez
     const root = document.createElement('div');
     root.className = 'card-face-tez';
 
@@ -505,14 +491,12 @@
     return root;
   }
 
-  // Рендер 3D стопки карт
   function renderCardCarousel() {
     const container = document.getElementById('cards-carousel-container');
     if (!container) return;
 
     const total = state.cards.length;
 
-    // Создаём элементы один раз, если ещё не созданы
     if (container.children.length !== total) {
       container.replaceChildren();
       state.cards.forEach((card, idx) => {
@@ -531,44 +515,36 @@
       });
     }
 
-    // Обновляем глубину `data-depth` для каждой карты в стопке
     Array.from(container.children).forEach((el, idx) => {
       const depth = (idx - state.activeCardIndex + total) % total;
       el.dataset.depth = String(Math.min(depth, 4));
     });
 
-    // Обновляем активные кружки в верхней панели
     document.querySelectorAll('.swatch-btn').forEach((btn) => {
       const cIdx = Number(btn.dataset.cardIdx);
       btn.classList.toggle('active', cIdx === state.activeCardIndex);
     });
   }
 
-  // Смена активной карты
   function selectCard(newIndex) {
     const total = state.cards.length;
     state.activeCardIndex = ((newIndex % total) + total) % total;
     const active = getActiveCard();
 
-    // 1. Плавная смена темы фона под цвет карты
     document.body.dataset.cardTheme = active.themeKey;
 
-    // 2. Иконка поиска в шапке
     const searchIcon = document.getElementById('wallet-search-icon');
     if (searchIcon) searchIcon.src = active.searchIcon;
 
-    // 3. Текст месячной статистики
     const monthlyText = document.getElementById('monthly-performance-text');
     if (monthlyText) monthlyText.textContent = active.monthlyPerf;
 
-    // 4. Запуск 2.5-секундного показа баланса ЭТОЙ карты
     trigger25sBalanceReveal();
 
     renderCardCarousel();
     renderPayScreen();
     renderTransactionsScreen();
 
-    // Оповещаем Rust-бэкенд
     if (state.isOnline) {
       fetch('/api/select-card', {
         method: 'POST',
@@ -578,7 +554,6 @@
     }
   }
 
-  // 2.5-секундный показ баланса выбранной карты с возвратом к общему балансу
   function trigger25sBalanceReveal() {
     if (state.revealTimerId) {
       clearTimeout(state.revealTimerId);
@@ -621,7 +596,6 @@
     }
   }
 
-  // Переключение экранов
   function switchScreen(screenKey) {
     state.activeScreen = screenKey;
 
@@ -642,7 +616,6 @@
     if (screenKey === 'wallet') renderWallet();
   }
 
-  // Рендер экрана Pay
   function renderPayScreen() {
     const active = getActiveCard();
     const pillLast4 = document.getElementById('pay-pill-card-last4');
@@ -666,7 +639,6 @@
       }
     }
 
-    // Сумма
     const hugeAmountEl = document.getElementById('pay-huge-amount-text');
     const balSubEl = document.getElementById('pay-balance-subtitle-text');
     if (hugeAmountEl) {
@@ -684,7 +656,6 @@
     }
   }
 
-  // Рендер экрана Transactions (живые данные + фильтрация по карте и поисковому запросу)
   function renderTransactionsScreen() {
     const active = getActiveCard();
     const pillLast4 = document.getElementById('tx-pill-card-last4');
@@ -787,11 +758,9 @@
     }, 2800);
   }
 
-  // Запись последнего запроса для контекста A2UI (disambiguation и т.п.)
   let lastCommandText = '';
   const a2uiStore = window.TingeA2UI ? new window.TingeA2UI.A2UiSurfaceStore() : null;
 
-  // Свайп жестами через TingeGestures (/gestures: 1:1 pointer tracking, rubber-band, momentum)
   function setupGestures() {
     const pocket = document.getElementById('stacked-cards-pocket');
     if (pocket && window.TingeGestures) {
@@ -814,7 +783,6 @@
       });
     }
 
-    // Прокрутка колесом мыши над картами
     if (pocket) {
       let wheelLock = false;
       pocket.addEventListener('wheel', (e) => {
@@ -830,7 +798,6 @@
       }, { passive: false });
     }
 
-    // Свайп тоста вверх для мгновенного закрытия
     const toast = document.getElementById('wallet-toast');
     if (toast && window.TingeGestures) {
       window.TingeGestures.attachSwipeToDismiss({
@@ -845,7 +812,6 @@
     }
   }
 
-  // Отправка перевода на экране Pay
   let sendPaymentInFlight = false;
   async function handleSendPayment() {
     if (sendPaymentInFlight) return;
@@ -902,7 +868,6 @@
       }
     }
 
-    // Локальное обновление (только офлайн-режим)
     active.balanceTiyin = Math.max(0, (active.balanceTiyin || 0) - amountTiyin);
     active.balanceUsd = (active.balanceTiyin / 100) / UZS_PER_USD;
     state.totalBalanceTiyin = Math.max(0, (state.totalBalanceTiyin || 0) - amountTiyin);
@@ -927,7 +892,6 @@
   function bindEvents() {
     setupGestures();
 
-    // Переключение валюты UZS / USD
     document.getElementById('btn-currency-toggle')?.addEventListener('click', () => {
       const prevMode = state.currencyMode;
       const curNum = Number(state.payAmountDigits || '0');
@@ -947,7 +911,6 @@
       renderTransactionsScreen();
     });
 
-    // Навигация
     document.querySelectorAll('[data-nav-target]').forEach((btn) => {
       btn.addEventListener('click', () => switchScreen(btn.dataset.navTarget));
     });
@@ -966,7 +929,6 @@
       });
     });
 
-    // Кнопка поиска на экране Wallet -> открывает Transactions с фокусом на поиск
     document.getElementById('btn-wallet-search')?.addEventListener('click', () => {
       switchScreen('transactions');
       const wrap = document.getElementById('tx-search-input-wrap');
@@ -974,7 +936,6 @@
       document.getElementById('tx-filter-search-input')?.focus();
     });
 
-    // Быстрые 3 круглые кнопки на Wallet (↗, QR, ↘)
     document.getElementById('btn-action-deposit')?.addEventListener('click', () => {
       showToast('↗ Входящее пополнение карты готово');
     });
@@ -984,15 +945,12 @@
     document.getElementById('btn-action-withdraw')?.addEventListener('click', () => switchScreen('pay'));
     document.getElementById('btn-view-all-tx')?.addEventListener('click', () => switchScreen('transactions'));
 
-    // Тап по балансу повторно запускает 2.5-секундный показ
     document.getElementById('wallet-balance-amount')?.addEventListener('click', trigger25sBalanceReveal);
 
-    // Pay: смена карты списания
     document.getElementById('btn-pay-select-card')?.addEventListener('click', () => {
       selectCard(state.activeCardIndex + 1);
     });
 
-    // Pay: смена получателя (кнопка Change и иконка получателей в шапке)
     const cycleRecipient = () => {
       if (state.contacts.length === 0) return;
       state.selectedContactIndex = (state.selectedContactIndex + 1) % state.contacts.length;
@@ -1005,7 +963,6 @@
       if (contact) showToast(`Получатель: ${contact.displayName}`);
     });
 
-    // Pay: цифровая клавиатура
     document.querySelectorAll('.keypad-btn[data-digit]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const d = btn.dataset.digit;
@@ -1023,7 +980,6 @@
 
     document.getElementById('btn-send-payment')?.addEventListener('click', handleSendPayment);
 
-    // Transactions: живой поиск по получателю/сумме/last4
     document.getElementById('btn-toggle-search-tx')?.addEventListener('click', () => {
       const wrap = document.getElementById('tx-search-input-wrap');
       const isHidden = wrap?.classList.toggle('hidden');
@@ -1042,7 +998,6 @@
       renderTransactionsScreen();
     });
 
-    // Переключение фильтра по карте: Все -> активная карта -> следующая карта -> ... -> Все
     document.getElementById('btn-tx-filter-card')?.addEventListener('click', () => {
       const active = getActiveCard();
       if (!state.txFilterLast4) {
@@ -1059,7 +1014,6 @@
       renderTransactionsScreen();
     });
 
-    // AI Assistant + Bottom Sheet Gestures + A2UI Surface Renderer
     const backdropEl = document.getElementById('assistant-modal-backdrop');
     const sheetEl = backdropEl?.querySelector('.assistant-bottom-sheet');
 
@@ -1094,7 +1048,6 @@
       });
     }
 
-    // Закрытие модалки кликом по затемнённому фону или клавишей Escape
     backdropEl?.addEventListener('click', (e) => {
       if (e.target === backdropEl) closeAssistant();
     });

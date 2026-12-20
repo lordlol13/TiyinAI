@@ -5,11 +5,6 @@ import uniffi.argon_core.CommandProposal
 import uniffi.argon_core.ParseTier
 import uz.tingeai.argon.util.Money
 
-/**
- * Детерминированный маппер доменных результатов `ArgonCore` (`CommandProposal` и `ChatItem`)
- * в декларативный поток сообщений A2UI v0.8 (`surfaceUpdate` -> `dataModelUpdate` -> `beginRendering`).
- * Поддерживает те же имена действий и data paths, что и Rust-модуль `argon_core::a2ui`.
- */
 object A2UiProposalMapper {
     const val CATALOG_ID: String = "https://a2ui.org/specification/v0_8/standard_catalog_definition.json"
 

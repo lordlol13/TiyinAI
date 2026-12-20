@@ -202,7 +202,6 @@ internal fun TransactionsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Card selector pill
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

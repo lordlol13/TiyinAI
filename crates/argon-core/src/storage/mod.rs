@@ -4,9 +4,6 @@ use secrecy::{ExposeSecret, SecretSlice, SecretString};
 
 const MIGRATION_V1_SQL: &str = include_str!("migrations/v1.sql");
 
-/// Migrations after v1, in order. Each runs in its own transaction together with the
-/// `user_version` bump, so a crash leaves the database at the previous version, never half-migrated.
-/// Append new entries; never edit or reorder applied ones.
 const NUMBERED_MIGRATIONS: &[(u32, &str)] = &[
     (2, include_str!("migrations/v2.sql")),
     (3, include_str!("migrations/v3.sql")),
@@ -60,7 +57,6 @@ const ENSURE_SMART_HANDOFF_V1_SQL: &str = "
         ON reconciled_notifications(pending_tx_id);
 ";
 
-/// Applies every migration in [`NUMBERED_MIGRATIONS`] newer than the database's `user_version`.
 fn apply_numbered_migrations(conn: &mut Connection) -> Result<(), CoreError> {
     let current: u32 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
     if current > CURRENT_SCHEMA_VERSION {
@@ -74,7 +70,6 @@ fn apply_numbered_migrations(conn: &mut Connection) -> Result<(), CoreError> {
         if version <= current {
             continue;
         }
-        // PRAGMA foreign_keys = OFF must be set outside an active transaction in SQLite.
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         let res = (|| -> Result<(), CoreError> {
             let tx = conn.transaction()?;
@@ -140,14 +135,10 @@ pub struct EncryptedStorage {
 }
 
 impl EncryptedStorage {
-    /// Открывает или создаёт зашифрованную БД SQLCipher, принимая ключ в `SecretSlice<u8>`
-    /// (гарантирует затирание в памяти при выходе из области видимости).
     pub fn open_secret(db_path: &str, key: SecretSlice<u8>) -> Result<Self, CoreError> {
         Self::open(db_path, key.expose_secret())
     }
 
-    /// Открывает или создаёт зашифрованную БД SQLCipher и применяет миграции по `PRAGMA user_version`.
-    /// Ключ должен быть ровно 32 байта (256 бит), передаётся извне и не хранится в Rust (п. 10, 4d).
     pub fn open(db_path: &str, key_bytes: &[u8]) -> Result<Self, CoreError> {
         if key_bytes.len() != 32 {
             return Err(CoreError::InvalidEncryptionKey);
@@ -155,7 +146,6 @@ impl EncryptedStorage {
 
         let mut conn = Connection::open(db_path)?;
 
-        // Формируем hex-ключ для SQLCipher PRAGMA key = "x'...'" внутри SecretString (zeroize-on-drop)
         let hex_key = SecretString::from(hex::encode(key_bytes));
         let pragma_stmt = SecretString::from(format!("PRAGMA key = \"x'{}'\";", hex_key.expose_secret()));
         drop(hex_key);
@@ -163,7 +153,6 @@ impl EncryptedStorage {
         conn.execute_batch(pragma_stmt.expose_secret())?;
         drop(pragma_stmt);
 
-        // Проверяем, что ключ подошёл и БД читается
         conn.query_row("SELECT count(*) FROM sqlite_master;", [], |_| Ok(()))
             .map_err(|_| CoreError::InvalidEncryptionKey)?;
 
@@ -183,8 +172,6 @@ impl EncryptedStorage {
         if current_version < 1 {
             conn.execute_batch(MIGRATION_V1_SQL)?;
         } else {
-            // Для уже существующих БД v1 идемпотентно досоздаём недостающие индексы
-            // только если последний индекс из набора ещё отсутствует в sqlite_master.
             let has_all_v1_indexes: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_network_log_ts_id')",
                 [],

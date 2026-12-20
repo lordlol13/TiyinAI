@@ -168,7 +168,6 @@ data class ReconcileConfirmedEvent(
 )
 
 object EngineHolder {
-    // The Rust speaker policy is session-scoped and defaults to enabled at startup.
     @Volatile
     internal var enforceSpeaker: Boolean = true
         private set
@@ -202,26 +201,15 @@ object EngineHolder {
         notifyVaultUpdated()
     }
 
-    /**
-     * Асинхронное получение инстанса ArgonCore на пуле Dispatchers.IO.
-     * Предотвращает зависания и блокировку главного UI-потока при чтении ключей,
-     * миграциях SQLCipher и начальном сидировании данных.
-     */
     suspend fun getAsync(context: Context): ArgonCore = withContext(Dispatchers.IO) {
         get(context)
     }
 
-    /**
-     * Открывает только `ArgonCore` (SQLCipher БД + конфиги) без регистрации аппаратных ключей
-     * и без сидирования демо-данных. Предназначено для фонового холодного старта в сервисе
-     * уведомлений (`ArgonNotificationListenerService`).
-     */
     fun getCoreOnly(context: Context): ArgonCore = bootstrap.getCoreOnly { openCore(context) }
 
     fun get(context: Context): ArgonCore = bootstrap.getFull(
         openCore = { openCore(context) },
         onFullBootstrap = { core ->
-            // Регистрируем аппаратный ключ ECDSA P-256 до любых пользовательских транзакций (Q5 / fail-closed)
             ConfirmationSigner.ensureRegisteredWithCore(core)
             seedFigmaDemoDataIfEmpty(core)
             val mvpPrefs = context.applicationContext.getSharedPreferences("argon_mvp_prefs", Context.MODE_PRIVATE)
@@ -235,7 +223,6 @@ object EngineHolder {
     private fun openCore(context: Context): ArgonCore {
         val appCtx = context.applicationContext
         val dbFile = File(appCtx.filesDir, "argon_vault.db")
-        // Читаем конфиг-ассеты до получения SQLCipher-ключа, чтобы ошибка чтения не оставила ключ в памяти.
         val binsJson = readAssetText(appCtx, "config/card_bins.json")
         val notifJson = readAssetText(appCtx, "config/notification_rules.json")
         val limitsJson = readAssetText(appCtx, "config/engine_limits.json")
@@ -262,14 +249,9 @@ object EngineHolder {
         try {
             bootstrap.currentOrNull()?.llmUnload()
         } catch (_: Exception) {
-            // Безопасно игнорируем при выгрузке памяти
         }
     }
 
-    /**
-     * Централизованное освобождение нативной памяти LLM, ONNX Runtime и Sherpa-ONNX
-     * (STT, Speaker Embedding, OCR, Silero VAD) при уходе в фон или нехватке памяти.
-     */
     fun releaseNativeMemory() {
         unloadLlmIfLoaded()
         runCatching { OfflineSpeechRecognizer.release() }
@@ -282,33 +264,18 @@ object EngineHolder {
         return context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
-    /**
-     * При первом запуске заполняет зашифрованную БД 5 картами из дизайна Figma
-     * (Uzum Bank, Kapitalbank, Monix, TBC Bank, Tez Bank) с общим балансом 20 350 000 сум,
-     * контактами (Matteo Ricci, Eva Novak, Henrik Jansen, Папа, Брат Рустам) и входящей историей операций.
-     *
-     * ВАЖНО (fail-closed ECDSA): сидирование НЕ вызывает `confirmAndExecuteTx` с фиктивными подписями —
-     * итоговые целевые балансы карт формируются честно через начальные остатки и `recordIncomingTransfer`.
-     */
     @VisibleForTesting
     internal fun seedFigmaDemoDataIfEmpty(core: ArgonCoreInterface) {
         if (core.listUserCards().isNotEmpty()) return
 
         val nowTs = System.currentTimeMillis() / 1000L
 
-        // 5 карт из Figma (после стартовых входящих операций итоговый общий баланс = 20 350 000 сум):
-        // 1. Uzum Bank Visa: 770_000_000 + 75_000_000 (Matteo Ricci) = 845_000_000 (8 450 000 сум)
         val cUzum = core.addUserCard("4187 8000 0000 4911", 770_000_000L, true, nowTs - 86400 * 10)
-        // 2. Kapitalbank Visa Gold: 470_000_000 + 50_000_000 (Henrik Jansen) = 520_000_000 (5 200 000 сум)
         val cKapital = core.addUserCard("4062 2800 0000 1201", 470_000_000L, false, nowTs - 86400 * 9)
-        // 3. Monix Visa Mint: 300_000_000 + 15_000_000 (Eva Novak) = 315_000_000 (3 150 000 сум)
         val cMonix = core.addUserCard("4242 4242 4242 4242", 300_000_000L, false, nowTs - 86400 * 8)
-        // 4. TBC Bank Visa: 230_000_000 (2 300 000 сум)
         core.addUserCard("4790 1200 0000 8856", 230_000_000L, false, nowTs - 86400 * 7)
-        // 5. Tez Bank Visa Black: 125_000_000 (1 250 000 сум)
         core.addUserCard("4400 7700 0000 3315", 125_000_000L, false, nowTs - 86400 * 6)
 
-        // Контакты из Figma экранов Pay / Transactions + русские алиасы для голосового ассистента
         core.addContactWithAliases(
             displayName = "Matteo Ricci",
             rawCardPan = "8600 4900 0000 0000",
@@ -345,7 +312,6 @@ object EngineHolder {
             nowTs = nowTs - 86400 * 5
         )
 
-        // Входящие стартовые операции (без обхода fail-closed подписи исходящих переводов):
         core.recordIncomingTransfer(cUzum.id, "Matteo Ricci", 75_000_000L, nowTs - 1800)
         core.recordIncomingTransfer(cKapital.id, "Henrik Jansen", 50_000_000L, nowTs - 86400 - 1200)
         core.recordIncomingTransfer(cMonix.id, "Eva Novak", 15_000_000L, nowTs - 86400 * 2 - 600)

@@ -164,7 +164,6 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
     let loopback_origin = format!("http://127.0.0.1:{}", server.port);
     let localhost_origin = format!("http://localhost:{}", server.port);
 
-    // 1. Same-origin / no Origin header: never emits wildcard '*'
     let no_origin = server.request("GET", "/api/state", None, None);
     assert_eq!(no_origin.status_code, 200);
     assert_eq!(no_origin.header("Access-Control-Allow-Origin"), None);
@@ -174,7 +173,6 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
     assert_eq!(state["cards"].as_array().map(Vec::len), Some(5));
     assert_eq!(state["total_balance_tiyin"], json!(2_035_000_000i64));
 
-    // 2. Allowed 127.0.0.1:<port> origin is echoed back
     let ok_ip = server.request("GET", "/api/state", Some(&loopback_origin), None);
     assert_eq!(ok_ip.status_code, 200);
     assert_eq!(
@@ -182,7 +180,6 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
         Some(loopback_origin.as_str())
     );
 
-    // 3. Allowed localhost:<port> origin is echoed back
     let ok_host = server.request("GET", "/api/state", Some(&localhost_origin), None);
     assert_eq!(ok_host.status_code, 200);
     assert_eq!(
@@ -190,18 +187,15 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
         Some(localhost_origin.as_str())
     );
 
-    // 4. Evil origin on GET gets no ACAO header (never '*')
     let evil_get = server.request("GET", "/api/state", Some("https://evil.example"), None);
     assert_eq!(evil_get.status_code, 200);
     assert_eq!(evil_get.header("Access-Control-Allow-Origin"), None);
 
-    // 5. Cross-origin OPTIONS preflight is rejected with 403 Forbidden
     let evil_opts = server.request("OPTIONS", "/api/transfer", Some("https://evil.example"), None);
     assert_eq!(evil_opts.status_code, 403);
     assert_eq!(evil_opts.status_line, "HTTP/1.1 403 Forbidden");
     assert_eq!(evil_opts.header("Access-Control-Allow-Origin"), None);
 
-    // 6. Cross-origin POST to /api/transfer is rejected with 403 Forbidden
     let evil_transfer = server.request(
         "POST",
         "/api/transfer",
@@ -212,7 +206,6 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
     assert_eq!(evil_transfer.status_line, "HTTP/1.1 403 Forbidden");
     assert_eq!(evil_transfer.header("Access-Control-Allow-Origin"), None);
 
-    // 7. Cross-origin POST to /api/confirm-pending is rejected with 403 Forbidden
     let evil_confirm = server.request(
         "POST",
         "/api/confirm-pending",
@@ -222,7 +215,6 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
     assert_eq!(evil_confirm.status_code, 403);
     assert_eq!(evil_confirm.status_line, "HTTP/1.1 403 Forbidden");
 
-    // 8. Wrong port on localhost is also rejected with 403 Forbidden
     let wrong_port_origin = format!("http://localhost:{}", server.port.wrapping_add(1));
     let wrong_port_post = server.request(
         "POST",
@@ -238,17 +230,14 @@ fn wallet_server_returns_proper_http_status_codes_400_405_413_502() {
     let server = RunningServer::spawn();
     let origin = format!("http://127.0.0.1:{}", server.port);
 
-    // 400 Bad Request on malformed JSON
     let bad_json = server.request("POST", "/api/transfer", Some(&origin), Some("{not-json"));
     assert_eq!(bad_json.status_code, 400);
     assert_eq!(bad_json.status_line, "HTTP/1.1 400 Bad Request");
 
-    // 405 Method Not Allowed on unsupported HTTP verb for API route
     let wrong_method = server.request("DELETE", "/api/state", Some(&origin), None);
     assert_eq!(wrong_method.status_code, 405);
     assert_eq!(wrong_method.status_line, "HTTP/1.1 405 Method Not Allowed");
 
-    // 413 Payload Too Large when Content-Length exceeds 64 KiB
     let huge_req = format!(
         "POST /api/transfer HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: 70000\r\nConnection: close\r\n\r\n{{}}",
         server.port
@@ -257,7 +246,6 @@ fn wallet_server_returns_proper_http_status_codes_400_405_413_502() {
     assert_eq!(too_large.status_code, 413);
     assert_eq!(too_large.status_line, "HTTP/1.1 413 Payload Too Large");
 
-    // 502 Bad Gateway when upstream Coarena API fails
     let upstream_fail = server.request("GET", "/api/coarena/models", Some(&origin), None);
     assert_eq!(upstream_fail.status_code, 502);
     assert_eq!(upstream_fail.status_line, "HTTP/1.1 502 Bad Gateway");
@@ -288,7 +276,6 @@ fn wallet_server_executes_valid_ecdsa_signed_transfer_and_confirm_pending() {
         .expect("Eva Novak contact")
         .to_string();
 
-    // 1. Direct /api/transfer signed with ephemeral ECDSA P-256 key
     let transfer_payload = json!({
         "source_card_id": source_card_id,
         "contact_id": eva_contact_id,
@@ -313,7 +300,6 @@ fn wallet_server_executes_valid_ecdsa_signed_transfer_and_confirm_pending() {
         json!(initial_total - 10_000_000)
     );
 
-    // 2. /api/command -> PENDING_PAYMENT -> /api/confirm-pending signed with ephemeral ECDSA P-256 key
     let cmd_payload = json!({
         "source_card_id": source_card_id,
         "command_ru": "Узум, скинь папе 50 тысяч сум"
@@ -365,22 +351,18 @@ fn wallet_server_bounds_concurrency_with_503_when_saturated() {
     let server = RunningServer::spawn();
     let addr = format!("127.0.0.1:{}", server.port);
 
-    // Hold 32 idle TCP sockets open to saturate MAX_CONCURRENT_CONNECTIONS = 32
     let mut held_sockets = Vec::with_capacity(32);
     for _ in 0..32 {
         let sock = TcpStream::connect(&addr).expect("Open holding TCP socket");
         held_sockets.push(sock);
     }
 
-    // Give the accept loop a brief moment to acquire all 32 permits
     std::thread::sleep(Duration::from_millis(200));
 
-    // 33rd connection must immediately receive 503 Service Unavailable
     let overflow_resp = server.request("GET", "/api/state", None, None);
     assert_eq!(overflow_resp.status_code, 503);
     assert_eq!(overflow_resp.status_line, "HTTP/1.1 503 Service Unavailable");
 
-    // Release held sockets and confirm server recovers cleanly
     drop(held_sockets);
     std::thread::sleep(Duration::from_millis(150));
 
@@ -429,7 +411,6 @@ fn wallet_server_emits_a2ui_messages_and_handles_user_actions() {
         .expect("first card id")
         .to_string();
 
-    // 1. /api/command returns valid A2UI v0.8 messages (surfaceUpdate -> dataModelUpdate -> beginRendering)
     let cmd_payload = json!({
         "source_card_id": source_card_id,
         "command_ru": "Узум, скинь папе 50 тысяч сум"
@@ -455,7 +436,6 @@ fn wallet_server_emits_a2ui_messages_and_handles_user_actions() {
         .expect("pending_tx.payload_hash")
         .to_string();
 
-    // 2. Cross-origin POST /api/a2ui/action must be rejected with 403 Forbidden
     let action_confirm = json!({
         "userAction": {
             "name": "confirm_payment",
@@ -477,7 +457,6 @@ fn wallet_server_emits_a2ui_messages_and_handles_user_actions() {
     );
     assert_eq!(evil_action.status_code, 403);
 
-    // 3. Same-origin POST /api/a2ui/action confirm_payment executes via ECDSA and updates balance
     let ok_confirm = server.request(
         "POST",
         "/api/a2ui/action",
@@ -497,7 +476,6 @@ fn wallet_server_emits_a2ui_messages_and_handles_user_actions() {
         .expect("status a2ui_messages");
     assert!(resp_a2ui[0].get("deleteSurface").is_some());
 
-    // 4. Create another pending tx and cancel it via A2UI cancel_payment
     let cmd2_resp = server.request("POST", "/api/command", Some(&origin), Some(&cmd_payload));
     assert_eq!(cmd2_resp.status_code, 200);
     let cmd2_json = cmd2_resp.json();
@@ -523,7 +501,6 @@ fn wallet_server_emits_a2ui_messages_and_handles_user_actions() {
     assert_eq!(cancel_resp.status_code, 200, "A2UI cancel failed: {}", cancel_resp.body);
     assert_eq!(cancel_resp.json()["kind"], json!("CANCELLED"));
 
-    // Balance must remain unchanged after cancellation
     let final_state = server
         .request("GET", "/api/state", Some(&origin), None)
         .json();
@@ -588,7 +565,6 @@ fn wallet_server_a2ui_select_contact_bill_schedule_and_error_edges() {
         .expect("Eva Novak")
         .to_string();
 
-    // 1. select_contact accepts stringified amount_tiyin and produces PENDING_PAYMENT A2UI surface
     let select_payload = json!({
         "userAction": {
             "name": "select_contact",
@@ -618,7 +594,6 @@ fn wallet_server_a2ui_select_contact_bill_schedule_and_error_edges() {
     assert_eq!(select_json["kind"], json!("PENDING_PAYMENT"));
     assert!(select_json["a2ui_messages"].as_array().is_some());
 
-    // 2. confirm_bill_schedule rejects out-of-range and overflowing due_day_of_month
     for bad_day in [json!(0), json!(32), json!(999_999_999_999i64)] {
         let bad_bill = json!({
             "userAction": {
@@ -638,7 +613,6 @@ fn wallet_server_a2ui_select_contact_bill_schedule_and_error_edges() {
         assert_eq!(bad_resp.status_code, 400);
     }
 
-    // 3. Valid confirm_bill_schedule saves recurring bill and exposes it in state.recurring_bills
     let valid_bill = json!({
         "userAction": {
             "name": "confirm_bill_schedule",
@@ -673,7 +647,6 @@ fn wallet_server_a2ui_select_contact_bill_schedule_and_error_edges() {
     assert_eq!(bills[0]["title"], json!("Интернет Uzonline"));
     assert_eq!(bills[0]["due_day_of_month"], json!(15));
 
-    // 4. Unsupported A2UI action returns 400
     let unknown_action = json!({
         "userAction": {
             "name": "delete_everything",
@@ -704,7 +677,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     let initial_total = initial["total_balance_tiyin"].as_i64().expect("total");
     let first_card_id = initial["cards"][0]["id"].as_str().expect("first card").to_string();
 
-    // 1. Cross-origin POST to new endpoints must be rejected with 403
     for (route, payload) in [
         ("/api/cards", r#"{"raw_pan":"4890 1055 2841 9034"}"#),
         ("/api/cards/delete", r#"{"card_id":"x"}"#),
@@ -716,13 +688,11 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
         assert_eq!(evil.status_code, 403, "Cross-origin POST {route} must be 403");
     }
 
-    // 2. Wrong HTTP verb on new routes must return 405
     let bad_analytics = server.request("POST", "/api/analytics", Some(&origin), Some("{}"));
     assert_eq!(bad_analytics.status_code, 405);
     let bad_topup = server.request("GET", "/api/topup", Some(&origin), None);
     assert_eq!(bad_topup.status_code, 405);
 
-    // 3. Add a card with initial balance (500 000 UZS = 50 000 000 tiyin)
     let add_card_payload = json!({
         "raw_pan": "4890 1055 2841 9031",
         "initial_balance_tiyin": 50_000_000i64,
@@ -736,7 +706,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     assert_eq!(add_card_json["state"]["cards"].as_array().map(Vec::len), Some(initial_cards + 1));
     assert_eq!(add_card_json["state"]["total_balance_tiyin"], json!(initial_total + 50_000_000));
 
-    // 4. Top up first card (+250 000 UZS = 25 000 000 tiyin)
     let topup_payload = json!({
         "card_id": first_card_id,
         "amount_tiyin": 25_000_000i64,
@@ -748,7 +717,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     let topup_json = topup_resp.json();
     assert_eq!(topup_json["state"]["total_balance_tiyin"], json!(initial_total + 75_000_000));
 
-    // 5. Delete the added card
     let del_payload = json!({ "card_id": added_card_id }).to_string();
     let del_resp = server.request("POST", "/api/cards/delete", Some(&origin), Some(&del_payload));
     assert_eq!(del_resp.status_code, 200, "Delete card failed: {}", del_resp.body);
@@ -756,7 +724,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     assert_eq!(del_json["ok"], json!(true));
     assert_eq!(del_json["state"]["cards"].as_array().map(Vec::len), Some(initial_cards));
 
-    // 6. Add a contact
     let contact_payload = json!({
         "display_name": "Азиз",
         "raw_card_pan": "8600 1200 0000 6109",
@@ -767,7 +734,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     assert_eq!(contact_resp.status_code, 200, "Add contact failed: {}", contact_resp.body);
     assert!(contact_resp.json()["contact"]["id"].as_str().is_some());
 
-    // 7. Create a recurring bill
     let bill_payload = json!({
         "title": "Детский сад №14",
         "category": "EDUCATION",
@@ -780,7 +746,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     assert_eq!(bill_resp.status_code, 200, "Create bill failed: {}", bill_resp.body);
     assert_eq!(bill_resp.json()["bill"]["title"], json!("Детский сад №14"));
 
-    // 8. Query analytics
     let analytics_resp = server.request("GET", "/api/analytics", Some(&origin), None);
     assert_eq!(analytics_resp.status_code, 200, "Analytics failed: {}", analytics_resp.body);
     let analytics_json = analytics_resp.json();
@@ -788,7 +753,6 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     assert!(analytics_json["total_spend_tiyin"].as_i64().unwrap_or(0) > 0);
     assert_eq!(analytics_json["weekly_spend"].as_array().map(Vec::len), Some(4));
 
-    // 9. Toggle RailMode via /api/rail-mode & read/update AI status
     assert_eq!(initial["rail_mode"], json!("DEMO"));
     let rail_handoff = server.request(
         "POST",

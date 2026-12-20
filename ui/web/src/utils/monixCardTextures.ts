@@ -54,13 +54,6 @@ function createMonixMicroGrain(): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Draws the custom vector "MONIX" wordmark in exact geometric proportions matching the reference photo:
- * - Flared-leg bold geometric M
- * - Thick circular geometric O (slight top/bottom optical overshoot)
- * - Bold geometric N, I, and wide X
- * Local coordinate space spans x: 0..1424, y: 0..274 (with O overshooting -10..+284).
- */
 function drawMonixWordmark(
   colorCtx: CanvasRenderingContext2D,
   roughCtx: CanvasRenderingContext2D,
@@ -75,7 +68,6 @@ function drawMonixWordmark(
     ctx.scale(scale, scale);
     ctx.fillStyle = fill;
 
-    // --- 1. "M" (x: 0..370, y: 0..274) with subtle outward-flared outer legs ---
     ctx.beginPath();
     ctx.moveTo(0, 274);
     ctx.lineTo(42, 0);
@@ -93,14 +85,12 @@ function drawMonixWordmark(
     ctx.closePath();
     ctx.fill();
 
-    // --- 2. "O" (perfect thick geometric ring, center x=534, y=137, outer R=147, inner R=72) ---
     ctx.beginPath();
     ctx.arc(534, 137, 147, 0, Math.PI * 2);
     ctx.moveTo(534 + 72, 137);
     ctx.arc(534, 137, 72, 0, Math.PI * 2, true);
     ctx.fill('evenodd');
 
-    // --- 3. "N" (x: 716..994, y: 0..274) ---
     ctx.beginPath();
     ctx.moveTo(716, 274);
     ctx.lineTo(716, 0);
@@ -115,11 +105,8 @@ function drawMonixWordmark(
     ctx.closePath();
     ctx.fill();
 
-    // --- 4. "I" (x: 1028..1108, y: 0..274) ---
     ctx.fillRect(1028, 0, 80, 274);
 
-    // --- 5. "X" (x: 1138..1426, y: 0..274) ---
-    // Top-left to bottom-right diagonal bar
     ctx.beginPath();
     ctx.moveTo(1140, 0);
     ctx.lineTo(1230, 0);
@@ -128,7 +115,6 @@ function drawMonixWordmark(
     ctx.closePath();
     ctx.fill();
 
-    // Top-right to bottom-left diagonal bar
     ctx.beginPath();
     ctx.moveTo(1336, 0);
     ctx.lineTo(1426, 0);
@@ -140,15 +126,10 @@ function drawMonixWordmark(
     ctx.restore();
   };
 
-  // Deep navy-petrol brand ink calibrated so studio lighting lands exact #113748
   paint(colorCtx, '#0B2936');
-  // Subtle satin spot-UV sheen on wordmark against smooth matte mint body
   paint(roughCtx, 'rgb(82, 82, 82)');
-  // Gentle raised silkscreen relief
   paint(bumpCtx, 'rgb(148, 148, 148)');
 }
-
-
 
 function drawMonixVisaLogo(
   colorCtx: CanvasRenderingContext2D,
@@ -171,13 +152,11 @@ function buildMonixBackStatic(
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Smooth matte mint PVC roughness (~0.62 -> rgb(158, 158, 158))
   rCtx.fillStyle = 'rgb(158, 158, 158)';
   rCtx.fillRect(0, 0, W, H);
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // Matching soft matte seafoam-mint body (calibrated for studio light response)
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0.0, '#68CEB0');
   bg.addColorStop(0.55, '#61C7A9');
@@ -201,14 +180,12 @@ function buildMonixBackStatic(
     bCtx.restore();
   }
 
-  // Top support header in deep navy-petrol
   ctx.save();
   ctx.fillStyle = 'rgba(17, 55, 72, 0.72)';
   ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('Служба поддержки 24/7  ·  +998 71 200 11 10  ·  monix.uz', 88, 92);
   ctx.restore();
 
-  // Matte deep navy-petrol magnetic stripe
   const stripeY = Math.round(H * 0.11);
   const stripeH = Math.round(H * 0.14);
   const stripeGrad = ctx.createLinearGradient(0, stripeY, W, stripeY + stripeH);
@@ -225,7 +202,6 @@ function buildMonixBackStatic(
   bCtx.fillStyle = 'rgb(112, 112, 112)';
   bCtx.fillRect(0, stripeY, W, stripeH);
 
-  // Contactless NFC waves icon (deep navy-petrol)
   const nfcX = W - 154;
   const nfcY = Math.round(H * 0.435);
   ctx.save();
@@ -239,7 +215,6 @@ function buildMonixBackStatic(
   }
   ctx.restore();
 
-  // Signature strip + crisp white CVV box (exact shared normalized coordinates)
   const sigX = 88;
   const sigY = Math.round(H * 0.375);
   const sigW = 1044;
@@ -280,14 +255,12 @@ function buildMonixBackStatic(
   rCtx.fillStyle = 'rgb(210, 210, 210)';
   rCtx.fillRect(cvvX, cvvY, cvvW, cvvH);
 
-  // Crisp "CVV" label above box in deep navy-petrol
   ctx.save();
   ctx.fillStyle = 'rgba(17, 55, 72, 0.78)';
   ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('CVV', cvvX + 10, cvvY - 18);
   ctx.restore();
 
-  // Minimal Russian regulatory copy
   ctx.save();
   ctx.fillStyle = 'rgba(17, 55, 72, 0.62)';
   ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
@@ -303,7 +276,6 @@ function buildMonixBackStatic(
   );
   ctx.restore();
 
-  // Bottom-left mini MONIX vector wordmark + bottom-right domain
   drawMonixWordmark(ctx, rCtx, bCtx, 88, H - 144, 0.21);
 
   ctx.save();
@@ -314,10 +286,6 @@ function buildMonixBackStatic(
   ctx.restore();
 }
 
-/**
- * Builds and caches all 7 static 2048x1292 PBR maps for the smooth matte mint
- * MONIX Visa card ONCE. Never re-rendered on typing.
- */
 export function getOrBuildMonixStaticMaps(): UzumStaticMaps {
   if (cachedMonixMaps) return cachedMonixMaps;
 
@@ -336,17 +304,13 @@ export function getOrBuildMonixStaticMaps(): UzumStaticMaps {
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Base PBR defaults for smooth matte mint PVC:
-  // metalness = 0.0 (only champagne-gold EMV chip is metallic)
   mCtx.fillStyle = 'rgb(0, 0, 0)';
   mCtx.fillRect(0, 0, W, H);
-  // smooth matte PVC roughness (~0.62 -> rgb(158, 158, 158))
   rCtx.fillStyle = 'rgb(158, 158, 158)';
   rCtx.fillRect(0, 0, W, H);
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // 1. Soft matte seafoam-mint base calibrated to land exact reference tone under studio lighting
   const bg = cCtx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0.0, '#68CEB0');
   bg.addColorStop(0.55, '#61C7A9');
@@ -354,7 +318,6 @@ export function getOrBuildMonixStaticMaps(): UzumStaticMaps {
   cCtx.fillStyle = bg;
   cCtx.fillRect(0, 0, W, H);
 
-  // 2. Ultra-fine matte PVC micro-grain
   const grain = createMonixMicroGrain();
   const pat = cCtx.createPattern(grain, 'repeat');
   if (pat) {
@@ -377,13 +340,10 @@ export function getOrBuildMonixStaticMaps(): UzumStaticMaps {
     bCtx.restore();
   }
 
-  // 3. Giant bold geometric MONIX vector wordmark (top-left, deep navy-petrol)
   drawMonixWordmark(cCtx, rCtx, bCtx, 62, 94, 1.02);
 
-  // 4. Official pure white italic VISA vector logo (bottom-right)
   drawMonixVisaLogo(cCtx, rCtx, bCtx);
 
-  // 6. Clean matching matte-mint back face
   buildMonixBackStatic(backColor, backRoughness, backBump);
 
   cachedMonixMaps = {

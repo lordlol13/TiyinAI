@@ -22,6 +22,5 @@ test('getCardSpec resolves each known brand and falls back to uzum for unknown i
   assert.equal(getCardSpec('monix').name, 'MONIX');
   assert.equal(getCardSpec('tbc').frontLegibilityStrip, 'light-frosted');
   assert.equal(getCardSpec('avo').frontNumStepScale, 0.78);
-  // @ts-expect-error testing runtime fallback for unknown brand id
-  assert.equal(getCardSpec('unknown').id, 'uzum');
+  assert.equal(getCardSpec('unknown' as never).id, 'uzum');
 });

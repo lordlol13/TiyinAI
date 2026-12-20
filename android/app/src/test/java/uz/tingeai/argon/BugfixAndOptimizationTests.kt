@@ -226,19 +226,14 @@ class BugfixAndOptimizationTests {
         assertNull(parseUzsToTiyinChecked("-50000"))
         assertNull(parseUzsToTiyinChecked("50.5"))
         assertNull(parseUzsToTiyinChecked("50k"))
-        // Overflow guard: (Long.MAX_VALUE / 100) + 1
         assertNull(parseUzsToTiyinChecked(((Long.MAX_VALUE / 100L) + 1L).toString()))
     }
 
     @Test
     fun formatTashkentDateLabelRespectsUtcPlusFiveBoundaries() {
-        // 2026-10-31T20:00:00Z == 2026-11-01 01:00:00 Asia/Tashkent
         val nowNov1Tashkent = 1793476800L
-        // Same day in Tashkent (2026-11-01 22:30:00+05 == 2026-11-01T17:30:00Z)
         val sameDayLater = nowNov1Tashkent + (21L * 3600L + 1800L)
-        // Previous day in Tashkent (2026-10-31 23:59:59+05 == 2026-10-31T18:59:59Z)
         val yesterdayLateTashkent = nowNov1Tashkent - 3601L
-        // Two days earlier in Tashkent (2026-10-30 12:00:00+05)
         val twoDaysAgo = nowNov1Tashkent - (37L * 3600L)
 
         assertEquals("Сегодня", formatTashkentDateLabel(sameDayLater, nowNov1Tashkent))
@@ -309,10 +304,6 @@ class BugfixAndOptimizationTests {
             server.close()
         }
     }
-
-    // =========================================================================
-    // ANDROID BACKEND BUGFIX & OPTIMIZATION TESTS
-    // =========================================================================
 
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = ConcurrentHashMap<String, Any?>()
@@ -457,7 +448,6 @@ class BugfixAndOptimizationTests {
                 }
             }
 
-            // First event triggers collector and suspends on gate while buffer fills.
             EngineHolder.notifyVaultUpdated()
             subscribed.await()
 
@@ -482,7 +472,6 @@ class BugfixAndOptimizationTests {
         var wallMs = 1_700_000_000_000L
         var elapsedMs = 500_000L
 
-        // 4 wrong attempts -> WrongPin without lockout yet
         for (attempt in 1..4) {
             val res = AppLockManager.verifyPinWithPrefs(prefs, "000000", wallMs, elapsedMs)
             assertTrue(res is PinVerifyResult.WrongPin)
@@ -491,35 +480,30 @@ class BugfixAndOptimizationTests {
             elapsedMs += 1_000L
         }
 
-        // 5th wrong attempt triggers 30_000 ms lockout
         val fifth = AppLockManager.verifyPinWithPrefs(prefs, "000000", wallMs, elapsedMs) as PinVerifyResult.WrongPin
         assertEquals(30_000L, fifth.lockoutRemainingMs)
 
-        // Attack 1: jump wall clock +2 hours forward while monotonic elapsed time only moved 5s
         val forwardWall = wallMs + 7_200_000L
         val after5sElapsed = elapsedMs + 5_000L
         val lockedForward = AppLockManager.verifyPinWithPrefs(prefs, "135790", forwardWall, after5sElapsed)
         assertTrue("Wall-clock forward jump must NOT bypass lockout", lockedForward is PinVerifyResult.LockedOut)
         assertEquals(25_000L, (lockedForward as PinVerifyResult.LockedOut).lockoutRemainingMs)
 
-        // Attack 2: jump wall clock -1 day backward, then wait 31s in monotonic elapsed time -> unlocks cleanly
         val backwardWall = wallMs - 86_400_000L
         val after31sElapsed = elapsedMs + 31_000L
         val unlocked = AppLockManager.verifyPinWithPrefs(prefs, "135790", backwardWall, after31sElapsed)
         assertEquals(PinVerifyResult.Success, unlocked)
 
-        // Reboot case: elapsedRealtime resets below startedElapsed -> safely bounded by wallRemaining
         val rebootRemaining = AppLockManager.computeEffectiveRemainingLockoutMs(
             lockoutUntilWallMs = 1_700_000_030_000L,
             lockoutDurationMs = 30_000L,
             lockoutStartedWallMs = 1_700_000_000_000L,
             lockoutStartedElapsedMs = 10_000_000L,
             nowMs = 1_700_000_020_000L,
-            elapsedRealtimeMs = 4_000L // rebooted
+            elapsedRealtimeMs = 4_000L
         )
         assertEquals(10_000L, rebootRemaining)
 
-        // Reboot + backward clock cannot exceed lockoutDurationMs
         val rebootBackward = AppLockManager.computeEffectiveRemainingLockoutMs(
             lockoutUntilWallMs = 1_700_000_030_000L,
             lockoutDurationMs = 30_000L,
@@ -572,11 +556,9 @@ class BugfixAndOptimizationTests {
             assertEquals(ConfirmationSigner.bytesToHex(bioKey), bioPubkeyHexes[0])
             assertEquals("Biometric registration must not overwrite standard slot", 1, stdPubkeys.size)
 
-            // Standard key remains cached after biometric registration
             ConfirmationSigner.ensureRegisteredWithCoreInternal(core)
             assertEquals("Standard slot must still be cached and skipped", 1, stdPubkeys.size)
 
-            // Regenerated biometric key updates only the biometric slot
             bioKey = byteArrayOf(0x55, 0x66, 0x77, 0x88.toByte())
             ConfirmationSigner.ensureBiometricKeyRegisteredWithCoreInternal(core)
             assertEquals(2, bioPubkeyHexes.size)
@@ -599,7 +581,6 @@ class BugfixAndOptimizationTests {
         assertFalse(ShareReceiverActivity.isPlainTextMimeType("text/plaintext"))
         assertFalse(ShareReceiverActivity.isPlainTextMimeType("image/png"))
 
-        // InboxStyle grouped notification uses EXTRA_TEXT_LINES instead of summary EXTRA_TEXT
         val inboxTexts = ArgonNotificationListenerService.extractNotificationTexts(
             title = "Uzum Bank",
             bigText = null,
@@ -619,7 +600,6 @@ class BugfixAndOptimizationTests {
             inboxTexts
         )
 
-        // BigTextStyle takes precedence when present
         val bigTexts = ArgonNotificationListenerService.extractNotificationTexts(
             title = "9900",
             bigText = "Списание 100 000 сум карта *1201, Makro",
@@ -671,7 +651,6 @@ class BugfixAndOptimizationTests {
             assertEquals("First load must compute SHA-256 once", 1, hashCount.get())
             assertEquals(1, loadCount.get())
 
-            // Second load with identical size, lastModified, and registered ModelRecord skips hashing
             val res2 = LocalModelManager.loadModelIfPresentWithPrefs(
                 modelFile = tmpFile,
                 prefs = prefs,
@@ -686,7 +665,6 @@ class BugfixAndOptimizationTests {
             assertEquals("Second load with matching size+mtime must skip re-hashing", 1, hashCount.get())
             assertEquals(2, loadCount.get())
 
-            // Changing mtime invalidates cache and forces re-hash
             tmpFile.setLastModified(1_700_000_060_000L)
             val res3 = LocalModelManager.loadModelIfPresentWithPrefs(
                 modelFile = tmpFile,
@@ -702,7 +680,6 @@ class BugfixAndOptimizationTests {
             assertEquals("Modified mtime must trigger re-hash", 2, hashCount.get())
             assertEquals(3, loadCount.get())
 
-            // Clearing registered models (e.g. wipeAllData) invalidates cache even if mtime matches
             models.clear()
             val res4 = LocalModelManager.loadModelIfPresentWithPrefs(
                 modelFile = tmpFile,
@@ -723,14 +700,12 @@ class BugfixAndOptimizationTests {
 
     @Test
     fun speakerEmbedderUsesSparseMelRangesAndAudioCaptureAdaptiveVadWorksInQuietAndNoisyRooms() {
-        // 1. Sparse mel filter ranges must be strictly smaller than full 256-bin scan
         for (m in 0 until 60) {
             val range = SpeakerEmbedder.melFilterBinRange(m)
             assertTrue(range.first >= 1 && range.last <= 256)
             assertTrue("Mel band $m range $range should be sparse", (range.last - range.first + 1) < 64)
         }
 
-        // Primitive FloatArray embedding matches List<Float> wrapper and L2 norm ~ 1.0
         val pcm = FloatArray(16_000) { i ->
             (0.4 * sin(2.0 * PI * 220.0 * i / 16_000.0)).toFloat()
         }
@@ -743,22 +718,17 @@ class BugfixAndOptimizationTests {
             assertEquals(arrEmb[i], listEmb[i], 0.0f)
         }
 
-        // 2. AudioCapture 20ms frames and adaptive VAD
         assertEquals(320, AudioCapture.frameSizeSamples(16_000))
 
-        // Quiet room (50 RMS) + quiet speech (320 RMS) + 1.0s silence auto-stop
         val quietVad = AudioCapture.AdaptiveVadTracker()
         repeat(10) { assertFalse(quietVad.processFrame(50.0)) }
         assertFalse(quietVad.isSpeechDetected())
-        // Single transient click must not trigger speech
         assertFalse(quietVad.processFrame(600.0))
         assertFalse(quietVad.processFrame(50.0))
         assertFalse(quietVad.isSpeechDetected())
-        // Quiet speech (320 RMS < legacy 350 fixed threshold!) is detected
         assertFalse(quietVad.processFrame(320.0))
         assertFalse(quietVad.processFrame(320.0))
         assertTrue("Quiet speech (320 RMS) must be detected in quiet room", quietVad.isSpeechDetected())
-        // Trailing silence stops after 50 * 20ms = 1.0s
         var stopped = false
         for (i in 1..49) {
             assertFalse(quietVad.processFrame(50.0))
@@ -766,8 +736,6 @@ class BugfixAndOptimizationTests {
         stopped = quietVad.processFrame(50.0)
         assertTrue("VAD must auto-stop after 50 frames (1.0s) of trailing silence", stopped)
 
-        // Noisy room (450 RMS > legacy 350 fixed threshold) -> noise floor adapts above 450,
-        // speech at 1400 RMS resets silence, then returning to 450 RMS still auto-stops!
         val noisyVad = AudioCapture.AdaptiveVadTracker()
         repeat(20) { noisyVad.processFrame(450.0) }
         assertTrue(
@@ -841,7 +809,6 @@ class BugfixAndOptimizationTests {
         )
         assertNull(LocalModelManager.selectPreferredLlmId(entries.filter { it.kind == "VAD" }, 8L * gib))
 
-        // HTTP Range resume (206 Partial Content), 200 OK full reset, incomplete EOF preservation, SHA mismatch
         val payload = "HELLO-WORLD-RANGE-RESUME".toByteArray(Charsets.UTF_8)
         val expectedSha = MessageDigest.getInstance("SHA-256")
             .digest(payload)
@@ -920,7 +887,6 @@ class BugfixAndOptimizationTests {
                 filename = "test-range.gguf"
             )
 
-            // Case 1: 206 Partial Content appends remainder to .part and verifies full SHA-256
             val dir1 = File(tempDir, "case206").apply { mkdirs() }
             File(dir1, "test-range.gguf.part").writeBytes(payload.copyOfRange(0, 5))
             val res206 = LocalModelManager.downloadAndVerifyToDir(dir1, InMemorySharedPreferences(), core, entry) {}
@@ -930,7 +896,6 @@ class BugfixAndOptimizationTests {
             assertFalse(File(dir1, "test-range.gguf.part").exists())
             assertEquals(1, networkEvents.get())
 
-            // Case 2: 200 OK ignores stale .part and overwrites cleanly from offset 0
             mode.set("200")
             val dir2 = File(tempDir, "case200").apply { mkdirs() }
             File(dir2, "test-range.gguf.part").writeBytes("STALE".toByteArray(Charsets.UTF_8))
@@ -938,7 +903,6 @@ class BugfixAndOptimizationTests {
             assertTrue("200 OK full reset must succeed: ${res200.exceptionOrNull()}", res200.isSuccess)
             assertTrue(File(dir2, "test-range.gguf").readBytes().contentEquals(payload))
 
-            // Case 3: Incomplete EOF preserves .part for subsequent resume
             mode.set("TRUNCATED")
             val dir3 = File(tempDir, "caseTruncated").apply { mkdirs() }
             File(dir3, "test-range.gguf.part").writeBytes(payload.copyOfRange(0, 5))
@@ -947,7 +911,6 @@ class BugfixAndOptimizationTests {
             assertEquals(8L, File(dir3, "test-range.gguf.part").length())
             assertFalse(File(dir3, "test-range.gguf").exists())
 
-            // Case 4: Full-size SHA-256 mismatch deletes .part and fails
             mode.set("BAD_SHA")
             val dir4 = File(tempDir, "caseBadSha").apply { mkdirs() }
             val resBad = LocalModelManager.downloadAndVerifyToDir(dir4, InMemorySharedPreferences(), core, entry) {}
@@ -1026,7 +989,6 @@ class BugfixAndOptimizationTests {
         assertEquals("getCoreOnly must not seed demo cards", 0, cards.size)
         assertEquals("getCoreOnly must not seed demo contacts", 0, contacts.size)
 
-        // Subsequent UI full bootstrap reuses the already-opened core and runs seeding once
         val full1 = coordinator.getFull(
             openCore = {
                 openCalls.incrementAndGet()
@@ -1045,7 +1007,6 @@ class BugfixAndOptimizationTests {
         assertEquals(5, contacts.size)
         assertEquals(3, incomingCalls.get())
 
-        // Repeat getFull is idempotent
         val full2 = coordinator.getFull(
             openCore = {
                 openCalls.incrementAndGet()
@@ -1059,7 +1020,6 @@ class BugfixAndOptimizationTests {
         assertEquals(1, openCalls.get())
         assertEquals(1, keyRegCalls.get())
 
-        // Invariant I-06: notifications/ must use getCoreOnly and must never reference llm_load / llmLoad
         val mainDir = listOf(
             File("src/main"),
             File("app/src/main"),

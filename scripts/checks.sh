@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# scripts/checks.sh — automated quality, security invariant, and Web UI checks for TingeAI (Argon)
-# Mirrors scripts/checks.ps1 and .github/workflows/ci.yml (docs/MASTER_PLAN.md §6.1 & §6.2).
-# Usage: ./scripts/checks.sh [--with-llm]
 
 set -euo pipefail
 

@@ -53,25 +53,19 @@ function createTbcMicroGrain(): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Exact 12-stripe vertical color sequence from the TBC Stripes reference photo,
- * leaving the signature 6.6% warm cream left edge and 47.2% warm cream right field.
- * Colors are calibrated for studio lighting under NoToneMapping so every stripe lands
- * true-to-photo with zero washout.
- */
 const TBC_VERTICAL_STRIPES: ReadonlyArray<{ x0: number; x1: number; color: string }> = [
-  { x0: 0.066, x1: 0.142, color: '#2DB486' }, // 1. Emerald-mint green
-  { x0: 0.142, x1: 0.153, color: '#86BE3C' }, // 2. Thin lime-chartreuse
-  { x0: 0.153, x1: 0.228, color: '#0A4450' }, // 3. Deep forest-petrol teal
-  { x0: 0.228, x1: 0.241, color: '#2CA7BC' }, // 4. Thin sky-cyan
-  { x0: 0.241, x1: 0.266, color: '#2B2D6A' }, // 5. Deep indigo-violet
-  { x0: 0.266, x1: 0.278, color: '#78BA37' }, // 6. Thin bright lime-green
-  { x0: 0.278, x1: 0.353, color: '#0E7B84' }, // 7. Medium ocean teal
-  { x0: 0.353, x1: 0.366, color: '#4B3C17' }, // 8. Thin dark olive-brown
-  { x0: 0.366, x1: 0.389, color: '#D12B7E' }, // 9. Vivid magenta-pink
-  { x0: 0.389, x1: 0.490, color: '#14B7BC' }, // 10. Wide bright aqua-turquoise
-  { x0: 0.490, x1: 0.503, color: '#4B3C17' }, // 11. Thin dark olive-brown
-  { x0: 0.503, x1: 0.528, color: '#7DB833' }, // 12. Fresh grass-lime green
+  { x0: 0.066, x1: 0.142, color: '#2DB486' },
+  { x0: 0.142, x1: 0.153, color: '#86BE3C' },
+  { x0: 0.153, x1: 0.228, color: '#0A4450' },
+  { x0: 0.228, x1: 0.241, color: '#2CA7BC' },
+  { x0: 0.241, x1: 0.266, color: '#2B2D6A' },
+  { x0: 0.266, x1: 0.278, color: '#78BA37' },
+  { x0: 0.278, x1: 0.353, color: '#0E7B84' },
+  { x0: 0.353, x1: 0.366, color: '#4B3C17' },
+  { x0: 0.366, x1: 0.389, color: '#D12B7E' },
+  { x0: 0.389, x1: 0.490, color: '#14B7BC' },
+  { x0: 0.490, x1: 0.503, color: '#4B3C17' },
+  { x0: 0.503, x1: 0.528, color: '#7DB833' },
 ];
 
 function drawTbcStripesBand(
@@ -90,23 +84,15 @@ function drawTbcStripesBand(
     colorCtx.fillRect(x, 0, w, H);
   }
 
-  // Subtle satin print sheen contrast on the inked stripe band vs raw cream PVC
   const bandX = Math.round(TBC_VERTICAL_STRIPES[0].x0 * W);
   const bandEndX = Math.round(TBC_VERTICAL_STRIPES[TBC_VERTICAL_STRIPES.length - 1].x1 * W);
   roughCtx.fillStyle = 'rgb(122, 122, 122)';
   roughCtx.fillRect(bandX, 0, bandEndX - bandX, H);
 
-  // Subtle flat-printed ink edge micro-step in bumpMap
   bumpCtx.fillStyle = 'rgb(132, 132, 132)';
   bumpCtx.fillRect(bandX, 0, bandEndX - bandX, H);
 }
 
-
-
-/**
- * Draws the official TBC Bank rounded triangular 3-ribbon silver emblem + geometric
- * "TBC" wordmark in the exact bottom-right position shown in the reference photo.
- */
 function drawTbcEmblemAndWordmark(
   colorCtx: CanvasRenderingContext2D,
   metalCtx: CanvasRenderingContext2D | null,
@@ -117,7 +103,6 @@ function drawTbcEmblemAndWordmark(
   scale: number,
   darkMode = false,
 ) {
-  // Local triangle emblem sits in x: 0..192, y: 0..170; "TBC" sits in x: 214..382, y: 74..152
   const paintEmblem = (
     ctx: CanvasRenderingContext2D,
     topLeftFill: string | CanvasGradient,
@@ -129,7 +114,6 @@ function drawTbcEmblemAndWordmark(
     ctx.translate(originX, originY);
     ctx.scale(scale, scale);
 
-    // 1. Left curved facet of TBC rounded triangle
     ctx.beginPath();
     ctx.moveTo(92, 6);
     ctx.quadraticCurveTo(84, 4, 78, 14);
@@ -143,7 +127,6 @@ function drawTbcEmblemAndWordmark(
     ctx.fillStyle = topLeftFill;
     ctx.fill();
 
-    // 2. Right curved facet of TBC rounded triangle
     ctx.beginPath();
     ctx.moveTo(100, 6);
     ctx.quadraticCurveTo(108, 4, 114, 14);
@@ -157,7 +140,6 @@ function drawTbcEmblemAndWordmark(
     ctx.fillStyle = topRightFill;
     ctx.fill();
 
-    // 3. Bottom horizontal-curved facet of TBC rounded triangle
     ctx.beginPath();
     ctx.moveTo(18, 163);
     ctx.quadraticCurveTo(96, 174, 174, 163);
@@ -170,14 +152,11 @@ function drawTbcEmblemAndWordmark(
     ctx.fillStyle = bottomFill;
     ctx.fill();
 
-    // 4. Crisp custom geometric vector "TBC" wordmark (x: 214..382, y: 74..148)
     ctx.fillStyle = textFill;
 
-    // "T"
     ctx.fillRect(214, 74, 52, 13);
     ctx.fillRect(233, 86, 14, 62);
 
-    // "B" (clean geometric bowls with crisp inner cutouts)
     ctx.beginPath();
     ctx.moveTo(276, 74);
     ctx.lineTo(308, 74);
@@ -187,14 +166,12 @@ function drawTbcEmblemAndWordmark(
     ctx.bezierCurveTo(333, 141, 324, 148, 309, 148);
     ctx.lineTo(276, 148);
     ctx.closePath();
-    // Upper counter cutout
     ctx.moveTo(290, 86);
     ctx.lineTo(290, 104);
     ctx.lineTo(306, 104);
     ctx.bezierCurveTo(313, 104, 316, 100, 316, 95);
     ctx.bezierCurveTo(316, 90, 313, 86, 306, 86);
     ctx.closePath();
-    // Lower counter cutout
     ctx.moveTo(290, 116);
     ctx.lineTo(290, 136);
     ctx.lineTo(307, 136);
@@ -203,7 +180,6 @@ function drawTbcEmblemAndWordmark(
     ctx.closePath();
     ctx.fill('evenodd');
 
-    // "C" (bold geometric arc)
     ctx.beginPath();
     ctx.arc(372, 111, 37, 0.56, Math.PI * 2 - 0.56, false);
     ctx.lineTo(395, 93);
@@ -217,7 +193,6 @@ function drawTbcEmblemAndWordmark(
   if (darkMode) {
     paintEmblem(colorCtx, '#23323B', '#324652', '#19252C', '#1F2C34');
   } else {
-    // Embossed satin metallic silver facets matching the TBC cream card photo
     const gLeft = colorCtx.createLinearGradient(0, 0, 100, 160);
     gLeft.addColorStop(0.0, '#CDD0D5');
     gLeft.addColorStop(0.55, '#B4B8BF');
@@ -237,7 +212,6 @@ function drawTbcEmblemAndWordmark(
   }
 
   if (metalCtx) {
-    // Subtle satin metallic silver foil sheen on TBC emblem & wordmark
     paintEmblem(
       metalCtx,
       'rgb(140, 140, 140)',
@@ -273,13 +247,11 @@ function buildTbcStripesBackStatic(
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Warm cream satin PVC roughness (~0.60 -> rgb(154, 154, 154))
   rCtx.fillStyle = 'rgb(154, 154, 154)';
   rCtx.fillRect(0, 0, W, H);
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // Clean matching warm cream ivory body (zero front stripe bleed)
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0.0, '#DDD9CE');
   bg.addColorStop(0.55, '#D7D2C6');
@@ -303,14 +275,12 @@ function buildTbcStripesBackStatic(
     bCtx.restore();
   }
 
-  // Top support header in warm dark charcoal
   ctx.save();
   ctx.fillStyle = 'rgba(28, 30, 34, 0.68)';
   ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('Служба поддержки 24/7  ·  1150  ·  tbcbank.uz', 88, 92);
   ctx.restore();
 
-  // Matte deep charcoal-slate magnetic stripe
   const stripeY = Math.round(H * 0.11);
   const stripeH = Math.round(H * 0.14);
   const stripeGrad = ctx.createLinearGradient(0, stripeY, W, stripeY + stripeH);
@@ -327,7 +297,6 @@ function buildTbcStripesBackStatic(
   bCtx.fillStyle = 'rgb(112, 112, 112)';
   bCtx.fillRect(0, stripeY, W, stripeH);
 
-  // Contactless NFC waves icon (deep charcoal)
   const nfcX = W - 154;
   const nfcY = Math.round(H * 0.435);
   ctx.save();
@@ -341,7 +310,6 @@ function buildTbcStripesBackStatic(
   }
   ctx.restore();
 
-  // Signature strip + crisp white CVV box (exact shared normalized coordinates)
   const sigX = 88;
   const sigY = Math.round(H * 0.375);
   const sigW = 1044;
@@ -385,14 +353,12 @@ function buildTbcStripesBackStatic(
   rCtx.fillStyle = 'rgb(210, 210, 210)';
   rCtx.fillRect(cvvX, cvvY, cvvW, cvvH);
 
-  // Crisp "CVV" label above box
   ctx.save();
   ctx.fillStyle = 'rgba(28, 30, 34, 0.76)';
   ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('CVV', cvvX + 10, cvvY - 18);
   ctx.restore();
 
-  // Minimal Russian regulatory copy
   ctx.save();
   ctx.fillStyle = 'rgba(28, 30, 34, 0.58)';
   ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
@@ -408,7 +374,6 @@ function buildTbcStripesBackStatic(
   );
   ctx.restore();
 
-  // Bottom-left subtle dark TBC emblem + wordmark, bottom-right domain
   drawTbcEmblemAndWordmark(ctx, null, rCtx, bCtx, 88, H - 156, 0.5, true);
 
   ctx.save();
@@ -419,10 +384,6 @@ function buildTbcStripesBackStatic(
   ctx.restore();
 }
 
-/**
- * Builds and caches all 7 static 2048x1292 PBR maps for the warm cream satin PVC
- * TBC Stripes card ONCE. Never re-rendered on typing.
- */
 export function getOrBuildTbcStripesStaticMaps(): UzumStaticMaps {
   if (cachedTbcStripesMaps) return cachedTbcStripesMaps;
 
@@ -441,16 +402,13 @@ export function getOrBuildTbcStripesStaticMaps(): UzumStaticMaps {
   const W = UZUM_TEX_WIDTH;
   const H = UZUM_TEX_HEIGHT;
 
-  // Base PBR defaults for warm cream satin PVC:
   mCtx.fillStyle = 'rgb(0, 0, 0)';
   mCtx.fillRect(0, 0, W, H);
-  // Soft satin-matte PVC roughness (~0.58 -> rgb(148, 148, 148))
   rCtx.fillStyle = 'rgb(148, 148, 148)';
   rCtx.fillRect(0, 0, W, H);
   bCtx.fillStyle = 'rgb(128, 128, 128)';
   bCtx.fillRect(0, 0, W, H);
 
-  // 1. Warm ivory/cream base calibrated under studio lighting so it renders warm cream (never blown-out white)
   const bg = cCtx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0.0, '#DEDAD0');
   bg.addColorStop(0.55, '#D8D3C8');
@@ -458,10 +416,8 @@ export function getOrBuildTbcStripesStaticMaps(): UzumStaticMaps {
   cCtx.fillStyle = bg;
   cCtx.fillRect(0, 0, W, H);
 
-  // 2. Signature 12-stripe vertical color composition on left half (6.6%..52.8%)
   drawTbcStripesBand(cCtx, rCtx, bCtx);
 
-  // 3. Ultra-fine satin PVC micro-grain across entire card
   const grain = createTbcMicroGrain();
   const pat = cCtx.createPattern(grain, 'repeat');
   if (pat) {
@@ -484,10 +440,8 @@ export function getOrBuildTbcStripesStaticMaps(): UzumStaticMaps {
     bCtx.restore();
   }
 
-  // 4. Bottom-right metallic silver TBC triangular emblem + "TBC" wordmark
   drawTbcEmblemAndWordmark(cCtx, mCtx, rCtx, bCtx, 1572, 1028, 0.94, false);
 
-  // 6. Clean matching warm cream satin back face
   buildTbcStripesBackStatic(backColor, backRoughness, backBump);
 
   cachedTbcStripesMaps = {

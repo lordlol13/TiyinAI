@@ -1,20 +1,3 @@
-<#
-.SYNOPSIS
-    Automated quality, security invariant, and Web UI checks for TingeAI (Argon) on Windows.
-.DESCRIPTION
-    PowerShell equivalent of scripts/checks.sh. Automatically activates
-    .toolchain\env.bat if present (handling non-ASCII Windows workspace paths)
-    and executes all 7 checks:
-      1. cargo test --workspace
-      2. cargo test --workspace --features experimental
-      3. cargo clippy --workspace --all-targets -- -D warnings
-      4. cargo clippy --workspace --all-targets --features experimental -- -D warnings
-      5. cargo run --bin llm_bench & argon_wallet_server --check
-      6. Web UI JS syntax (node --check ui/*.js) and zero-XSS DOM sink check
-      7. Static security invariants (I-01..I-12) and config/*.json sync check
-.PARAMETER WithLlm
-    Include default `llm` (llama-cpp-2) feature instead of `--no-default-features`.
-#>
 [CmdletBinding()]
 param(
     [switch]$WithLlm

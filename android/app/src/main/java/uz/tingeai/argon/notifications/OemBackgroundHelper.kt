@@ -46,13 +46,6 @@ data class NotificationListenerHealthStatus(
     val batteryOptimizationIgnored: Boolean
 )
 
-/**
- * Помощник надёжной фоновой работы на агрессивных OEM-прошивках (Xiaomi HyperOS/MIUI,
- * Samsung OneUI, Oppo/Realme ColorOS, Vivo FuntouchOS, Huawei EMUI/HarmonyOS):
- * - определение производителя;
- * - fallback-защищённые интенты на снятие ограничений батареи и экраны автозапуска;
- * - проверка активности и `NotificationListenerService.requestRebind()` для восстановления слушателя.
- */
 object OemBackgroundHelper {
 
     fun detectOemVendor(): OemVendor = detectOemVendor(Build.MANUFACTURER, Build.BRAND)

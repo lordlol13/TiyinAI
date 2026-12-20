@@ -59,7 +59,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             ctx.core.proposeCommandRu(sourceCardId, commandRu, TxOrigin.TEXT, nowSec)
         }
         if (proposal is CommandProposal.NeedsClarification) {
-            if (proposal.reason == ClarificationReason.POLICY_BLOCKED) {
+            if (proposal.reason != ClarificationReason.UNCLEAR_INTENT) {
                 return 200 to BridgeJson.commandProposalToJson(proposal).toString()
             }
             val cloudReply = withContext(Dispatchers.IO) { tryCloudConversationReply(commandRu) }
@@ -475,8 +475,17 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                 )
                 .toString()
 
+            val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+            runCatching {
+                ctx.core.logNetworkEvent(
+                    endpoint.host ?: baseUrl,
+                    "cloud_chat",
+                    payloadBytes.size.toLong(),
+                    System.currentTimeMillis() / 1000L,
+                )
+            }
             conn.outputStream.use { os ->
-                os.write(payload.toByteArray(Charsets.UTF_8))
+                os.write(payloadBytes)
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream

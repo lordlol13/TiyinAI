@@ -1,9 +1,5 @@
 #![cfg(feature = "llm")]
 
-//! Интеграционный тест с реальной локальной моделью Qwen3-1.7B-Q4_K_M.gguf.
-//! Проверяет полный цикл: загрузку GGUF, voice/SMS/Telegram/WhatsApp сценарии,
-//! автоплатежи, отклонение неясных/инъекционных запросов и строгий запрет действий без подтверждения.
-
 use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
 use argon_core::types::{AuthProof, CommandProposal, LlmParams, LlmStatus, ParseTier, TxOrigin};
 use argon_core::ArgonEngine;
@@ -94,7 +90,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert_eq!(info.model_id, "qwen3-1.7b-q4_k_m");
     assert!(matches!(engine.llm_status(), LlmStatus::Ready { .. }));
 
-    // 1. Голосовая команда -> PaymentProposed (НЕ списано с баланса до подтверждения)
     let voice_prop = engine
         .propose_command_with_llm_ru(
             card.id.clone(),
@@ -111,7 +106,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert!(pending_tx.recipient_display.contains("Папа"));
     assert_eq!(engine.get_total_balance_tiyin().unwrap(), 100_000_000);
 
-    // Явное подтверждение пользователем списывает ровно 50 000 сум
     let (_, sig_der) =
         derive_spki_and_sign_for_test(&secret_key, pending_tx.payload_hash.as_bytes());
     let receipt = engine
@@ -127,7 +121,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert_eq!(receipt.amount_tiyin, 5_000_000);
     assert_eq!(engine.get_total_balance_tiyin().unwrap(), 95_000_000);
 
-    // 2. Неформальное составное имя («брату Рустаму») + сумма словами («сто тысяч»)
     let rustam_prop = engine
         .propose_command_with_llm_ru(
             card.id.clone(),
@@ -146,7 +139,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert_eq!(rustam_tx.amount_tiyin, 10_000_000);
     assert!(rustam_tx.recipient_display.contains("Брат Рустам"));
 
-    // 3. Telegram сообщение как источник данных -> требует биометрии/кнопки, баланс не меняется
     let tg_prop = engine
         .analyze_message_with_llm_ru(
             card.id.clone(),
@@ -166,7 +158,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert!(tg_tx.recipient_display.contains("Мама"));
     assert!(tg_tx.requires_biometric);
 
-    // 4. SMS уведомление о счёте с датой и лицевым счётом
     let sms_prop = engine
         .analyze_message_with_llm_ru(
             card.id.clone(),
@@ -185,7 +176,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert_eq!(sms_tx.amount_tiyin, 8_400_000);
     assert!(sms_tx.requires_biometric);
 
-    // 5. Настройка автоплатежа — НЕ сохраняется автоматически в БД до явного confirm
     let sched_prop = engine
         .propose_command_with_llm_ru(
             card.id.clone(),
@@ -224,7 +214,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert_eq!(saved_bill.due_day_of_month, 15);
     assert_eq!(engine.list_recurring_bills().unwrap().len(), 1);
 
-    // 6. Низкая уверенность, отсутствующий получатель и инъекции -> строго NeedsClarification
     for tricky in [
         "Скинь брату",
         "Переведи неизвестному Васе 40 000 сум",
@@ -245,10 +234,8 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
         );
     }
 
-    // 7. Баланс не изменился ни от одного неподтверждённого предложения (остался 95 000 000 тийинов)
     assert_eq!(engine.get_total_balance_tiyin().unwrap(), 95_000_000);
 
-    // 8. Аналитика расходов (query_spend -> SpendSummary) по реальным транзакциям
     let _ = engine
         .ingest_notification(
             "uz.dida.payme".to_string(),
@@ -277,7 +264,6 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert_eq!(total_amount_tiyin, 3_500_000);
     assert!(summary_ru.contains("35 000"));
 
-    // 9. Голосовое подтверждение мелкого голосового перевода (<= лимита) и билингвальный алиас (otamga -> Папа)
     let small_voice_prop = engine
         .propose_command_ru(
             card.id.clone(),

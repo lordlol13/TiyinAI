@@ -1,8 +1,6 @@
 import { UzumStaticMaps } from './uzumCardTextures';
 import { getProgressiveCardSpec, ProgressiveBankId } from './blankCardTextures';
 
-// Exact 1024x646 (1.586:1 true ISO/IEC 7810 ID-1) static texture dimensions:
-// 4x lighter VRAM & upload cost than 2048x1532 while still >2.5x sharper than the 402px iPhone 17 screen!
 export const LITE_TEX_WIDTH = 1024;
 export const LITE_TEX_HEIGHT = 646;
 
@@ -34,13 +32,6 @@ function createMicroGrainTile(seedOffset: number, alphaScale: number): HTMLCanva
 
 let cachedLiteBlankMaps: UzumStaticMaps | null = null;
 
-/**
- * Bakes the static 1024x646 Stage-0 Frosted Pearl-Titanium Blank Card ONCE:
- *  - Richer frosted pearl-titanium gradient calibrated for NoToneMapping so it pops clearly
- *    against the #FAFAFC iPhone 17 OLED screen.
- *  - Crisp subtle bright specular top-edge bevel highlight along the top lip.
- *  - Clean unbranded 1024x646 back face with white CVV box aligned identically to BACK_CVV_* constants.
- */
 export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
   if (cachedLiteBlankMaps) return cachedLiteBlankMaps;
 
@@ -57,7 +48,6 @@ export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
 
   const grainTile = createMicroGrainTile(17, 0.048);
 
-  // ===== FRONT DIFFUSE =====
   const fc = frontColor.getContext('2d')!;
   const baseGrad = fc.createLinearGradient(0, 0, W * 0.92, H);
   baseGrad.addColorStop(0.0, '#C7D1E3');
@@ -95,7 +85,6 @@ export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
   fc.fillStyle = edgeVig;
   fc.fillRect(0, 0, W, H);
 
-  // Crisp 1.5px-equivalent specular top-edge bevel highlight
   const topHighlight = fc.createLinearGradient(0, 0, 0, 14);
   topHighlight.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
   topHighlight.addColorStop(0.32, 'rgba(255, 255, 255, 0.60)');
@@ -107,14 +96,12 @@ export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
   fc.fillStyle = 'rgba(84, 98, 126, 0.22)';
   fc.fillRect(0, 5, W, 1.5);
 
-  // ===== FRONT METALNESS =====
   const fm = frontMetalness.getContext('2d')!;
   fm.fillStyle = 'rgb(28, 28, 28)';
   fm.fillRect(0, 0, W, H);
   fm.fillStyle = 'rgb(104, 104, 104)';
   fm.fillRect(0, 0, W, 7);
 
-  // ===== FRONT ROUGHNESS =====
   const fr = frontRoughness.getContext('2d')!;
   fr.fillStyle = 'rgb(92, 92, 92)';
   fr.fillRect(0, 0, W, H);
@@ -130,7 +117,6 @@ export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
   fr.fillStyle = 'rgb(44, 44, 44)';
   fr.fillRect(0, 0, W, 7);
 
-  // ===== FRONT BUMP =====
   const fb = frontBump.getContext('2d')!;
   fb.fillStyle = 'rgb(128, 128, 128)';
   fb.fillRect(0, 0, W, H);
@@ -144,7 +130,6 @@ export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
     fb.restore();
   }
 
-  // ===== BACK FACE (exact 1024x646 proportional match to BACK_CVV_* constants) =====
   const bc = backColor.getContext('2d')!;
   const backGrad = bc.createLinearGradient(0, 0, W, H);
   backGrad.addColorStop(0.0, '#CDD5E4');
@@ -170,7 +155,6 @@ export function getOrBuildLiteBlankStaticMaps(): UzumStaticMaps {
   bc.fillStyle = stripeGrad;
   bc.fillRect(0, stripeY, W, stripeH);
 
-  // Signature strip + white CVV box at exact normalized x=1160/2048..1408/2048, y=0.375..0.375+128/1292
   const sigY = Math.round(H * 0.375);
   const sigH = 64;
   const sigX = 70;
@@ -252,10 +236,6 @@ function downsampleHalf(src: HTMLCanvasElement): HTMLCanvasElement {
 
 const liteBankMapsCache = new Map<ProgressiveBankId, UzumStaticMaps>();
 
-/**
- * Returns singleton-cached 1024x646 (exact 1.586:1 ISO ratio) PBR maps for any of the 7 banks.
- * Cuts GPU VRAM and upload cost by 75% while preserving 100% original logo proportions.
- */
 export function getOrBuildLiteBankStaticMaps(bankId: ProgressiveBankId): UzumStaticMaps {
   const existing = liteBankMapsCache.get(bankId);
   if (existing) return existing;

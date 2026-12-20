@@ -19,12 +19,6 @@ import java.util.Arrays
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
-/**
- * F7.3 / I-12: Захват голоса в оперативной памяти (PCM16 mono 16 кГц) строго по удержанию кнопки
- * (Push-to-Talk), с авто-остановкой по тишине через Silero VAD (sherpa-onnx, если загружена ONNX-модель)
- * или адаптивный RMS energy VAD фолбэк и принудительным занулением буфера в `finally`.
- * Аудио никогда не записывается на диск.
- */
 class AudioCapture(
     private val sampleRateHz: Int = 16_000,
     private val maxDurationSeconds: Int = 8,
@@ -85,10 +79,6 @@ class AudioCapture(
         override fun release() = vad.release()
     }
 
-    /**
-     * Записывает фрагмент речи в памяти и передаёт нормализованный PCM `FloatArray` в [onAudioReady],
-     * после чего гарантированно зануляет все временные буферы (`Arrays.fill(..., 0)`).
-     */
     @SuppressLint("MissingPermission")
     suspend fun capturePushToTalkInMemory(
         shouldContinueRecording: () -> Boolean,
@@ -147,7 +137,7 @@ class AudioCapture(
         var floatSamples = FloatArray(0)
 
         try {
-            val frameSize = frameSizeSamples(sampleRateHz) // 20 мс кадр
+            val frameSize = frameSizeSamples(sampleRateHz)
 
             while (shouldContinueRecording() && totalSamples < maxSamples) {
                 currentCoroutineContext().ensureActive()
@@ -188,7 +178,6 @@ class AudioCapture(
                 try {
                     return acquireSileroVadEngine(file.absolutePath, sampleRate)
                 } catch (_: Throwable) {
-                    // Clean fallback when native JNI is unavailable (e.g. JVM unit tests)
                 }
             }
         }
@@ -312,10 +301,6 @@ class AudioCapture(
             return processFrame(computeRms(samples, offset, length))
         }
 
-        /**
-         * Обрабатывает RMS очередного 20 мс кадра и возвращает `true`, если после речи
-         * накоплено достаточно тишины для авто-остановки записи.
-         */
         fun processFrame(rms: Double): Boolean {
             val safeRms = if (rms.isFinite() && rms >= 0.0) rms else 0.0
             val threshold = currentThresholdRms()
@@ -346,9 +331,9 @@ class AudioCapture(
 
     companion object {
         internal const val FRAME_DURATION_MS: Int = 20
-        internal const val TRAILING_SILENCE_FRAMES: Int = 50 // 50 * 20 мс = 1.0 с
-        internal const val SILERO_WINDOW_SAMPLES: Int = 512 // 32 мс при 16 кГц
-        internal const val SILERO_TRAILING_SILENCE_WINDOWS: Int = 31 // ~1.0 с при 32 мс окнах
+        internal const val TRAILING_SILENCE_FRAMES: Int = 50
+        internal const val SILERO_WINDOW_SAMPLES: Int = 512
+        internal const val SILERO_TRAILING_SILENCE_WINDOWS: Int = 31
 
         private data class SileroVadCacheKey(
             val modelPath: String,
@@ -418,7 +403,6 @@ class AudioCapture(
                     cachedSileroEngine = engine
                     return engine
                 }
-                // Another thread filled the cache while we constructed; keep as non-pooled for this call.
                 discardDuplicate = SileroSherpaVadEngine(
                     nativeVad = handle,
                     windowSamples = SILERO_WINDOW_SAMPLES,
@@ -506,10 +490,6 @@ class AudioCapture(
             return (sampleRateHz * FRAME_DURATION_MS / 1000).coerceAtLeast(1)
         }
 
-        /**
-         * Создаёт системный [Intent] распознавания речи с приоритетом офлайн-распознавания
-         * (`RecognizerIntent.EXTRA_PREFER_OFFLINE = true`).
-         */
         fun buildOfflineSpeechIntent(
             promptRu: String,
             languageTag: String = "ru-RU"

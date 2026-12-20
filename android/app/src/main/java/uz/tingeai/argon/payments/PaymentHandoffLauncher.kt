@@ -41,13 +41,6 @@ data class VerifiedBankApp(
     val aliases: List<String> = emptyList()
 )
 
-/**
- * Проверенный реестр банковских и платёжных приложений Узбекистана (Google Play package IDs).
- *
- * TODO(security): Добавить проверку SHA-256 подписи сертификатов (signing-certificate pinning) для
- *  каждого банковского пакета перед запуском deep-link/intent, когда будут собраны эталонные
- *  дайджесты официальных релизов из Google Play.
- */
 object VerifiedBankRegistry {
     val UZUM_BANK = VerifiedBankApp(
         id = UzbekBankId.UZUM,
@@ -232,19 +225,6 @@ internal data class HandoffLaunchStep(
     }
 }
 
-/**
- * Лаунчер внешнего платёжного handoff (1-Tap Smart Bank Handoff) для банков Узбекистана:
- * Uzum Bank, Payme, Click SuperApp, TBC UZ, AVO Bank и Paynet.
- *
- * Поток 1-Tap Smart Handoff:
- * 1) Копирует 16-значный номер карты (или телефон) получателя в `ClipboardManager`
- *    с флагом `ClipDescription.EXTRA_IS_SENSITIVE = true` на Android 13+.
- * 2) Формирует и показывает краткое подтверждение на русском языке
- *    (например, `"Карта скопирована · 500 000 UZS · Открываю Payme"`).
- * 3) Пробует deep-link URI банка (если задан), иначе `PackageManager.getLaunchIntentForPackage`.
- * 4) Если целевое приложение не установлено, возвращает `NeedsBankPicker` со списком
- *    установленных банков Узбекистана из реестра и фолбэком в Google Play.
- */
 object PaymentHandoffLauncher {
 
     const val CLIPBOARD_CLEAR_DELAY_MS = 60_000L
@@ -278,12 +258,6 @@ object PaymentHandoffLauncher {
         return tx.amountTiyin > 0L && tx.status in CONFIRMED_STATUSES
     }
 
-    /**
-     * Копирует номер карты или телефон получателя в системный буфер обмена с пометкой
-     * `ClipDescription.EXTRA_IS_SENSITIVE = true` на Android 13+ (API 33+) и планирует
-     * автоочистку через 60 с и при следующем `onResume` приложения (только если в буфере всё ещё
-     * остаётся наше значение).
-     */
     fun copySensitiveRecipientToClipboard(
         context: Context,
         recipientCardOrPhone: String,
@@ -466,12 +440,6 @@ object PaymentHandoffLauncher {
         return executeSmartHandoff(context = context, request = request, showToast = showToast)
     }
 
-    /**
-     * Выполняет 1-Tap Smart Bank Handoff:
-     * 1) Безопасно копирует номер карты/телефон в буфер (`EXTRA_IS_SENSITIVE = true` на API 33+).
-     * 2) Пытается открыть целевой банк (deep-link -> `getLaunchIntentForPackage`).
-     * 3) Если целевое приложение не установлено или не определено, возвращает `NeedsBankPicker`.
-     */
     fun executeSmartHandoff(
         context: Context,
         request: SmartHandoffRequest,

@@ -13,9 +13,6 @@ export interface VoiceCoinOverlayProps {
   onCancel: () => void;
 }
 
-const FALLBACK_WORDS = ['«Скинь', '50 000', 'сум', 'папе»'] as const;
-const FALLBACK_TEXT = 'Скинь 50000 сум папе';
-
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
 }
@@ -49,10 +46,6 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-/**
- * Full-screen signature voice overlay triggered by pressing & holding the real 1 Tiyin coin
- * anywhere in the Main App (>= 320ms). Uses Web Speech API (ru-RU) when supported.
- */
 export function VoiceCoinOverlay({
   open,
   onReleaseComplete,
@@ -60,7 +53,6 @@ export function VoiceCoinOverlay({
 }: VoiceCoinOverlayProps) {
   const [liveTranscript, setLiveTranscript] = useState('');
   const [voiceErrorHint, setVoiceErrorHint] = useState<string | null>(null);
-  const [fallbackVisibleWords, setFallbackVisibleWords] = useState(0);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const latestTranscriptRef = useRef('');
   const isNative = isNativeAndroidBridge();
@@ -70,7 +62,6 @@ export function VoiceCoinOverlay({
       setLiveTranscript('');
       setVoiceErrorHint(null);
       latestTranscriptRef.current = '';
-      setFallbackVisibleWords(0);
       if (typeof window !== 'undefined') {
         window.__tiyinNativeVoiceEvent = undefined;
       }
@@ -81,7 +72,6 @@ export function VoiceCoinOverlay({
         try {
           recognitionRef.current.stop();
         } catch {
-          // Ignore stop errors
         }
         recognitionRef.current = null;
       }
@@ -143,50 +133,58 @@ export function VoiceCoinOverlay({
           }
         };
         rec.onerror = () => {
-          // Keep clean fallback text ready if mic permission is denied
+          setVoiceErrorHint(t('voice.error.mic'));
         };
         rec.start();
         recognitionRef.current = rec;
       } catch {
         recognitionRef.current = null;
+        setVoiceErrorHint(t('voice.error.unavailable'));
       }
-    }
-
-    setFallbackVisibleWords(1);
-    const timers: number[] = [];
-    for (let i = 2; i <= FALLBACK_WORDS.length; i++) {
-      timers.push(
-        window.setTimeout(() => {
-          setFallbackVisibleWords(i);
-        }, (i - 1) * 210),
-      );
+    } else {
+      setVoiceErrorHint(t('voice.error.unavailable'));
     }
 
     return () => {
-      timers.forEach((t) => window.clearTimeout(t));
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
         } catch {
-          // Ignore
         }
         recognitionRef.current = null;
       }
     };
-  }, [open]);
+  }, [open, isNative]);
 
   const handleConfirmRelease = async () => {
     if (isNative) {
       try {
         const res = await stopNativeVoiceApi();
         const nativeFinal = res.transcript?.trim() || latestTranscriptRef.current.trim();
-        onReleaseComplete(nativeFinal || FALLBACK_TEXT);
+        if (!nativeFinal) {
+          setVoiceErrorHint(t('voice.error.empty'));
+          onReleaseComplete(undefined);
+          return;
+        }
+        onReleaseComplete(nativeFinal);
         return;
       } catch {
-        // Fallback cleanly to latest captured transcript or demo phrase
+        const cached = latestTranscriptRef.current.trim();
+        if (!cached) {
+          setVoiceErrorHint(t('voice.error.mic'));
+          onReleaseComplete(undefined);
+          return;
+        }
+        onReleaseComplete(cached);
+        return;
       }
     }
-    const spoken = latestTranscriptRef.current.trim() || FALLBACK_TEXT;
+    const spoken = latestTranscriptRef.current.trim();
+    if (!spoken) {
+      setVoiceErrorHint(t('voice.error.empty'));
+      onReleaseComplete(undefined);
+      return;
+    }
     onReleaseComplete(spoken);
   };
 
@@ -243,21 +241,10 @@ export function VoiceCoinOverlay({
             `«${liveTranscript}»`
           ) : voiceErrorHint ? (
             <span className="text-[15px] leading-[22px] text-[#FCA5A5]">{voiceErrorHint}</span>
-          ) : isNative && open ? (
+          ) : (
             <span className="text-[17px] leading-[24px] text-white/85">
               {t('voice.promptRu')}
             </span>
-          ) : open ? (
-            FALLBACK_WORDS.slice(0, fallbackVisibleWords).map((word, idx) => (
-              <span
-                key={`${word}-${idx}`}
-                className="voice-karaoke-enter mr-1.5 inline-block"
-              >
-                {word}
-              </span>
-            ))
-          ) : (
-            `«${FALLBACK_TEXT}»`
           )}
         </p>
 

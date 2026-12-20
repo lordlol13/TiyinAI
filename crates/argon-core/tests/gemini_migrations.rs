@@ -9,7 +9,6 @@ fn v2_populated_database_migrates_cleanly_to_v3_and_enforces_check_constraints()
 
     {
         let storage = EncryptedStorage::open(&path_str, key).unwrap();
-        // Simulate a populated v2 database (without v3 CHECK constraints)
         storage
             .conn()
             .execute_batch(
@@ -76,14 +75,12 @@ fn v2_populated_database_migrates_cleanly_to_v3_and_enforces_check_constraints()
     assert_eq!(storage.user_version().unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(CURRENT_SCHEMA_VERSION, 3);
 
-    // Existing rows survived
     let balance: i64 = storage
         .conn()
         .query_row("SELECT balance_tiyin FROM cards WHERE id = 'c1'", [], |r| r.get(0))
         .unwrap();
     assert_eq!(balance, 500_000);
 
-    // CHECK constraints reject invalid inserts
     assert!(
         storage
             .conn()
@@ -198,11 +195,9 @@ fn v3_migration_aborts_cleanly_and_preserves_v2_when_existing_row_violates_check
             .unwrap();
     }
 
-    // Opening must fail cleanly without dropping data or bumping user_version
     let err = EncryptedStorage::open(&path_str, key);
     assert!(err.is_err(), "Expected v3 migration to abort on amount_tiyin = 0");
 
-    // Verify with raw SQLCipher connection that user_version is still 2 and row is preserved
     let raw = rusqlite::Connection::open(&path_str).unwrap();
     let hex_key: String = key.iter().map(|b| format!("{b:02x}")).collect();
     raw.pragma_update(None, "key", format!("x'{hex_key}'")).unwrap();

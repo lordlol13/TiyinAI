@@ -25,7 +25,6 @@ CREATE TABLE IF NOT EXISTS contacts (
     created_at INTEGER NOT NULL
 );
 
--- Уникальность в паре (contact_id, alias_normalized) для поддержки неоднозначных алиасов
 CREATE TABLE IF NOT EXISTS contact_aliases (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     contact_id TEXT NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
@@ -77,7 +76,6 @@ CREATE TABLE IF NOT EXISTS ingest_events (
     received_at INTEGER NOT NULL
 );
 
--- Регулярные платежи без автооплаты
 CREATE TABLE IF NOT EXISTS recurring_bills (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

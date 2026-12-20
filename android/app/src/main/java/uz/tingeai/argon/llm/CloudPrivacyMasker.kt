@@ -1,11 +1,5 @@
 package uz.tingeai.argon.llm
 
-/**
- * Masks PII (PANs, card last-4 mentions, phone numbers, account/contract numbers, dates, times,
- * and explicit balance figures) before any prompt is sent to an external cloud LLM.
- *
- * Regex rules ported from `crates/argon-core/src/llm/mod.rs`.
- */
 object CloudPrivacyMasker {
     private val DATE_WORDS_RE = Regex(
         """(?iu)(?<![\p{L}\p{N}_])(?:кажд(?:ое|ого|ый)\s+)?(?:[1-9]|[12]\d|3[01])\s*(?:-?\s*(?:е|го|й)\s+)?(?:числ[аоуе]|январ[яе]|феврал[яе]|март[ае]?|апрел[яе]|ма[йяе]|июн[яе]|июл[яе]|август[ае]?|сентябр[яе]|октябр[яе]|ноябр[яе]|декабр[яе])(?![\p{L}\p{N}_])""",

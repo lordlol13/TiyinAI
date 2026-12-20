@@ -156,11 +156,9 @@ class SmartHandoffRobolectricTests {
     @Test
     fun packageManagerResolutionFallsBackToLaunchIntentAndOpensBankPickerWhenMissing() {
         val app = RuntimeEnvironment.getApplication()
-        // Install AVO Bank (no deep link -> getLaunchIntentForPackage fallback) and TBC UZ, leave Payme uninstalled
         registerInstalledApp(app, "uz.avo.app", deepLinkScheme = null)
         registerInstalledApp(app, "ge.space.app.uzbekistan", deepLinkScheme = null)
 
-        // 1. Installed app without deep-link URI falls back to getLaunchIntentForPackage
         val avoReq = SmartHandoffRequest(
             pendingTxId = "ptx_avo_1",
             amountUzs = 120_000L,
@@ -181,7 +179,6 @@ class SmartHandoffRobolectricTests {
         assertNotNull(avoIntent)
         assertEquals("uz.avo.app", avoIntent.`package`)
 
-        // 2. Uninstalled target bank (Payme) returns NeedsBankPicker listing only installed Uzbek banks
         val missingPaymeReq = SmartHandoffRequest(
             pendingTxId = "ptx_missing_1",
             amountUzs = 500_000L,
@@ -339,15 +336,12 @@ class SmartHandoffRobolectricTests {
             assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "8600 4900 1234 5674"))
             assertEquals("8600 4900 1234 5674", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
-            // Still present at 59s
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(59))
             assertEquals("8600 4900 1234 5674", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
-            // Cleared at 60s
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
             assertFalse(clipboard.hasPrimaryClip())
 
-            // If user replaced clipboard before 60s, do NOT clear user's clip
             assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "9860 3500 0000 0009"))
             clipboard.setPrimaryClip(ClipData.newPlainText("user", "unrelated user text"))
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(65))
@@ -368,7 +362,6 @@ class SmartHandoffRobolectricTests {
             assertFalse("Clipboard must be cleared on next resume", clipboard.hasPrimaryClip())
             activityController.pause().stop().destroy()
 
-            // Replaced clipboard must survive resume
             assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "4242 4242 4242 4242"))
             clipboard.setPrimaryClip(ClipData.newPlainText("other", "keep me"))
             val activityController2 = Robolectric.buildActivity(Activity::class.java).create().start().resume()

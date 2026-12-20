@@ -5,13 +5,10 @@ import type { MerchantBrandId } from '../components/main/BrandIcons';
 export type MainAppScreen = 'wallet' | 'transactions' | 'transfer' | 'analytics' | 'chat';
 
 export interface AuroraPalette {
-  /** Base 3-stop header backdrop colors smoothly interpolated via @property on card switch */
   baseTop: string;
   baseMid: string;
   baseBottom: string;
-  /** Ambient crown highlight */
   ambientGlow: string;
-  /** 4 elongated aurora ribbons, each dynamically cross-blending between primary (a) and shifted (b) hues */
   ribbons: readonly [
     readonly [string, string],
     readonly [string, string],
@@ -24,11 +21,8 @@ export interface MainBankTheme {
   bankId: ProgressiveBankId;
   shortName: string;
   fullName: string;
-  /** Rich living vertical header gradient for Кошелёк */
   headerGradient: string;
-  /** Structured chromatic aurora palette for smooth organic ribbons & color morphing */
   auroraPalette: AuroraPalette;
-  /** Ultra-subtle top tint over pure #FAFAFC for История */
   historyTopTint: string;
   headerTone: 'light' | 'dark';
 }
@@ -210,7 +204,7 @@ export interface WalletTransaction {
   merchant: string;
   status: 'Получено' | 'Оплачено';
   time: string;
-  amountUzs: number; // positive = received, negative = paid
+  amountUzs: number;
   brand: MerchantBrandId;
   initials?: string;
   category?: string;
@@ -357,7 +351,6 @@ export function buildWalletAccountsFromOnboarding(
     };
   });
 
-  // Always show a tactile 3-card peeking stack by filling remaining banks from starter cards
   for (const fallback of FALLBACK_STARTER_CARDS) {
     if (mapped.length >= 3) break;
     if (!mapped.some((c) => c.bankId === fallback.bankId)) {

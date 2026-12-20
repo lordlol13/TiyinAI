@@ -1,11 +1,6 @@
 import { memo } from 'react';
 import type { PaymentNetworkId } from '../../utils/blankCardTextures';
 
-/**
- * Authentic inline vector SVG brand marks, payment network emblems, and
- * editorial focus icons (ZERO single-letter gray circles).
- */
-
 export const PaymentNetworkSvg = memo(function PaymentNetworkSvg({
   network,
   dark = false,
@@ -62,7 +57,6 @@ export const PaymentNetworkSvg = memo(function PaymentNetworkSvg({
     );
   }
 
-  // HUMO feathered emblem
   return (
     <svg viewBox="0 0 28 20" aria-hidden="true" className={`h-[12px] w-auto ${className}`}>
       <path
@@ -137,7 +131,6 @@ export const MerchantBrandIcon = memo(function MerchantBrandIcon({
         className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#111114]"
       >
         <svg viewBox="0 0 36 36" className="h-full w-full">
-          {/* Diagonal split Yandex Go taxi yellow/black/white badge */}
           <rect width="36" height="36" fill="#FFCC00" />
           <path d="M0 19L36 11V36H0V19Z" fill="#141416" />
           <path d="M18 15L36 11V36H18V15Z" fill="#FFFFFF" />
@@ -294,7 +287,6 @@ export const MerchantBrandIcon = memo(function MerchantBrandIcon({
     );
   }
 
-  // Refined monochrome contact initials on soft tinted slate (#F1F5F9 / #0F172A)
   return (
     <span
       style={dimStyle}

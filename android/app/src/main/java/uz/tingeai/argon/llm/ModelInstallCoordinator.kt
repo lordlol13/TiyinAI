@@ -43,10 +43,6 @@ data class ModelSelfTestResult(
     val details: String,
 )
 
-/**
- * Process-scoped coordinator for downloading, verifying, extracting, initializing, and
- * self-testing all local ML model subsystems (`LLM`, `VAD`, `STT`, `SPEAKER_EMBEDDING`, `OCR`).
- */
 object ModelInstallCoordinator {
     private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()

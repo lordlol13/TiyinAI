@@ -1,12 +1,3 @@
-//! Нативный рантайм локальной LLM Qwen3-1.7B на базе `llama-cpp-2` (§2.6, F6.1–F6.10).
-//!
-//! Оптимизации под мобильные ограничения (RAM ~1.5–2 GB, латентность <1s):
-//! - `use_mmap = true`, `use_mlock = false` — веса Q4_K_M отображаются с диска по страницам без копирования в кучу.
-//! - Квантованный K-кэш `Q8_0` и V-кэш `F16` (`n_ctx = 1024` по умолчанию) для минимального расхода ОЗУ.
-//! - Предварительная однократная оценка статичного system-промпта Qwen3 (`[0..prefix_len]`) при загрузке модели;
-//!   между запросами очищается только суффикс `prefix_len..` (`clear_kv_cache_seq`).
-//! - Явный non-thinking prefill Qwen3 (`<think>\n\n</think>\n` + `/no_think`) + GBNF-грамматика JSON.
-
 use crate::error::CoreError;
 use crate::llm::PROMPT_QWEN3_TOOL_VERSION;
 use crate::types::{LlmInfo, LlmParams, LlmRuntimeStats};
@@ -24,7 +15,6 @@ pub struct NativeInferOutput {
     pub rss_bytes: u64,
 }
 
-/// Трекер телеметрии KV-кэша (включая fallback для гибридных/DeltaNet-моделей при `clear_kv_cache_seq`).
 #[derive(Debug, Clone)]
 pub struct KvCacheTelemetryTracker {
     pub kv_fallback_count: u64,
@@ -124,7 +114,6 @@ impl KvCacheTelemetryTracker {
     }
 }
 
-/// Удаляет случайные теги `<think>...</think>` или одиночные `<think>` / `</think>` в non-thinking режиме.
 pub fn strip_stray_think_tags(raw: &str) -> String {
     if !raw.contains("<think>") && !raw.contains("</think>") {
         return raw.trim().to_string();
@@ -145,7 +134,6 @@ pub fn strip_stray_think_tags(raw: &str) -> String {
     }
 }
 
-/// Текущий резидентный объём памяти процесса (RSS в байтах) для телеметрии и профилирования.
 pub fn current_rss_bytes() -> u64 {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -209,7 +197,6 @@ pub fn current_rss_bytes() -> u64 {
             PagefileUsage: 0,
             PeakPagefileUsage: 0,
         };
-        // SAFETY: `counters` корректно инициализирован и передаётся валидный `cb`.
         let ok = unsafe {
             let proc = GetCurrentProcess();
             K32GetProcessMemoryInfo(proc, &mut counters, counters.cb)
@@ -226,8 +213,6 @@ pub fn current_rss_bytes() -> u64 {
     }
 }
 
-/// Разделяет бюджет потоков на decode (ограничен 1..=4 производительными ядрами, упирается в пропускную способность памяти)
-/// и prefill/batch (до 6 потоков, упирается в вычисления).
 pub fn compute_thread_split(requested_threads: u32, hw_threads: u32) -> (u32, u32) {
     if requested_threads == 1 {
         return (1, 1);
@@ -244,7 +229,6 @@ pub fn compute_thread_split(requested_threads: u32, hw_threads: u32) -> (u32, u3
     (n_threads_decode, n_threads_batch)
 }
 
-/// Выбирает число потоков decode и prefill/batch с учётом явного `n_threads_batch` (> 0) из `LlmParams`.
 pub fn resolve_thread_split(params: &LlmParams, hw_threads: u32) -> (u32, u32) {
     let (n_threads_decode, computed_batch) = compute_thread_split(params.n_threads, hw_threads);
     let n_threads_batch = if params.n_threads_batch > 0 {
@@ -292,14 +276,12 @@ mod native_impl {
     }
 
     struct LoadedModelAndCtx {
-        // ВАЖНО: `ctx` обязан быть удалён ДО `_model` (гарантируется в `Drop`).
         ctx: ManuallyDrop<LlamaContext<'static>>,
         _model: Box<LlamaModel>,
     }
 
     impl Drop for LoadedModelAndCtx {
         fn drop(&mut self) {
-            // SAFETY: `_model` ещё жив на куче и будет удалён строго после завершения `ManuallyDrop::drop`.
             unsafe {
                 ManuallyDrop::drop(&mut self.ctx);
             }
@@ -378,12 +360,9 @@ mod native_impl {
                 .with_n_threads_batch(n_threads_batch as i32)
                 .with_type_k(KvCacheType::Q8_0)
                 .with_type_v(KvCacheType::F16)
-                // Flash Attention отключён: при F16 V-кэше на CPU скалярные/SIMD-ядра быстрее (~ -280 мс/вызов).
                 .with_flash_attention_policy(0)
                 .with_no_perf(true);
 
-            // SAFETY: `_model` размещён в `Box` с фиксированным адресом в куче, а `LoadedModelAndCtx::drop`
-            // гарантирует удаление `ctx` строго до удаления `_model`.
             let static_model_ref: &'static LlamaModel =
                 unsafe { &*(model.as_ref() as *const LlamaModel) };
 
@@ -509,8 +488,6 @@ mod native_impl {
             Ok(false)
         }
 
-        /// Инференс Qwen3 tool-calling с повторным использованием KV-кэша `[0..prefix_len]`
-        /// и жёсткой GBNF-грамматикой.
         pub fn infer_tool_call(
             &mut self,
             user_text_ru: &str,
@@ -620,9 +597,6 @@ mod native_impl {
             })
         }
 
-        /// Универсальный одиночный инференс (для `rephrase_chat_item_ru` или кастомной грамматики).
-        /// Сбрасывает `prefix_cached = false`, чтобы `ensure_prefix_cached()` лениво пересчитал KV-префикс
-        /// только при следующем вызове `infer_tool_call()`.
         pub fn infer_standalone(
             &mut self,
             prompt_text: &str,
@@ -729,8 +703,6 @@ mod native_impl {
 
             let mut sampler = if let Some(grammar) = grammar_opt {
                 if grammar == gbnf_ru_tool_call_suffix_grammar() && temperature <= 0.01 {
-                    // Быстрый путь: клонируем прекомпилированную цепочку сэмплеров (GBNF + greedy).
-                    // `LlamaSampler::clone` вызывает `llama_grammar_clone_impl` без повторного парсинга GBNF-текста.
                     self.tool_chain_sampler.clone()
                 } else {
                     let g_sampler = if grammar == gbnf_ru_tool_call_suffix_grammar() {
@@ -773,7 +745,6 @@ mod native_impl {
             let mut pos = start_pos;
             let mut generated = 0u32;
 
-            // `sample` в llama.cpp сам применяет и фиксирует (`accept`) выбранный токен.
             let mut next_tok = sampler.sample(ctx, first_logits_idx);
 
             while generated < max_tokens {

@@ -6,7 +6,6 @@ use rusqlite::{params, Connection};
 use std::sync::OnceLock;
 use uuid::Uuid;
 
-/// Проверка контрольной суммы по алгоритму Луна (модуль 10) [ИЗ ДОКУМЕНТАЦИИ: ISO/IEC 7812-1]
 pub fn validate_luhn(digits_only: &str) -> bool {
     if !(13..=19).contains(&digits_only.len()) {
         return false;
@@ -84,8 +83,6 @@ pub fn inspect_card_input(raw_input: &str, config: &CardBinsConfig) -> CardInspe
     }
 }
 
-/// Онбординг новой карты пользователя. Полный PAN проверяется по Луну и немедленно отбрасывается;
-/// в БД сохраняется только маска `XXXX **** **** YYYY` и последние 4 цифры (п. 6).
 pub fn add_user_card(
     conn: &Connection,
     bins_cfg: &CardBinsConfig,
@@ -163,7 +160,6 @@ pub fn list_user_cards(conn: &Connection) -> Result<Vec<Card>, CoreError> {
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-/// Устанавливает выбранную карту как активную (по умолчанию) в кошельке и возвращает обновлённую запись карты.
 pub fn set_default_card(conn: &Connection, card_id: &str) -> Result<Card, CoreError> {
     let tx = conn.unchecked_transaction()?;
     let exists: i64 = tx.query_row(
@@ -203,7 +199,6 @@ pub fn set_default_card(conn: &Connection, card_id: &str) -> Result<Card, CoreEr
     Ok(updated)
 }
 
-/// Возвращает суммарный баланс по всем картам пользователя в тийинах (`i64`).
 pub fn get_total_balance_tiyin(conn: &Connection) -> Result<i64, CoreError> {
     let total: i64 = conn.query_row(
         "SELECT COALESCE(SUM(balance_tiyin), 0) FROM cards",
@@ -213,9 +208,6 @@ pub fn get_total_balance_tiyin(conn: &Connection) -> Result<i64, CoreError> {
     Ok(total)
 }
 
-/// Удаляет карту пользователя по `card_id` (§2.5), отвязывая связанные ссылки
-/// (`chat_items.pending_tx_id`, `transactions.card_id`, `pending_transactions`),
-/// сохраняя журнал исполненных `transactions` и инвариант карты по умолчанию.
 pub fn delete_user_card(conn: &Connection, card_id: &str) -> Result<(), CoreError> {
     let tx = conn.unchecked_transaction()?;
     tx.execute(
@@ -263,8 +255,6 @@ pub fn delete_user_card(conn: &Connection, card_id: &str) -> Result<(), CoreErro
     Ok(())
 }
 
-/// Маскирует любые потенциальные номера банковских карт (13..=19 цифр подряд или через пробелы/дефисы)
-/// до записи текста в БД или лог (п. 6).
 pub fn mask_pan_in_text(raw: &str) -> String {
     static PAN_RE: OnceLock<Regex> = OnceLock::new();
     let re = PAN_RE.get_or_init(|| {
@@ -285,8 +275,6 @@ pub fn mask_pan_in_text(raw: &str) -> String {
     .into_owned()
 }
 
-/// Маскирует остаток / баланс счёта в тексте банковского SMS или Push-уведомления
-/// до записи в `raw_source_masked` (п. 4g).
 pub fn mask_balance_in_text(raw: &str) -> String {
     static BAL_RE: OnceLock<Regex> = OnceLock::new();
     let re = BAL_RE.get_or_init(|| {

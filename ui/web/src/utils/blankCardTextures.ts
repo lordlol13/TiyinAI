@@ -168,12 +168,6 @@ const NETWORK_ACCENTS: Record<PaymentNetworkId, string> = {
   humo: '#C99D2B',
 };
 
-/**
- * Pure 3-stage card prefix & 6-digit BIN detector:
- *  - Stage 0: empty / unmatched prefix -> Blank frosted titanium-silver card
- *  - Stage 1 (digits 1-4): VISA (4...), Mastercard (51-55 or 2221-2720), UZCARD (8600), HUMO (9860)
- *  - Stage 2 (6 digits): Known Uzbek bank BIN -> full GPU wave reveal into bank card design
- */
 export function detectCardProgressiveState(rawCardNumber: string): ProgressiveDetectionResult {
   const digits = rawCardNumber.replace(/\D/g, '').slice(0, 16);
 
@@ -291,14 +285,6 @@ function createMicroGrainPattern(
   return tile;
 }
 
-/**
- * Bakes the static 2048x1292 Blank Frosted Titanium-Silver PVC Card PBR Suite ONCE on mount:
- *  - NO EMV chip, NO logos, NO bank text on either face.
- *  - Front: Minimalist frosted light titanium-silver (#DCE0E8 -> #C5CCD9), fine micro-grain,
- *    soft satin finish (roughness 0.36, metalness 0.10).
- *  - Back: Matching frosted silver-gray back with subtle muted matte magnetic stripe (#3A3F4B)
- *    and crisp white CVV signature box aligned identically to BACK_CVV_* constants.
- */
 export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   if (cachedBlankStaticMaps) return cachedBlankStaticMaps;
 
@@ -315,7 +301,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
 
   const grainTile = createMicroGrainPattern(256, 256, 17, 0.045);
 
-  // ===== 1. FRONT DIFFUSE (Frosted Light Titanium-Silver PVC calibrated for NoToneMapping) =====
   const fc = frontColor.getContext('2d')!;
   const baseGrad = fc.createLinearGradient(0, 0, W, H);
   baseGrad.addColorStop(0.0, '#CDD4E0');
@@ -324,7 +309,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   fc.fillStyle = baseGrad;
   fc.fillRect(0, 0, W, H);
 
-  // Subtle diagonal satin sheen without washing out the upper-left corner
   const satinGlow = fc.createRadialGradient(
     W * 0.28,
     H * 0.22,
@@ -339,7 +323,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   fc.fillStyle = satinGlow;
   fc.fillRect(0, 0, W, H);
 
-  // Fine frosted PVC micro-grain overlay
   const grainPat = fc.createPattern(grainTile, 'repeat');
   if (grainPat) {
     fc.save();
@@ -349,21 +332,18 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
     fc.restore();
   }
 
-  // Subtle inner rim vignette so edges feel authentically laminated against the light studio
   const edgeVig = fc.createRadialGradient(W * 0.5, H * 0.5, W * 0.34, W * 0.5, H * 0.5, W * 0.66);
   edgeVig.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
   edgeVig.addColorStop(1.0, 'rgba(104, 116, 138, 0.16)');
   fc.fillStyle = edgeVig;
   fc.fillRect(0, 0, W, H);
 
-  // ===== 2. FRONT METALNESS (Uniform subtle 0.10 frosted titanium sheen) =====
   const fm = frontMetalness.getContext('2d')!;
-  fm.fillStyle = 'rgb(26, 26, 26)'; // 0.102
+  fm.fillStyle = 'rgb(26, 26, 26)';
   fm.fillRect(0, 0, W, H);
 
-  // ===== 3. FRONT ROUGHNESS (Soft satin 0.36 with micro-grain variation) =====
   const fr = frontRoughness.getContext('2d')!;
-  fr.fillStyle = 'rgb(92, 92, 92)'; // 0.36
+  fr.fillStyle = 'rgb(92, 92, 92)';
   fr.fillRect(0, 0, W, H);
   const roughGrain = createMicroGrainPattern(256, 256, 41, 0.08);
   const rPat = fr.createPattern(roughGrain, 'repeat');
@@ -375,7 +355,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
     fr.restore();
   }
 
-  // ===== 4. FRONT BUMP (Subtle tactile frosted PVC micro-grain) =====
   const fb = frontBump.getContext('2d')!;
   fb.fillStyle = 'rgb(128, 128, 128)';
   fb.fillRect(0, 0, W, H);
@@ -389,7 +368,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
     fb.restore();
   }
 
-  // ===== 5. BACK FACE (Clean Unbranded Frosted Silver-Gray + Muted Magstripe + White CVV Box) =====
   const bc = backColor.getContext('2d')!;
   const backGrad = bc.createLinearGradient(0, 0, W, H);
   backGrad.addColorStop(0.0, '#D6DBE4');
@@ -406,7 +384,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
     bc.restore();
   }
 
-  // Subtle muted matte magnetic stripe (#3A3F4B)
   const stripeY = Math.round(H * 0.112);
   const stripeH = Math.round(H * 0.165);
   const stripeGrad = bc.createLinearGradient(0, stripeY, 0, stripeY + stripeH);
@@ -416,13 +393,11 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   bc.fillStyle = stripeGrad;
   bc.fillRect(0, stripeY, W, stripeH);
 
-  // Signature strip + crisp white CVV box aligned identically to BACK_CVV_* constants
   const sigY = Math.round(H * 0.375);
   const sigH = 128;
   const sigX = 140;
   const sigTotalW = 1160 - sigX + 248;
 
-  // Soft muted left signature strip area
   bc.save();
   bc.fillStyle = '#E8ECF2';
   bc.fillRect(sigX, sigY, 1160 - sigX, sigH);
@@ -435,20 +410,17 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
     bc.stroke();
   }
 
-  // Crisp pure white CVV box at exact x=1160..1408, y=sigY..sigY+128
   bc.fillStyle = '#FFFFFF';
   bc.fillRect(1160, sigY, 248, sigH);
   bc.strokeStyle = 'rgba(100, 116, 139, 0.22)';
   bc.lineWidth = 2.5;
   bc.strokeRect(sigX, sigY, sigTotalW, sigH);
 
-  // Subtle geometric divider between signature strip and CVV box
   bc.beginPath();
   bc.moveTo(1160, sigY);
   bc.lineTo(1160, sigY + sigH);
   bc.stroke();
 
-  // Tiny neutral CVV label above box
   bc.fillStyle = 'rgba(58, 63, 75, 0.55)';
   bc.font = '600 24px "Space Grotesk", "Plus Jakarta Sans", sans-serif';
   bc.textAlign = 'center';
@@ -456,7 +428,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   bc.fillText('CVV', 1160 + 124, sigY - 12);
   bc.restore();
 
-  // Back Roughness (satin PVC 0.38, matte magstripe 0.80, matte paper CVV box 0.84)
   const br = backRoughness.getContext('2d')!;
   br.fillStyle = 'rgb(98, 98, 98)';
   br.fillRect(0, 0, W, H);
@@ -465,7 +436,6 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   br.fillStyle = 'rgb(214, 214, 214)';
   br.fillRect(sigX, sigY, sigTotalW, sigH);
 
-  // Back Bump
   const bb = backBump.getContext('2d')!;
   bb.fillStyle = 'rgb(128, 128, 128)';
   bb.fillRect(0, 0, W, H);
@@ -491,14 +461,10 @@ export function getOrBuildBlankCardStaticMaps(): UzumStaticMaps {
   return cachedBlankStaticMaps;
 }
 
-/**
- * Full material & layout spec for Stage-0 Blank Frosted Titanium-Silver Card.
- */
 export const BLANK_CARD_SPEC: Omit<CardBrandSpec, 'id'> = {
   name: 'Пустая карта',
   swatchBg: '#DCE0E8',
   swatchRing: '#94A3B8',
-  // Slim brushed silver-gray 3D PVC edge core (#B8BFC9)
   edgeColor: '#B8BFC9',
   edgeEmissive: '#333A46',
   edgeEmissiveIntensity: 0.04,
@@ -507,7 +473,6 @@ export const BLANK_CARD_SPEC: Omit<CardBrandSpec, 'id'> = {
   edgeClearcoat: 0.3,
   edgeClearcoatRoughness: 0.28,
   edgeEnvMapIntensity: 0.62,
-  // Soft satin frosted titanium-silver finish (roughnessMap = 0.36, metalnessMap = 0.10)
   frontClearcoat: 0.08,
   frontClearcoatRoughness: 0.38,
   frontEnvMapIntensity: 0.42,
@@ -517,7 +482,6 @@ export const BLANK_CARD_SPEC: Omit<CardBrandSpec, 'id'> = {
   backClearcoatRoughness: 0.4,
   backEnvMapIntensity: 0.5,
   backSpecularIntensity: 0.36,
-  // Crisp dark charcoal (#18181B) digits readable immediately on light silver surface
   digitTheme: 'dark-charcoal',
   underlineColor: 0x111114,
   frontNumStartXNorm: 0.088,
@@ -532,8 +496,6 @@ export const BLANK_CARD_SPEC: Omit<CardBrandSpec, 'id'> = {
 export type NetworkLogoCanvases = Record<PaymentNetworkId, HTMLCanvasElement>;
 let cachedNetworkLogos: NetworkLogoCanvases | null = null;
 
-// Full-face proportional 1024x646 overlay canvases (exact 1.586:1 ratio matching 2048x1292 front maps)
-// so every Stage-1 vector logo registers with 100% pixel-exact precision against Stage-2 bank cards!
 const OVERLAY_W = 1024;
 const OVERLAY_H = 646;
 
@@ -545,13 +507,6 @@ function bakeFullFaceNetworkOverlay(drawFn: (ctx: CanvasRenderingContext2D, w: n
   return c;
 }
 
-/**
- * Bakes all 4 Stage-1 full-face pixel-locked vector payment network overlays ONCE on mount.
- *  - VISA: dark charcoal (#18181B) locked 1:1 to Uzum/MONIX/Tez bottom-right box (x: 72.2%..95.0%, y: 79.9%..91.8%)
- *  - Mastercard: official #EB001B/#F79E1B/#FF5F00 circles locked 1:1 to AVO bottom-right box
- *  - UZCARD: official navy (#193B78) + tangerine-orange (#EE7C11) vertical lockup locked 1:1 to Classic UZCARD (x: 77%..93%, y: 67%..92%)
- *  - HUMO: authentic feathered metallic gold HUMO wordmark (x: 70%..94%, y: 77%..90%)
- */
 export function getOrBuildNetworkLogoCanvases(): NetworkLogoCanvases {
   if (cachedNetworkLogos) return cachedNetworkLogos;
   cachedNetworkLogos = {

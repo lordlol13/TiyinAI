@@ -42,9 +42,19 @@ class KeystoreRecoveryHelperTest {
         val shmFile = File(activity.filesDir, "argon_vault.db-shm").apply { writeText("shm") }
         val securePrefs = activity.getSharedPreferences("argon_secure_prefs", Context.MODE_PRIVATE)
         securePrefs.edit().putString("wrapped_db_key_ct", "abc").putString("wrapped_db_key_iv", "def").commit()
+        val cloudPrefs = activity.getSharedPreferences("argon_ai_cloud_prefs", Context.MODE_PRIVATE)
+        cloudPrefs.edit().putBoolean("cloud_consent_enabled", true).commit()
+        val legacyCloudPrefs = activity.getSharedPreferences("argon_cloud_ai", Context.MODE_PRIVATE)
+        legacyCloudPrefs.edit().putString("legacy", "1").commit()
+        val lockPrefs = activity.getSharedPreferences("argon_app_lock_prefs", Context.MODE_PRIVATE)
+        lockPrefs.edit().putString("pin_hash", "hash").commit()
+        val legacyLockPrefs = activity.getSharedPreferences("argon_app_lock", Context.MODE_PRIVATE)
+        legacyLockPrefs.edit().putString("legacy_lock", "1").commit()
 
         assertTrue(dbFile.exists())
         assertTrue(securePrefs.contains("wrapped_db_key_ct"))
+        assertTrue(cloudPrefs.contains("cloud_consent_enabled"))
+        assertTrue(lockPrefs.contains("pin_hash"))
 
         val ok = KeystoreRecoveryHelper.resetLocalData(activity)
         assertTrue(ok)
@@ -53,5 +63,9 @@ class KeystoreRecoveryHelperTest {
         assertFalse(shmFile.exists())
         assertFalse(securePrefs.contains("wrapped_db_key_ct"))
         assertFalse(securePrefs.contains("wrapped_db_key_iv"))
+        assertFalse(cloudPrefs.contains("cloud_consent_enabled"))
+        assertFalse(legacyCloudPrefs.contains("legacy"))
+        assertFalse(lockPrefs.contains("pin_hash"))
+        assertFalse(legacyLockPrefs.contains("legacy_lock"))
     }
 }

@@ -1,19 +1,3 @@
-//! Комплексный тестовый набор для фаз Ф1–Ф8 мастер-плана (v1.2):
-//! - Ф2 (F2.1, F2.5): оценка Tier 0 на 80 командах `fixtures/llm_eval_ru.jsonl`
-//! - Ф3 (F3.1–F3.6, T3.4a–b, F3.8, F3.9): разбор 24 замаскированных уведомлений/SMS, sender-фильтр,
-//!   дедупликация между каналами (SMS vs PUSH) и сохранение повторных покупок в одном канале,
-//!   `ingest_events` без сырого текста, привязка `card_id` по `last4`, аналитика по TZ `18000` (UTC+5)
-//! - Ф4 (F4.1–F4.9): 30 падежных пар `alias_forms_ru`, `CommandProposal` (`PaymentProposed`,
-//!   `Disambiguation`, `NeedsClarification`), криптографическая проверка ECDSA P-256 (`Q5`),
-//!   ошибка рельсы `mock_rail_failure_every_n` с сохранением pending для повтора
-//! - Ф5 (F5.1–F5.6, M1): расчёт даты регулярного платежа (31-е число в феврале -> последний день месяца),
-//!   шаблоны `chat_templates.rs`, сквозной демо-сценарий M1 без LLM
-//! - Ф6 (F6.1–F6.10): каскад Tier 0 -> Tier 1 (`FakeLlm`), валидатор схемы v2 и защита от инъекций/галлюцинаций,
-//!   проверка сохранения чисел в `rephrase_chat_item_ru`, журнал сети и реестр моделей
-//! - Ф7 (F7.6): голосовое подтверждение («да и нет» вместе -> `Unclear`)
-//! - Ф8 (F8.3–F8.6): все 9 ячеек таблицы политики верификации голоса владельца, `ModelMismatch`,
-//!   удаление профиля, проверка дампа SQLCipher (`I-11`: нет 16 цифр подряд, нет сырого текста в `ingest_events`)
-
 use argon_core::analytics::get_monthly_spend_by_category_with_tz;
 use argon_core::chat_engine::compute_next_due_at;
 use argon_core::chat_templates::format_tiyin_ru;
@@ -56,7 +40,6 @@ fn test_f3_1_to_f3_6_masked_notifications_sender_filter_and_dedup_channels() {
     let engine = new_test_engine();
     let now_ts = 1_730_000_000;
 
-    // Создаём карты пользователя с last4 = 4911, 1201, 8856 для проверки F3.6 (привязка card_id по last4)
     let c_uzum = engine
         .add_user_card("4187 8000 0000 4911".to_string(), 845_000_000, true, now_ts)
         .unwrap();
@@ -74,7 +57,7 @@ fn test_f3_1_to_f3_6_masked_notifications_sender_filter_and_dedup_channels() {
     for (idx, line) in lines.iter().enumerate() {
         let item: NotificationFixtureRow =
             serde_json::from_str(line).expect("Notification fixture JSONL line must parse");
-        let ts = now_ts + (idx as i64) * 600; // с шагом 10 минут, чтобы не пересекались окна дедупликации
+        let ts = now_ts + (idx as i64) * 600;
         let outcome = engine
             .ingest_notification_with_title(
                 item.package.clone(),
@@ -108,11 +91,9 @@ fn test_f3_1_to_f3_6_masked_notifications_sender_filter_and_dedup_channels() {
         }
     }
 
-    // F3.6: Проверяем, что расходы по карте *4911 привязались к c_uzum.id
     let uzum_txs = engine.list_card_transactions(c_uzum.id.clone(), 50).unwrap();
     assert!(uzum_txs.len() >= 5);
 
-    // T3.4a: SMS + PUSH одной и той же операции за 30 секунд -> дедуплицируется (1 запись)
     let base_ts = now_ts + 100_000;
     let sms_out = engine
         .ingest_notification_with_title(
@@ -134,7 +115,6 @@ fn test_f3_1_to_f3_6_masked_notifications_sender_filter_and_dedup_channels() {
         .unwrap();
     assert_eq!(push_dup, IngestOutcome::DuplicateIgnored);
 
-    // T3.4b: Два одинаковых PUSH через 60 секунд из одного приложения -> 2 отдельные записи расхода!
     let push1 = engine
         .ingest_notification_with_title(
             "uz.uzumbank.mobile".to_string(),
@@ -154,7 +134,6 @@ fn test_f3_1_to_f3_6_masked_notifications_sender_filter_and_dedup_channels() {
     assert!(matches!(push1, IngestOutcome::RecordedExpense { .. }));
     assert!(matches!(push2, IngestOutcome::RecordedExpense { .. }));
 
-    // F3.8: ShareReceiverActivity -> ingest_shared_text
     let shared_res = engine
         .ingest_shared_text(
             "Оплата: 77 000 сум, карта *4911, Корзинка Самарканд Дарвоза".to_string(),
@@ -176,7 +155,6 @@ fn test_f3_9_timezone_boundary_utc_plus_5_tashkent() {
     let storage = argon_core::storage::EncryptedStorage::open(":memory:", key).unwrap();
     let conn = storage.conn();
 
-    // §6.1: 2026-10-31 20:00:00 UTC == 2026-11-01 01:00:00 в Ташкенте (UTC+5, tz_offset_secs = 18000)
     let ts_oct31_20utc = Utc.with_ymd_and_hms(2026, 10, 31, 20, 0, 0).unwrap().timestamp();
     let ts_nov15_12utc = Utc.with_ymd_and_hms(2026, 11, 15, 12, 0, 0).unwrap().timestamp();
 
@@ -187,7 +165,6 @@ fn test_f3_9_timezone_boundary_utc_plus_5_tashkent() {
     )
     .unwrap();
 
-    // При tz_offset_secs = 18000 (UTC+5) транзакция попадает в ноябрь 2026
     let nov_summary =
         get_monthly_spend_by_category_with_tz(conn, ts_nov15_12utc, 18_000).unwrap();
     assert_eq!(nov_summary.len(), 1);
@@ -203,8 +180,6 @@ fn test_f4_2_russian_alias_case_forms_30_pairs() {
         .add_user_card("4187 8000 0000 4911".to_string(), 500_000_000, true, now_ts)
         .unwrap();
 
-    // Регистрируем 10 контактов ТОЛЬКО с именительным падежом в алиасах,
-    // чтобы проверить автоматическую генерацию падежных форм (F4.2) на 30 командах
     let contacts_to_add = [
         ("Папа", vec!["папа"]),
         ("Мама", vec!["мама"]),
@@ -293,7 +268,6 @@ fn test_f4_2_russian_alias_case_forms_30_pairs() {
 
 #[test]
 fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
-    // Инициализируем движок с mock_rail_failure_every_n = 2 (каждая 2-я попытка рельсы падает)
     let limits_with_fail = r#"{
         "_meta": "TEST_DATA",
         "voice_confirm_limit_tiyin": 10000000,
@@ -321,7 +295,6 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
         .add_user_card("4187 8000 0000 4911".to_string(), 500_000_000, true, now_ts)
         .unwrap();
 
-    // F4.5: Два контакта «Саша» -> Disambiguation с обоими кандидатами
     let sasha1 = engine
         .add_contact_with_aliases(
             "Саша Коллега".to_string(),
@@ -360,7 +333,6 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
     assert_eq!(candidates.len(), 2);
     assert_eq!(amount_tiyin, 5_000_000);
 
-    // F4.8: Регистрируем публичный ключ ECDSA P-256 и проверяем криптографическую подпись
     let secret_key: [u8; 32] = [0x42; 32];
     let (spki_der, _) = derive_spki_and_sign_for_test(&secret_key, b"init");
     engine.register_confirmation_public_key(spki_der).unwrap();
@@ -376,7 +348,6 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
         )
         .unwrap();
 
-    // Неверная подпись -> AuthProofInvalid
     let bad_sig_res = engine.confirm_and_execute_tx(
         pending1.id.clone(),
         AuthProof::BiometricOrButtonConfirmed {
@@ -387,7 +358,6 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
     );
     assert!(matches!(bad_sig_res, Err(CoreError::AuthProofInvalid)));
 
-    // Валидная ECDSA P-256 подпись (попытка #1 на рельсе -> успех)
     let (_, valid_sig_der_1) =
         derive_spki_and_sign_for_test(&secret_key, pending1.payload_hash.as_bytes());
     let receipt1 = engine
@@ -402,8 +372,6 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
         .unwrap();
     assert_eq!(receipt1.new_balance_tiyin, 495_000_000);
 
-    // F4.9: Вторая транзакция (попытка #2 на рельсе с mock_rail_failure_every_n = 2 -> сбой шлюза,
-    // но pending остаётся в AWAITING_CONFIRMATION и успешно проходит при повторе на попытке #3!)
     let pending2 = engine
         .create_transfer_proposal_by_contact_id(
             card.id.clone(),
@@ -431,12 +399,10 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
         Err(CoreError::PaymentRailError { .. })
     ));
 
-    // Проверяем, что pending2 остался AWAITING_CONFIRMATION и баланс не списался
     let still_pending = engine.get_pending_tx(pending2.id.clone()).unwrap();
     assert_eq!(still_pending.status, "AWAITING_CONFIRMATION");
     assert_eq!(engine.get_total_balance_tiyin().unwrap(), 495_000_000);
 
-    // Повторное нажатие (попытка #3) -> успех!
     let retry_ok = engine
         .confirm_and_execute_tx(
             pending2.id,
@@ -452,13 +418,11 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
 
 #[test]
 fn test_f5_1_f5_2_february_31_clamping_and_money_formatting() {
-    // F5.2: format_tiyin_ru
     assert_eq!(format_tiyin_ru(0), "0 сум");
     assert_eq!(format_tiyin_ru(1), "0,01 сум");
     assert_eq!(format_tiyin_ru(5_000_000), "50 000 сум");
     assert_eq!(format_tiyin_ru(150_000_000), "1 500 000 сум");
 
-    // F5.1: 31-е число в феврале не-високосного 2026 года -> 28 февраля 2026
     let feb_10_2026 = Utc.with_ymd_and_hms(2026, 2, 10, 7, 0, 0).unwrap().timestamp();
     let next_due_non_leap = compute_next_due_at(31, feb_10_2026, 18_000).unwrap();
     let tz = FixedOffset::east_opt(18_000).unwrap();
@@ -468,7 +432,6 @@ fn test_f5_1_f5_2_february_31_clamping_and_money_formatting() {
         (2026, 2, 28)
     );
 
-    // 31-е число в феврале високосного 2028 года -> 29 февраля 2028
     let feb_10_2028 = Utc.with_ymd_and_hms(2028, 2, 10, 7, 0, 0).unwrap().timestamp();
     let next_due_leap = compute_next_due_at(31, feb_10_2028, 18_000).unwrap();
     let dt_leap = Utc.timestamp_opt(next_due_leap, 0).single().unwrap().with_timezone(&tz);
@@ -519,7 +482,6 @@ fn test_f2_1_f2_5_llm_eval_dataset_and_tier0_baseline() {
         }
     }
 
-    // Проверяем, что все 10 классов присутствуют и Tier 0 разбирает все 52 позитивные финансовые команды (1..=52)
     assert_eq!(class_counts.len(), 10);
     assert_eq!(tier0_matched, 52);
 }
@@ -551,8 +513,6 @@ fn test_f6_1_to_f6_10_llm_v2_validator_cascade_and_privacy_log() {
         )
         .unwrap();
 
-    // I-07 (1): Фраза, которую не знает Tier 0 («папуле на карту закинь полтинник тысяч»),
-    // разбирается через FakeLlm по схеме v2!
     engine.llm_attach_foreign(
         Box::new(MockForeignLlm {
             response_json:
@@ -582,8 +542,6 @@ fn test_f6_1_to_f6_10_llm_v2_validator_cascade_and_privacy_log() {
     assert_eq!(pending_tx.amount_tiyin, 5_000_000);
     assert!(matches!(tier, ParseTier::Tier1 { .. }));
 
-    // I-07 (2): Галлюцинация/подмена суммы от LLM (amount_span "500 000" не входит в текст "50 000") ->
-    // NeedsClarification, НЕ создаёт PendingTransaction!
     engine.llm_attach_foreign(
         Box::new(MockForeignLlm {
             response_json:
@@ -604,7 +562,6 @@ fn test_f6_1_to_f6_10_llm_v2_validator_cascade_and_privacy_log() {
         CommandProposal::NeedsClarification { .. }
     ));
 
-    // F6.3: Случайный / невалидный / инъекционный JSON никогда не создаёт PaymentProposed
     let adversarial_inputs = [
         r#"{}"#,
         r#"{"intent":"HACK","recipient":"папе","amount_span":"50 000"}"#,
@@ -621,14 +578,12 @@ fn test_f6_1_to_f6_10_llm_v2_validator_cascade_and_privacy_log() {
         );
     }
 
-    // F6.10: Защита чисел при переформулировании карточек чата
     let tpl = "Увидел счёт за «газ» на 85 000 сум — оплатить сейчас?";
     let ok_rephrase = "Пришёл счёт за «газ» на сумму 85 000 сум. Оплатим?";
     let bad_rephrase = "Пришёл счёт за «газ» на сумму 850 000 сум. Оплатим?";
     assert_eq!(verify_rephrased_chat_numbers(tpl, ok_rephrase), ok_rephrase);
     assert_eq!(verify_rephrased_chat_numbers(tpl, bad_rephrase), tpl);
 
-    // F6.8: Журнал сети и реестр моделей с лицензией
     engine
         .log_network_event(
             "huggingface.co".to_string(),
@@ -677,14 +632,11 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
         )
         .unwrap();
 
-    // F7.6: «да» и «нет» вместе -> Unclear
     assert_eq!(
         engine.evaluate_voice_confirmation_phrase_ru("Да нет наверное".to_string()),
         VoiceConfirmationDecision::Unclear
     );
 
-    // --- Таблица политики Ф8 (9 ячеек) ---
-    // Столбец 1: Профиль не создан (NoProfile) -> голосовая команда и голосовое «да» (<= лимита) разрешены (Q11)
     assert!(engine.speaker_profile_info().is_none());
     let prop_no_profile = engine
         .propose_command_ru(
@@ -711,7 +663,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
         )
         .unwrap();
 
-    // Создаём голосовой профиль владельца из 5 близких векторов (dim = 8)
     let owner_vec = vec![0.9f32, 0.1, 0.0, 0.0, 0.2, 0.1, 0.0, 0.0];
     for i in 0..5 {
         let mut sample = owner_vec.clone();
@@ -725,8 +676,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
     assert_eq!(prof.samples, 5);
     assert_eq!(prof.dim, 8);
 
-    // Столбец 2: Владелец (Owner) -> голосовая команда создаёт pending, голосовое «да» (<= лимита) исполняет,
-    // а крупная сумма (> лимита) всё равно требует биометрию!
     let verify_owner = engine
         .speaker_verify(owner_vec.clone(), "wespeaker_campp".to_string())
         .unwrap();
@@ -757,7 +706,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
         )
         .unwrap();
 
-    // Крупная сумма (> 100 000 сум) даже для владельца отклоняет VoiceConfirmed -> BiometricRequired
     let prop_high = engine
         .propose_command_ru(
             card.id.clone(),
@@ -781,8 +729,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
     );
     assert!(matches!(high_voice_res, Err(CoreError::BiometricRequired)));
 
-    // Столбец 3: Не владелец (NotOwner) -> голосовая команда отклоняется (SpeakerNotVerified),
-    // голосовое «да» отклоняется (SpeakerNotVerified), но подтверждение кнопкой/биометрией работает!
     let impostor_vec = vec![0.0f32, 0.0, 0.9, 0.4, 0.0, -0.2, 0.1, 0.0];
     let verify_impostor = engine
         .speaker_verify(impostor_vec, "wespeaker_campp".to_string())
@@ -797,7 +743,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
     );
     assert!(matches!(impostor_cmd, Err(CoreError::SpeakerNotVerified)));
 
-    // Если команда введена текстом, а подтвердить пытается чужой голос -> SpeakerNotVerified
     let text_prop = engine
         .propose_command_ru(
             card.id.clone(),
@@ -824,7 +769,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
         Err(CoreError::SpeakerNotVerified)
     ));
 
-    // Но кнопка/биометрия подтверждает этот платёж успешно:
     let secret_key = [0x51u8; 32];
     let (spki_der, text_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, p_text.payload_hash.as_bytes());
@@ -840,17 +784,14 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
         )
         .unwrap();
 
-    // Проверка ModelMismatch при смене модели
     let mismatch_dec = engine
         .speaker_verify(owner_vec, "new_model_v2".to_string())
         .unwrap();
     assert_eq!(mismatch_dec, SpeakerDecision::ModelMismatch);
 
-    // Удаление голосового профиля -> NoProfile
     engine.speaker_delete_profile().unwrap();
     assert!(engine.speaker_profile_info().is_none());
 
-    // I-10: wipe_all_data очищает все данные, сохраняя текущую schema_version
     engine.wipe_all_data().unwrap();
     assert!(engine.list_user_cards().unwrap().is_empty());
     assert!(engine.list_contacts().unwrap().is_empty());
@@ -860,10 +801,6 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
 
 #[test]
 fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
-    // M1: сквозной прогон демо-сценария §8 без LLM (только Tier 0):
-    // 1. Онбординг карты -> 2. Приход уведомления о расходе и счёте ЖКУ ->
-    // 3. Срабатывание триггера регулярного платежа -> 4. Оплата из чата через PayNow ->
-    // 5. Текстовая команда перевода контакту -> 6. Проверка отсутствия несанкционированных pending
     let engine = new_test_engine();
     let now_ts = 1_730_000_000;
 
@@ -880,7 +817,6 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
         )
         .unwrap();
 
-    // Приходит уведомление о покупке в Корзинке и счёт за газ
     engine
         .ingest_notification_with_title(
             "uz.uzumbank.mobile".to_string(),
@@ -898,7 +834,6 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
         )
         .unwrap();
 
-    // Регулярный платёж со сроком через 2 дня
     engine
         .add_recurring_bill_with_display(
             "Домашний интернет".to_string(),
@@ -917,10 +852,9 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
     assert_eq!(triggered.len(), 1);
 
     let feed = engine.get_active_chat_feed(now_ts + 30).unwrap();
-    assert_eq!(feed.len(), 2); // счёт за газ + напоминание об интернете
+    assert_eq!(feed.len(), 2);
     assert!(feed.iter().all(|item| item.pending_tx_id.is_none()));
 
-    // Пользователь нажимает «Оплатить» на карточке интернета
     let pay_action = engine
         .handle_chat_card_action(
             card.id.clone(),
@@ -935,7 +869,6 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
     let secret_key = [0x52u8; 32];
     let (spki_der, bill_sig_der) =
         derive_spki_and_sign_for_test(&secret_key, pending_tx.payload_hash.as_bytes());
-    // Above-limit confirmations need the user-auth (biometric) slot.
     engine.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     engine.register_confirmation_public_key(spki_der).unwrap();
 
@@ -950,7 +883,6 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
         )
         .unwrap();
 
-    // Текстовая команда «Узум, скинь папе пятьдесят тысяч»
     let cmd_prop = engine
         .propose_command_ru(
             card.id,
@@ -977,7 +909,6 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
             now_ts + 55,
         )
         .unwrap();
-    // 8 450 000 - 120 000 (интернет) - 50 000 (папе) = 8 280 000 сум (828_000_000 тийинов)
     assert_eq!(receipt_dad.new_balance_tiyin, 828_000_000);
 }
 
@@ -1019,7 +950,6 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
         )
         .unwrap();
 
-    // 1. Приход валидного банковского пуша
     engine
         .ingest_notification_with_title(
             "uz.uzumbank.mobile".to_string(),
@@ -1029,7 +959,6 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
         )
         .unwrap();
 
-    // 2. Приход UNMATCHED уведомления от разрешённого пакета (например, реклама или код)
     let unmatched_out = engine
         .ingest_notification_with_title(
             "uz.uzumbank.mobile".to_string(),
@@ -1040,7 +969,6 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
         .unwrap();
     assert_eq!(unmatched_out, IngestOutcome::UnmatchedNotification);
 
-    // 3. Приход SMS от неразрешённого отправителя -> IgnoredNotAllowed
     let ignored_out = engine
         .ingest_notification_with_title(
             "com.google.android.apps.messaging".to_string(),
@@ -1051,7 +979,6 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
         .unwrap();
     assert_eq!(ignored_out, IngestOutcome::IgnoredNotAllowed);
 
-    // 4. Перевод контакту
     let prop = engine
         .propose_command_ru(
             card.id,
@@ -1079,7 +1006,6 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
 
     drop(engine);
 
-    // Проверяем, что сырые байты файла БД зашифрованы SQLCipher
     let raw_file_bytes = std::fs::read(&db_path).unwrap();
     let raw_file_lossy = String::from_utf8_lossy(&raw_file_bytes);
     assert!(!raw_file_lossy.contains("SQLite format 3"));
@@ -1087,7 +1013,6 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
     assert!(!raw_file_lossy.contains(raw_card_pan));
     assert!(!raw_file_lossy.contains(raw_contact_pan));
 
-    // Открываем расшифрованную БД и проверяем каждую ячейку каждой таблицы (инвариант I-11)
     let conn = rusqlite::Connection::open(&db_path).unwrap();
     let hex_key = hex::encode(&key_bytes);
     conn.pragma_update(None, "key", format!("x'{hex_key}'"))
@@ -1137,4 +1062,3 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
         let _ = std::fs::remove_file(sidecar);
     }
 }
-

@@ -121,11 +121,6 @@ function CategoryTooltip({ active, payload, totalUzs }: CustomTooltipProps) {
   );
 }
 
-/**
- * Interactive Recharts donut chart showing spending distribution by category on Кошелёк.
- * Dynamically incorporates live session payments and supports slice hover, tap selection,
- * and period switching (Декабрь / Квартал).
- */
 export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
   transactions,
   onAskTiyinSpending,
@@ -188,7 +183,6 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
       style={{ animationDelay: '175ms' }}
       className="stagger-item-in mt-3 rounded-[22px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
     >
-      {/* Header Row: Title + Functional Period Switcher */}
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-[14.5px] leading-[18px] font-semibold tracking-[-0.02em] text-[#111114]">
@@ -236,7 +230,6 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
         </div>
       </div>
 
-      {/* Main Split: Interactive Recharts Donut + Clickable Category Breakdown */}
       {data.length === 0 ? (
         <div className="mt-4 flex flex-col items-center justify-center py-6 text-center">
           <p className="text-[13.5px] font-medium text-[#111114]">{t('spend.empty.title')}</p>
@@ -292,7 +285,6 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
             </PieChart>
           </ResponsiveContainer>
 
-          {/* Centered Donut Readout */}
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
             {activeItem ? (
               <>
@@ -328,7 +320,6 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
           </div>
         </div>
 
-        {/* Interactive Category Legend List */}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {data.map((item) => {
             const pct = totalUzs > 0 ? Math.round((item.amountUzs / totalUzs) * 100) : 0;
@@ -369,7 +360,6 @@ export const SpendingCategoriesChart = memo(function SpendingCategoriesChart({
       </div>
       )}
 
-      {/* Interactive Footer Readout: Active Category Exact Amount or Total + Ask Tiyin */}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#F1F1F4] pt-2.5">
         <div className="min-w-0">
           {activeItem ? (

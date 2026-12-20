@@ -132,7 +132,6 @@ describe('MainWalletHome flows', () => {
     expect(screen.getByTestId('wallet-action-qr')).toBeTruthy();
     expect(screen.getByTestId('wallet-action-topup')).toBeTruthy();
 
-    // Open settings and verify "Установить PIN" appears when pin_set === false
     await act(async () => {
       fireEvent.click(screen.getByTestId('wallet-settings-btn'));
     });
@@ -141,5 +140,80 @@ describe('MainWalletHome flows', () => {
       expect(screen.getByTestId('settings-set-pin-btn')).toBeTruthy();
     });
     expect(screen.getByTestId('settings-set-pin-btn').textContent).toContain('Установить PIN');
+  });
+
+  it('keeps cloud consent off by default and surfaces interrupted model download error offline', async () => {
+    const client = await import('../../api/argonClient');
+    vi.mocked(client.fetchAiStatusApi).mockResolvedValueOnce({
+      is_native_android: true,
+      llm_status: 'not_loaded',
+      loaded_model_id: null,
+      llm_error: null,
+      recommended_model_id: null,
+      available_models: [],
+      all_models: [],
+      recommended_bundle_ids: [],
+      vad_installed: false,
+      vad_model_id: null,
+      stt_installed: false,
+      stt_ready: false,
+      stt_model_id: null,
+      speaker_onnx_installed: false,
+      speaker_onnx_ready: false,
+      speaker_model_id: null,
+      ocr_installed: false,
+      ocr_ready: false,
+      download_state: 'error',
+      download_model_id: 'qwen3.5-0.8b-q4_k_m',
+      downloaded_bytes: 120_000,
+      total_bytes: 500_000,
+      download_error: 'Загрузка прервана: нет подключения к сети',
+      queue_index: 0,
+      queue_total: 0,
+      download_speed_bps: 0,
+      network_state: 'OFFLINE',
+      storage_available_bytes: 1_000_000_000,
+      storage_required_bytes: 0,
+      storage_sufficient: true,
+      cloud_configured: false,
+      cloud_consent_enabled: false,
+      cloud_base_url: 'https://coarena.ai/api/v1',
+      cloud_model: 'gemini-3-8-flash',
+      cloud_key_masked: '',
+    });
+
+    render(
+      <MainWalletHome
+        platform="android"
+        isNativeAndroid={true}
+        cards={CARDS}
+        activeCardIndex={0}
+        onSelectCardIndex={() => {}}
+        totalBalanceUzs={1_250_000}
+        transactions={TRANSACTIONS}
+        recurringBills={[]}
+        privacyContextShared={false}
+        railMode="DEMO"
+        onChangeRailMode={async () => {}}
+        onTopUpCard={async () => {}}
+        onOpenTransactions={() => {}}
+        onOpenTransfer={() => {}}
+        onOpenChatWithPrompt={() => {}}
+        onOpenAddCard={() => {}}
+        onReplayOnboarding={() => {}}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('wallet-settings-btn'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Загрузка прервана: нет подключения к сети')).toBeTruthy();
+    });
+
+    const consentBox = screen.getByTestId('cloud-ai-consent-checkbox') as HTMLInputElement;
+    expect(consentBox.checked).toBe(false);
+    expect(screen.getByTestId('wallet-demo-badge')).toBeTruthy();
   });
 });

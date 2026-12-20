@@ -1,8 +1,3 @@
--- v3: enforce non-negative/positive money invariants and valid direction/status enums via CHECK constraints.
--- Executed with PRAGMA foreign_keys = OFF before the transaction by storage::apply_numbered_migrations,
--- verified with PRAGMA foreign_key_check before commit, and foreign_keys = ON restored afterwards.
-
--- 1. cards: balance_tiyin >= 0
 CREATE TABLE cards_new (
     id TEXT PRIMARY KEY,
     pan_masked TEXT NOT NULL,
@@ -24,7 +19,6 @@ FROM cards;
 DROP TABLE cards;
 ALTER TABLE cards_new RENAME TO cards;
 
--- 2. transactions: amount_tiyin > 0, direction IN ('INFLOW', 'OUTFLOW'), status IN (...)
 CREATE TABLE transactions_new (
     id TEXT PRIMARY KEY,
     card_id TEXT REFERENCES cards(id),
@@ -72,7 +66,6 @@ CREATE INDEX IF NOT EXISTS idx_transactions_raw_hash
     ON transactions(raw_hash)
     WHERE raw_hash IS NOT NULL;
 
--- 3. pending_transactions: amount_tiyin > 0, status IN (...)
 CREATE TABLE pending_transactions_new (
     id TEXT PRIMARY KEY,
     source_origin TEXT NOT NULL,

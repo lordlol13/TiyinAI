@@ -10,8 +10,6 @@ use std::borrow::Cow;
 use std::sync::OnceLock;
 use uuid::Uuid;
 
-/// Проверяет, что сумма в тийинах (1 сум = 100 тийинов) действительно присутствует в исходном тексте.
-/// Поддерживает цифры («50 000», «1.2 млн») и русские числительные словами («пятьдесят тысяч», «полтора миллиона») (п. 8).
 pub fn verify_amount_in_text(amount_tiyin: i64, raw_text: &str) -> Result<(), CoreError> {
     if amount_tiyin <= 0 {
         return Err(CoreError::InvalidAmount);
@@ -42,7 +40,6 @@ pub fn extract_all_uzs_amounts_as_tiyin(raw_text: &str) -> Vec<i64> {
         lower = lower.replace('ё', "е");
     }
 
-    // 1. Числовые записи с возможными множителями (тыс / тыщ / к / k / ming / млн / миллион / лям / м / m / mln)
     for cap in num_re.captures_iter(&lower) {
         let raw_num = cap[1].replace([' ', '\u{00a0}'], "").replace(',', ".");
         if let Ok(val) = raw_num.parse::<f64>() {
@@ -77,7 +74,6 @@ pub fn extract_all_uzs_amounts_as_tiyin(raw_text: &str) -> Vec<i64> {
         }
     }
 
-    // 2. Словесные русские и узбекские числительные («пятьдесят тысяч», «полтора миллиона», «yarim million»)
     results.extend(parse_russian_word_amounts_to_tiyin(&lower));
     results.sort_unstable();
     results.dedup();
@@ -296,10 +292,6 @@ pub fn classify_merchant_ru(merchant: &str, rules: &NotificationRulesConfig) -> 
     "OTHER".to_string()
 }
 
-/// Обрабатывает входящее уведомление (Tier 0):
-/// 1. Проверяет allowlist пакетов (п. 5).
-/// 2. Маскирует полные номера карт до записи (п. 6).
-/// 3. Дедуплицирует операции по (amount_tiyin, card_last4, dedup_window_secs, source_channel) (п. 7, F3.4).
 pub fn ingest_notification(
     conn: &Connection,
     rules: &NotificationRulesConfig,
@@ -319,7 +311,6 @@ pub fn ingest_notification(
     )
 }
 
-/// Обрабатывает входящее уведомление с учётом `title` (отправителя SMS, F3.3–F3.6).
 pub fn ingest_notification_with_title(
     conn: &Connection,
     rules: &NotificationRulesConfig,
@@ -345,7 +336,6 @@ pub fn ingest_notification_with_title(
         .any(|pkg| pkg == source_package)
         || source_package == "com.google.android.apps.messaging";
 
-    // F3.3: Sender-фильтр для SMS-приложений — отбрасываем ДО любого хранения в БД
     if is_sms_app {
         if let Some(sender_title) = title {
             let sender_trimmed = sender_title.trim();
@@ -372,7 +362,6 @@ pub fn ingest_notification_with_title(
     )
 }
 
-/// Обрабатывает текст, которым пользователь поделился вручную через системное меню Share (`source_channel = "SHARE"`, F3.8).
 pub fn ingest_shared_text(
     conn: &Connection,
     rules: &NotificationRulesConfig,
@@ -421,7 +410,6 @@ fn ingest_text_internal(
     let raw_hash = hex::encode(Sha256::digest(raw_text.as_bytes()));
     let masked_text = mask_balance_in_text(&mask_pan_in_text(raw_text));
 
-    // 1. Проверяем шаблоны списаний/расходов (скомпилированы при инициализации, F0.8)
     for pat in &rules.expense_patterns {
         let re = pat.regex()?;
         if let Some(caps) = re.captures(raw_text) {
@@ -444,10 +432,6 @@ fn ingest_text_internal(
             };
             verify_amount_in_text(amount_tiyin, raw_text)?;
 
-            // F3.4: Дедупликация:
-            // - дубль, если в окне dedup_window_secs есть запись с той же суммой и last4 из ДРУГОГО канала (SMS vs PUSH, T3.4a)
-            // - либо повторная отправка того же уведомления с тем же raw_hash и тем же timestamp
-            // - две одинаковые покупки через одно приложение с разницей 60 с записываются как 2 операции (T3.4b)
             let min_ts = timestamp - dedup_window_secs;
             let max_ts = timestamp + dedup_window_secs;
             let existing_count: i64 = conn.query_row(
@@ -483,7 +467,6 @@ fn ingest_text_internal(
                 return Ok(IngestOutcome::DuplicateIgnored);
             }
 
-            // F3.6: Привязка transactions.card_id по last4 к карте пользователя
             let matched_card_id: Option<String> = conn
                 .query_row(
                     "SELECT id FROM cards WHERE card_last4 = ?1 ORDER BY is_default DESC, created_at ASC LIMIT 1",
@@ -533,7 +516,6 @@ fn ingest_text_internal(
         }
     }
 
-    // 2. Проверяем шаблоны входящих счетов (ЖКУ и др.) -> карточка в чате
     for bill_pat in &rules.incoming_bill_patterns {
         let re = bill_pat.regex()?;
         if let Some(caps) = re.captures(raw_text) {
@@ -555,7 +537,6 @@ fn ingest_text_internal(
             let merchant_masked = mask_balance_in_text(&mask_pan_in_text(merchant));
             let merchant_scope = merchant_masked.to_lowercase();
 
-            // Проверяем, не подавлен ли триггер пользователем («Не предлагать такое»)
             let suppressed: i64 = conn.query_row(
                 "SELECT count(*) FROM suppressed_triggers
                  WHERE trigger_kind = 'NEW_BILL_DETECTED' AND trigger_scope = ?1",

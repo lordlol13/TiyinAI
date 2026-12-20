@@ -40,7 +40,8 @@ class NotificationReviewQueueTest {
         ) { _, method, _ ->
             when (method.name) {
                 "reconcileIncomingNotification" -> ReconcileResult.NoMatch
-                "ingestNotificationWithTitle", "ingestSharedText" -> IngestOutcome.IgnoredNotAllowed
+                "ingestNotificationWithTitle" -> IngestOutcome.IgnoredNotAllowed
+                "ingestSharedText" -> IngestOutcome.UnmatchedNotification
                 "listUserCards" -> listOf(card)
                 "enqueueCapturedCreditReview" -> {
                     enqueueCalls++
@@ -87,5 +88,51 @@ class NotificationReviewQueueTest {
         assertTrue(handled)
         assertEquals(1, enqueueCalls)
         assertEquals(0, directDedupCalls)
+    }
+
+    @Test
+    fun untrustedAppDebitNotificationNeverReconcilesPendingHandoff() = runBlocking {
+        var reconcileCalls = 0
+        var ingestCalls = 0
+        val core = Proxy.newProxyInstance(
+            ArgonCoreInterface::class.java.classLoader,
+            arrayOf(ArgonCoreInterface::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "reconcileIncomingNotification" -> {
+                    reconcileCalls++
+                    ReconcileResult.Confirmed(
+                        pendingTxId = "ptx_should_not_confirm",
+                        transactionId = "tx_bad",
+                        bank = "FakeBank",
+                        amountUzs = 500_000L,
+                        amountTiyin = 50_000_000L,
+                        newBalanceTiyin = 0L,
+                    )
+                }
+                "ingestNotificationWithTitle" -> {
+                    ingestCalls++
+                    IngestOutcome.IgnoredNotAllowed
+                }
+                "ingestSharedText" -> IngestOutcome.UnmatchedNotification
+                else -> null
+            }
+        } as ArgonCoreInterface
+
+        val service = ArgonNotificationListenerService()
+        service.processNotificationFields(
+            sourcePackage = "com.whatsapp",
+            title = "Unknown",
+            bigText = null,
+            text = "Перевод 500 000 сум выполнен",
+            textLines = null,
+            postedEpochSec = 1_735_000_100L,
+            coreProvider = { core },
+            onVaultUpdated = {},
+            captureAllApps = true,
+        )
+
+        assertEquals(0, reconcileCalls)
+        assertEquals(1, ingestCalls)
     }
 }

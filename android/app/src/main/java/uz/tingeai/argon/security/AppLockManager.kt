@@ -9,9 +9,6 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/**
- * Результат проверки локального 6-значного PIN-кода (DECISIONS.md Q1).
- */
 sealed class PinVerifyResult {
     data object Success : PinVerifyResult()
     data class InvalidFormat(val reason: String) : PinVerifyResult()
@@ -28,11 +25,6 @@ sealed class PinVerifyResult {
     ) : PinVerifyResult()
 }
 
-/**
- * Q1 (DECISIONS.md): Локальная защита входа 6-значным PIN-кодом (PBKDF2WithHmacSHA256,
- * 120 000 итераций, 16-байтовая случайная соль, константное время сравнения `MessageDigest.isEqual`,
- * экспоненциальная блокировка после 5 неудачных попыток). Ноль сетевых запросов.
- */
 object AppLockManager {
     const val PIN_LENGTH: Int = 6
     const val PBKDF2_ALGORITHM: String = "PBKDF2WithHmacSHA256"
@@ -55,25 +47,14 @@ object AppLockManager {
 
     private val lock = Any()
 
-    // --- Чистые JVM-тестируемые функции ---
-
-    /**
-     * Проверяет, что PIN состоит ровно из 6 ASCII-цифр (`0`..`9`).
-     */
     fun validatePinFormat(pin: String): Boolean {
         return pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
     }
 
-    /**
-     * Генерирует криптографически стойкую 16-байтовую соль.
-     */
     fun generateSalt(random: SecureRandom = SecureRandom()): ByteArray {
         return ByteArray(SALT_BYTES).also { random.nextBytes(it) }
     }
 
-    /**
-     * Вычисляет 32-байтовый хэш PIN через PBKDF2WithHmacSHA256 (120 000 итераций).
-     */
     fun hashPin(pin: String, saltBytes: ByteArray): ByteArray {
         require(validatePinFormat(pin)) { "PIN должен состоять ровно из $PIN_LENGTH цифр" }
         require(saltBytes.size >= SALT_BYTES) { "Соль должна содержать не менее $SALT_BYTES байт" }
@@ -89,9 +70,6 @@ object AppLockManager {
         }
     }
 
-    /**
-     * Сравнивает PIN с эталонным хэшем в константное время (`MessageDigest.isEqual`).
-     */
     fun verifyPinHash(pin: String, saltBytes: ByteArray, expectedHash: ByteArray): Boolean {
         if (!validatePinFormat(pin) || saltBytes.size < SALT_BYTES || expectedHash.isEmpty()) {
             return false
@@ -104,10 +82,6 @@ object AppLockManager {
         }
     }
 
-    /**
-     * Экспоненциальная блокировка после 5 неудачных попыток:
-     * < 5 -> 0 мс; 5 -> 30 с; 6 -> 60 с; 7 -> 120 с; 8 -> 240 с; ... максимум 30 мин.
-     */
     fun computeLockoutMillis(failedAttempts: Int): Long {
         if (failedAttempts < MAX_ATTEMPTS_BEFORE_LOCKOUT) {
             return 0L
@@ -115,8 +89,6 @@ object AppLockManager {
         val exponent = (failedAttempts - MAX_ATTEMPTS_BEFORE_LOCKOUT).coerceAtMost(6)
         return (BASE_LOCKOUT_MS shl exponent).coerceAtMost(MAX_LOCKOUT_MS)
     }
-
-    // --- Android SharedPreferences обёртка ---
 
     fun isPinSet(context: Context): Boolean {
         return synchronized(lock) {
@@ -237,7 +209,7 @@ object AppLockManager {
                     .putLong(KEY_LOCKOUT_STARTED_WALL_MS, 0L)
                     .putLong(KEY_LOCKOUT_STARTED_ELAPSED_MS, -1L)
             }
-            editor.commit()
+            check(editor.commit()) { "Не удалось сохранить состояние блокировки приложения" }
 
             PinVerifyResult.WrongPin(
                 failedAttempts = newFailed,
@@ -327,7 +299,6 @@ object AppLockManager {
             MAX_LOCKOUT_MS
         }
         val wallRemaining = if (lockoutStartedWallMs > 0L && nowMs < lockoutStartedWallMs) {
-            // Часы переведены назад: не позволяем ни расширить, ни мгновенно сбросить блокировку.
             maxDuration
         } else {
             (lockoutUntilWallMs - nowMs).coerceIn(0L, maxDuration)
@@ -339,11 +310,9 @@ object AppLockManager {
             lockoutDurationMs > 0L
         ) {
             if (elapsedRealtimeMs >= lockoutStartedElapsedMs) {
-                // В пределах одной сессии загрузки ОС монотонный счётчик защищает от перевода системного времени.
                 val monotonicDelta = elapsedRealtimeMs - lockoutStartedElapsedMs
                 return (maxDuration - monotonicDelta).coerceIn(0L, maxDuration)
             }
-            // После перезагрузки elapsedRealtime сбрасывается в 0 — опираемся на ограниченный wallRemaining.
         }
         return wallRemaining
     }

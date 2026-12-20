@@ -111,14 +111,12 @@ export function MainTransactionsScreen({
       data-testid="main-transactions-screen"
       className="relative flex h-full w-full flex-col bg-[#FAFAFC] overflow-hidden"
     >
-      {/* Ultra-subtle top ambient tint matching active card */}
       <div
         aria-hidden="true"
         style={{ background: theme.historyTopTint }}
         className="pointer-events-none absolute inset-x-0 top-0 h-[240px]"
       />
 
-      {/* Top Bar: < · История · 🔍 */}
       <div
         className={`relative z-10 flex shrink-0 items-center justify-between px-4 ${topInsetClass}`}
       >
@@ -156,7 +154,6 @@ export function MainTransactionsScreen({
         </button>
       </div>
 
-      {/* Inline Search Input */}
       {searchOpen && (
         <div className="relative z-10 mt-2 shrink-0 px-5">
           <div className="flex h-[38px] items-center gap-2 rounded-full bg-white px-3.5 ring-1 ring-[#EAEAEF]">
@@ -174,7 +171,6 @@ export function MainTransactionsScreen({
         </div>
       )}
 
-      {/* Centered Black Card-Selector Pill with REAL Mini Card Thumbnail (24x15px) */}
       <div className="relative z-10 mt-3 flex shrink-0 justify-center px-5">
         <button
           type="button"
@@ -193,7 +189,6 @@ export function MainTransactionsScreen({
         </button>
       </div>
 
-      {/* Grouped Transactions (Сегодня / Вчера) with Staggered 35ms Entrance & Authentic SVG Brand Logos */}
       <div
         key={`hist-visit-${visitKey}`}
         className="relative z-10 mt-4 flex-1 overflow-y-auto px-5 pb-[96px]"

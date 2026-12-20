@@ -1,21 +1,14 @@
-/**
- * Real-time Web Audio API RMS + multi-band voice analyzer with dynamic
- * QUIET vs. LOUD reactivity and live desktop test-override support ('auto' | 'quiet' | 'loud').
- * Reuses a single pre-allocated frame buffer so animation runs at locked 60 FPS
- * with ZERO GC allocations and ZERO React re-renders.
- */
-
 export const VOICE_HALO_BIN_COUNT = 48;
 
 export type VoiceTestLevelMode = 'auto' | 'quiet' | 'loud';
 
 export interface VoiceAudioFrame {
-  amplitude: number; // 0..1 smoothed vocal volume level (QUIET <0.30, MID 0.30..0.55, LOUD >=0.55)
-  low: number; // 0..1 warm fundamental / chest resonance
-  mid: number; // 0..1 primary vocal formants
-  high: number; // 0..1 air / sibilants
-  bins: Float32Array; // 48 normalized 0..1 bins (kept for interface compatibility)
-  isPeak: boolean; // true on loud syllable onset peaks (spawns diffused blurred shock-pulse)
+  amplitude: number;
+  low: number;
+  mid: number;
+  high: number;
+  bins: Float32Array;
+  isPeak: boolean;
 }
 
 export interface VoiceMonitorSession {
@@ -29,7 +22,6 @@ export function sampleSimulatedSpeechFrame(
   out: VoiceAudioFrame,
 ): void {
   if (levelMode === 'quiet') {
-    // Calm, hushed vocal murmur cleanly inside QUIET band (0.11..0.24)
     const breath = 0.5 + 0.5 * Math.sin(elapsedSec * 3.1 + 0.3);
     const softSyl = Math.pow(Math.max(0, Math.sin(elapsedSec * 6.4 + 0.8)), 1.6);
     const amp = 0.11 + breath * 0.065 + softSyl * 0.065;
@@ -42,7 +34,6 @@ export function sampleSimulatedSpeechFrame(
   }
 
   if (levelMode === 'loud') {
-    // Energetic loud vocal bursts cleanly inside LOUD band (0.64..0.96)
     const sylA = Math.pow(Math.max(0, Math.sin(elapsedSec * 7.6 + 0.1)), 1.25);
     const sylB = Math.pow(Math.max(0, Math.sin(elapsedSec * 12.2 + 1.5)), 1.5);
     const accent = 0.5 + 0.5 * Math.sin(elapsedSec * 3.8);
@@ -55,8 +46,7 @@ export function sampleSimulatedSpeechFrame(
     return;
   }
 
-  // 'auto' simulated dynamic Russian speech cadence: naturally breathes from quiet -> mid -> loud peaks
-  const macroWave = 0.5 + 0.5 * Math.sin(elapsedSec * 2.2 - 0.55); // smoothly arcs quiet -> loud -> quiet
+  const macroWave = 0.5 + 0.5 * Math.sin(elapsedSec * 2.2 - 0.55);
   const syl1 = Math.pow(Math.max(0, Math.sin(elapsedSec * 7.4 + 0.2)), 1.35);
   const syl2 = Math.pow(Math.max(0, Math.sin(elapsedSec * 11.8 + 1.6)), 1.65);
   const breathFloor = 0.12 + 0.06 * Math.sin(elapsedSec * 3.9);
@@ -113,7 +103,7 @@ export async function startVoiceMonitor(
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: false, // preserve genuine QUIET vs LOUD vocal dynamics!
+          autoGainControl: false,
         },
       });
       if (stopped) {
@@ -177,7 +167,6 @@ export async function startVoiceMonitor(
         const low = Math.min(1, (lowSum / (8 * 255)) * 1.45);
         const mid = Math.min(1, (midSum / (20 * 255)) * 1.65);
         const high = Math.min(1, (highSum / (36 * 255)) * 2.0);
-        // Calibrated RMS mapping: whisper/quiet -> 0.10..0.28, normal -> 0.30..0.54, loud -> 0.56..1.0
         const rmsLevel = Math.min(1, Math.max(0.06, (rms - 0.008) * 5.6));
         const rawAmp = Math.min(1, Math.max(rmsLevel, low * 0.46 + mid * 0.38 + high * 0.16));
 
@@ -201,7 +190,6 @@ export async function startVoiceMonitor(
       frame.amplitude = smoothedLevel;
     }
 
-    // Spawn soft blurred shock-pulses specifically on LOUD syllable peaks (>= 0.55)
     const delta = frame.amplitude - prevAmplitude;
     const minCooldown = useRealMic ? 240 : 280;
     const isPeak =

@@ -50,7 +50,6 @@ import {
   getOrBuildLiteBlankStaticMaps,
 } from './dockedCardTextures';
 
-// True ISO/IEC 7810 ID-1 proportions (1.586:1 ratio) matching UzumCard3D.tsx
 export const CARD_W = 3.424;
 export const CARD_H = 2.16;
 export const CARD_T = 0.032;
@@ -98,7 +97,7 @@ const BANK_WAVE_GLOW_HEX: Record<ProgressiveBankId, number> = {
   uzcard: 0xffa64d,
 };
 
-const SLOT_VERTEX_SHADER = /* glsl */ `
+const SLOT_VERTEX_SHADER =  `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -106,7 +105,7 @@ const SLOT_VERTEX_SHADER = /* glsl */ `
   }
 `;
 
-const SLOT_FRAGMENT_SHADER = /* glsl */ `
+const SLOT_FRAGMENT_SHADER =  `
   uniform sampler2D uAtlas;
   uniform float uCols;
   uniform float uRows;
@@ -153,7 +152,7 @@ const SLOT_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-const NETWORK_OVERLAY_FRAGMENT_SHADER = /* glsl */ `
+const NETWORK_OVERLAY_FRAGMENT_SHADER =  `
   uniform sampler2D uMap;
   uniform float uOpacity;
   uniform float uBankReveal;
@@ -270,7 +269,7 @@ function createNormalizedFaceGeometry(
 }
 
 const MORPH_ARC_SEGS = 16;
-const MORPH_PERIM_COUNT = 4 * (MORPH_ARC_SEGS + 1); // 68 perimeter vertices
+const MORPH_PERIM_COUNT = 4 * (MORPH_ARC_SEGS + 1);
 
 interface EdgeProfileRing {
   inset: number;
@@ -298,11 +297,6 @@ const EDGE_PROFILE_RINGS: readonly EdgeProfileRing[] = [
   { inset: BEVEL_SIZE, z: -HALF_T, nxy: 0.0, nz: -1.0 },
 ];
 
-/**
- * Creates fixed-topology parametric card face & beveled edge BufferGeometries whose
- * top/bottom corner radii can be morphed smoothly at 60 FPS in-place with ZERO allocations
- * and 100% undistorted UVs.
- */
 function createMorphableCardGeometries(
   outerW: number,
   outerH: number,
@@ -317,13 +311,11 @@ function createMorphableCardGeometries(
   const innerW = outerW - BEVEL_SIZE * 2;
   const innerH = outerH - BEVEL_SIZE * 2;
 
-  // Reusable scratch arrays for perimeter points & outward unit normals
   const px = new Float32Array(N);
   const py = new Float32Array(N);
   const nx = new Float32Array(N);
   const ny = new Float32Array(N);
 
-  // 1. Radial fan face geometry (1 center + N perimeter vertices)
   const faceGeo = new THREE.BufferGeometry();
   const facePos = new Float32Array((1 + N) * 3);
   const faceNorm = new Float32Array((1 + N) * 3);
@@ -353,7 +345,6 @@ function createMorphableCardGeometries(
   faceGeo.setAttribute('uv', faceUvAttr);
   faceGeo.setIndex(new THREE.BufferAttribute(faceIdx, 1));
 
-  // 2. Beveled perimeter edge geometry (6 rings x N perimeter vertices)
   const R = EDGE_PROFILE_RINGS.length;
   const edgeGeo = new THREE.BufferGeometry();
   const edgePos = new Float32Array(R * N * 3);
@@ -419,7 +410,6 @@ function createMorphableCardGeometries(
       }
     }
 
-    // Update face perimeter vertices & undistorted planar UVs
     for (let i = 0; i < N; i++) {
       const fx = px[i] - nx[i] * BEVEL_SIZE;
       const fy = py[i] - ny[i] * BEVEL_SIZE;
@@ -434,7 +424,6 @@ function createMorphableCardGeometries(
     facePosAttr.needsUpdate = true;
     faceUvAttr.needsUpdate = true;
 
-    // Update beveled edge rings & outward normals
     for (let r = 0; r < R; r++) {
       const ring = EDGE_PROFILE_RINGS[r];
       const rowOff = r * N;
@@ -477,22 +466,17 @@ function computeFrontLayout(
   let expYNorm = spec.frontExpYNorm;
 
   if (safePart1Layout) {
-    // Move 16-digit row to y=58% and VALID THRU + MM/YY cleanly inward/upward to x=10%, y=77%
-    // with +5% front digit size & +6% MM/YY size while staying clear of iPhone 17's 49px corner.
     numYNorm = 0.58;
     validThruYNorm = 0.692;
     expYNorm = 0.77;
 
     if (spec.frontNumStepScale <= 0.79) {
-      // AVO: cleanly inside darkened brushed gunmetal left half (x < 60%)
       startXNorm = 0.064;
       scale = 0.675;
     } else if (spec.frontNumStepScale <= 0.83) {
-      // HUMO: clear of golden swooping right wings
       startXNorm = 0.076;
       scale = 0.76;
     } else if (spec.frontNumStepScale <= 0.9) {
-      // UZCARD: clear of right emblem
       startXNorm = 0.09;
       scale = 0.86;
     } else {
@@ -510,7 +494,6 @@ function computeFrontLayout(
     const leftInkX = startX - numQuadW * scale * 0.205;
     const lastSlotX = startX + 15 * stepX + 3 * groupGap;
     const rightInkX = lastSlotX + numQuadW * scale * 0.205;
-    // Guarantee VALID THRU & MM/YY ALWAYS start at x >= 10% for safe bottom-left corner clearance
     const expLeftInkX = Math.max(leftInkX, (0.1 - 0.5) * CARD_INNER_W - expQuadW * 0.08);
     const expStartX = expLeftInkX + expQuadW * 0.205;
     const expRightInkX = expStartX + 4 * expStepX + expQuadW * 0.205;
@@ -696,11 +679,6 @@ export interface CardCornerOptions {
   liteStandardMode?: boolean;
 }
 
-/**
- * Allocates all 3D card geometries, PBR texture cache, pixel-locked Stage-1
- * network overlays, and static GPU glyph atlases ONCE per renderer so spawning a new
- * blank card or freezing a card into the wallet costs ZERO texture baking or GPU uploads.
- */
 export function createCardSharedPool(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
@@ -727,7 +705,6 @@ export function createCardSharedPool(
     return tex;
   };
 
-  // Retina-sharp static mipmapped glyph atlas texture (baked ONCE on mount, zero per-keystroke cost)
   const makeStaticAtlasTex = (canvas: HTMLCanvasElement) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -773,7 +750,6 @@ export function createCardSharedPool(
     backBump: makeCardTex(blankMaps.backBump, false),
   };
 
-  // Canonical 1024x646 Stage-1 network overlays match 1:1 on both 1024x646 and 2048x1292 ISO cards
   const netCanvases = getOrBuildNetworkLogoCanvases();
   const makeNetTex = (canvas: HTMLCanvasElement) => {
     const tex = new THREE.CanvasTexture(canvas);
@@ -869,7 +845,6 @@ export function createCardSharedPool(
     });
   }
 
-  // Shared Geometries (allocated ONCE for every card in the scene!)
   const initialTopR = cornerOptions?.topCornerRadius ?? CARD_R;
   const initialBottomR = cornerOptions?.bottomCornerRadius ?? CARD_R;
 
@@ -890,7 +865,6 @@ export function createCardSharedPool(
     edgeGeo = morphable.edgeGeo;
     updateCornerRadii = morphable.updateRadii;
 
-    // Dedicated immutable 0.155 ISO bank-card geometry for cards flying into / seated inside LeatherWallet3D
     const fixedBank = createMorphableCardGeometries(CARD_W, poolCardH, CARD_R, CARD_R);
     fixedFaceGeo = fixedBank.faceGeo;
     fixedEdgeGeo = fixedBank.edgeGeo;
@@ -919,8 +893,6 @@ export function createCardSharedPool(
   const backCellAspect =
     (ATLAS_WIDTH / BACK_ATLAS_COLS) / (ATLAS_HEIGHT / BACK_ATLAS_ROWS);
 
-  // Calibrated for 184px (front) / 188px (back) bold glyphs inside 292.57x256 px 2x7 atlas cells:
-  // Part 1 gets +5% front 16-digit clarity, +6% MM/YY clarity, and crisp large back CVV
   const numQuadH = liteStandardMode ? 0.298 : 0.228 * digitScale;
   const numQuadW = numQuadH * frontCellAspect;
   const expQuadH = liteStandardMode ? 0.202 : 0.147 * digitScale;
@@ -1102,10 +1074,6 @@ export interface ProgressiveCardRig {
   dispose: () => void;
 }
 
-/**
- * Interactive active foreground 3D card rig supporting Stage 0 (Пустая карта) -> Stage 1
- * (pixel-locked payment network overlay) -> Stage 2 (550ms GPU diagonal bank wave) + zero-lag GPU digits.
- */
 export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardRig {
   const group = new THREE.Group();
   const isLite = pool.liteStandardMode;
@@ -1203,7 +1171,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
   backMesh.rotation.y = Math.PI;
   group.add(backMesh);
 
-  // Stage-2 GPU Diagonal Wave Reveal Overlay Meshes
   const revealFrontUniforms: BankWaveUniforms = {
     uBankReveal: { value: 0.0 },
     uRevealEdgeColor: { value: new THREE.Color(0xd9c2ff) },
@@ -1309,7 +1276,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
   revealBackMesh.visible = false;
   group.add(revealBackMesh);
 
-  // Full-Face Stage-1 Payment Network Logo Overlay
   const networkOverlayUniforms = {
     uMap: { value: pool.networkLogoTextures.visa },
     uOpacity: { value: 0.0 },
@@ -1332,7 +1298,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
   networkOverlayMesh.visible = false;
   frontMesh.add(networkOverlayMesh);
 
-  // Front GPU Glyph Slots
   const frontSlotsGroup = new THREE.Group();
   frontMesh.add(frontSlotsGroup);
 
@@ -1461,7 +1426,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
   frontUnderlineMesh.visible = false;
   frontSlotsGroup.add(frontUnderlineMesh);
 
-  // Back CVV GPU Glyph Slots
   const backSlotsGroup = new THREE.Group();
   backMesh.add(backSlotsGroup);
 
@@ -1517,7 +1481,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
     ...cvvSlots,
   ];
 
-  // Runtime progressive state
   let currentShowDigits = true;
   let currentActiveField: ActiveUzumField = null;
   let lastRawNumber = '';
@@ -1667,7 +1630,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
       SLOT_Z - 0.0008,
     );
 
-    // Balanced symmetric horizontal padding & crisp ~10px corners on TBC VALID THRU / MM/YY pill
     const expPadEachSide = isLite ? 0.115 : 0.08 * pool.digitScale;
     const expContentRightX = Math.max(
       layout.expLeftInkX + pool.validThruWorldW * 0.92,
@@ -1841,7 +1803,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
 
     const detected = detectCardProgressiveState(nextNumber);
 
-    // Stage 1: Payment network logo reveal
     if (detected.network !== networkReveal.activeNetwork) {
       const prevNet = networkReveal.activeNetwork;
       networkReveal.activeNetwork = detected.network;
@@ -1866,7 +1827,6 @@ export function createProgressiveCardRig(pool: CardSharedPool): ProgressiveCardR
       }
     }
 
-    // Stage 2: Bank BIN diagonal wave reveal
     if (detected.bankId !== bankWaveReveal.detectedBankId) {
       bankWaveReveal.detectedBankId = detected.bankId;
       if (detected.bankId) {
@@ -2174,11 +2134,6 @@ export interface FrozenCardRig {
   dispose: () => void;
 }
 
-/**
- * Spawns a lightweight frozen 3D bank card sharing 100% of cached 2048x1292 PBR maps,
- * geometries, and static GPU glyph atlases (zero texture baking/upload). Designed to fly
- * along the 3D Bézier arc and seat snugly inside LeatherWallet3D with exact depth occlusion.
- */
 export function createFrozenCardRig(
   pool: CardSharedPool,
   payload: FrozenCardPayload,
@@ -2288,7 +2243,6 @@ export function createFrozenCardRig(
   const overlayAlphaMats: Array<{ mat: THREE.MeshBasicMaterial; baseOpacity: number }> = [];
   const slotOpacityUniforms: Array<{ value: number }> = [];
 
-  // If custom/unrecognized BIN on blank card, preserve its Stage-1 payment network logo
   if (!payload.bankId && payload.network) {
     const netMat = new THREE.MeshBasicMaterial({
       map: pool.networkLogoTextures[payload.network],
@@ -2307,7 +2261,6 @@ export function createFrozenCardRig(
     overlayAlphaMats.push({ mat: netMat, baseOpacity: 1 });
   }
 
-  // Frozen Front GPU Glyph Quads (strictly depth-tested so leather front panel occludes lower half)
   const layout = computeFrontLayout(
     spec,
     pool.numQuadW,

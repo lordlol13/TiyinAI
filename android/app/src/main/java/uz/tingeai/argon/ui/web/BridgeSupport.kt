@@ -180,6 +180,11 @@ internal object BridgeJson {
             is CommandProposal.BillScheduleProposed -> JSONObject()
                 .put("kind", "BILL_SCHEDULE")
                 .put("summary_ru", proposal.summaryRu)
+                .put("title", proposal.title)
+                .put("category", proposal.category)
+                .put("recipient_display", proposal.recipientDisplay)
+                .put("recipient_token", proposal.recipientToken)
+                .put("due_day_of_month", proposal.dueDayOfMonth)
                 .put("amount_tiyin", proposal.amountTiyin)
 
             is CommandProposal.NeedsClarification -> JSONObject()

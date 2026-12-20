@@ -11,22 +11,13 @@ import {
 
 export interface OdometerBalanceProps {
   amountUzs: number;
-  /** Active card identifier so we distinguish same-card balance updates from card switches */
   accountKey?: string;
-  /** Defers the vertical scroll animation until the wallet header is visible (e.g. after returning from Пополнить / Переводы / Tiyin) */
   isVisible?: boolean;
-  /** Fires right when the visible balance counter starts scrolling (deltaUzs + whether same card updated) */
   onCounterStart?: (deltaUzs: number, isSameAccount: boolean) => void;
   className?: string;
   'data-testid'?: string;
 }
 
-/**
- * Precision vertical-scrolling mechanical odometer for wallet balances.
- * Drives seamless cyclic 12-glyph vertical digit ribbons directly via rAF at 60 FPS
- * (zero per-frame React re-renders, zero 9 <-> 0 snap-back), with deferred playback
- * when returning to Кошелёк after a top-up, transfer, or Tiyin Chat payment.
- */
 export const OdometerBalance = memo(function OdometerBalance({
   amountUzs,
   accountKey,
@@ -43,7 +34,6 @@ export const OdometerBalance = memo(function OdometerBalance({
   const [direction, setDirection] = useState<'up' | 'down' | 'idle'>('idle');
   const [pulseClass, setPulseClass] = useState('');
 
-  // Stable refs for 60 FPS direct-DOM drum transforms (never remounts digit columns!)
   const stripElRefs = useRef<Record<number, HTMLSpanElement | null>>({});
   const colWrapElRefs = useRef<Record<number, HTMLSpanElement | null>>({});
   const spacerElRefs = useRef<Record<number, HTMLSpanElement | null>>({});
@@ -58,7 +48,6 @@ export const OdometerBalance = memo(function OdometerBalance({
 
   onCounterStartRef.current = onCounterStart;
 
-  // Initialize wheel positions on first render
   if (Object.keys(currentWheelRef.current).length === 0) {
     const len = String(safeTarget).length;
     for (let p = 0; p < len; p += 1) {
@@ -66,7 +55,6 @@ export const OdometerBalance = memo(function OdometerBalance({
     }
   }
 
-  // Sync static DOM wheel transforms whenever settledAmount or renderedPlaces settles
   useEffect(() => {
     if (isScrolling) return;
     const len = String(settledAmount).length;
@@ -90,8 +78,6 @@ export const OdometerBalance = memo(function OdometerBalance({
   }, [settledAmount, renderedPlaces, isScrolling]);
 
   useEffect(() => {
-    // Hold previous balance while wallet header is hidden behind Пополнить / Переводы / Tiyin Chat
-    // so the user watches the full vertical digit scroll live upon returning to Кошелёк.
     if (!isVisible) {
       if (committedValRef.current !== safeTarget) {
         pendingFromHiddenRef.current = true;
@@ -147,7 +133,6 @@ export const OdometerBalance = memo(function OdometerBalance({
       setIsScrolling(true);
       onCounterStartRef.current?.(diff, isSameAccount);
 
-      // Trigger subtle directional glow/scale pulse on same-account balance updates without remounting drums
       if (isSameAccount) {
         if (pulseTimerRef.current !== null) {
           window.clearTimeout(pulseTimerRef.current);
@@ -164,7 +149,6 @@ export const OdometerBalance = memo(function OdometerBalance({
         }, 820);
       }
 
-      // Snap initial drum poses right before frame 1 so entering/changing columns start at exact origin
       for (const plan of plans) {
         const stripEl = stripElRefs.current[plan.place];
         if (stripEl) {
@@ -275,7 +259,6 @@ export const OdometerBalance = memo(function OdometerBalance({
         launchScroll();
       }, 160);
     } else {
-      // Wait 1 paint frame if renderedPlaces expanded so new column refs are mounted
       rafRef.current = window.requestAnimationFrame(() => {
         launchScroll();
       });

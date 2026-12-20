@@ -20,8 +20,6 @@ pub struct CapturedCreditReviewPayload {
     pub dedup_key: String,
 }
 
-/// Queues a non-allowlisted captured credit notification for explicit user review in `chat_items`.
-/// Creating one with an existing `dedup_key` (in any status) is an idempotent no-op returning `Ok(None)`.
 pub fn enqueue_captured_credit_review(
     conn: &Connection,
     amount_tiyin: i64,
@@ -98,8 +96,6 @@ pub fn enqueue_captured_credit_review(
     }))
 }
 
-/// Accepts a queued `CAPTURED_CREDIT_REVIEW` item: records the incoming transfer (deduped)
-/// and marks the item `ACTED`. Calling again on an already `ACTED`/`DISMISSED` item is a no-op.
 pub fn accept_captured_credit(
     conn: &mut Connection,
     chat_item_id: &str,
@@ -152,7 +148,6 @@ pub fn accept_captured_credit(
     Ok(receipt)
 }
 
-/// Dismisses a queued `CAPTURED_CREDIT_REVIEW` item without writing to the ledger.
 pub fn dismiss_captured_credit(conn: &Connection, chat_item_id: &str) -> Result<bool, CoreError> {
     let updated = conn.execute(
         "UPDATE chat_items SET status = 'DISMISSED'
@@ -162,8 +157,6 @@ pub fn dismiss_captured_credit(conn: &Connection, chat_item_id: &str) -> Result<
     Ok(updated > 0)
 }
 
-/// Вычисляет timestamp (UTC секунд) следующей даты оплаты по дню месяца (`due_day_of_month` 1..=31).
-/// Если день месяца больше числа дней в месяце (например, 31-е в феврале), берётся последний день месяца (28 или 29) (F5.1).
 pub fn compute_next_due_at(
     due_day_of_month: i32,
     now_ts: i64,
@@ -362,9 +355,6 @@ pub fn get_active_chat_feed(conn: &Connection, now_ts: i64) -> Result<Vec<ChatIt
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
-/// Явно возвращает в статус `ACTIVE` карточки чата (`ACTED`), чей связанный `pending_tx`
-/// был отменён (`CANCELLED`), истёк (`EXPIRED`) или просрочен по `expires_at` без исполнения.
-/// Карточки со статусом транзакции `EXECUTED` или `IN_FLIGHT` не затрагиваются.
 pub fn reactivate_unexecuted_chat_items(
     conn: &Connection,
     now_ts: i64,
@@ -397,7 +387,6 @@ pub fn reactivate_unexecuted_chat_items(
     Ok(reactivated)
 }
 
-/// Переводит внутренний код категории в читаемое русское название для карточек чата (п. 4f).
 pub fn category_name_ru(category_code: &str) -> &'static str {
     match category_code {
         "TAXI" => "Такси",
@@ -414,22 +403,15 @@ pub fn category_name_ru(category_code: &str) -> &'static str {
     }
 }
 
-/// Проверяет детерминированные триггеры:
-/// 1. Приближение срока оплаты регулярного счёта (`BILL_DUE_SOON`) -> создаёт карточку в чате БЕЗ `PendingTransaction`
-///    (`PendingTransaction` создаётся только при нажатии пользователем кнопки «Оплатить», F0.5).
-/// 2. Аномалия расходов в категории (`SPEND_ANOMALY`) с проверкой минимума истории и суммы и русским названием категории.
 pub fn evaluate_deterministic_triggers(
     conn: &Connection,
     limits: &EngineLimitsConfig,
     _default_card_id: &str,
     now_ts: i64,
 ) -> Result<Vec<ChatItem>, CoreError> {
-    // Сначала возвращаем в ACTIVE карточки с отменёнными/просроченными pending_tx,
-    // чтобы не плодить дублирующие напоминания для тех же счетов.
     reactivate_unexecuted_chat_items(conn, now_ts)?;
     let mut created_items = Vec::new();
 
-    // Предзагрузка подавленных триггеров и активных карточек (без N+1 запросов в циклах)
     let mut suppressed_bills: HashSet<String> = HashSet::new();
     let mut suppressed_anomalies: HashSet<String> = HashSet::new();
     {
@@ -484,7 +466,6 @@ pub fn evaluate_deterministic_triggers(
         }
     }
 
-    // --- 1. Регулярные платежи (BILL_DUE_SOON) ---
     let bill_window_secs = limits.bill_due_soon_days.max(0).saturating_mul(86_400);
     let horizon_ts = now_ts + bill_window_secs;
     let mut bill_stmt = conn.prepare(
@@ -575,7 +556,6 @@ pub fn evaluate_deterministic_triggers(
         });
     }
 
-    // --- 2. Аномалии расходов по категориям (SPEND_ANOMALY) в часовом поясе limits.tz_offset_secs ---
     let tz = FixedOffset::east_opt(limits.tz_offset_secs)
         .unwrap_or_else(|| FixedOffset::east_opt(18_000).unwrap());
     let now_dt = Utc
@@ -725,14 +705,12 @@ pub fn handle_chat_card_action(
                     .ok();
 
                 if let Some(existing) = existing_opt {
-                    // Повторный PayNow по уже исполненной или активной в полёте транзакции не должен создавать дубль
                     if existing.status == "EXECUTED" || existing.status == "IN_FLIGHT" {
                         return Err(CoreError::PendingTxInvalidStatus {
                             current_status: existing.status,
                         });
                     }
 
-                    // Повторный PayNow при живом pending возвращает его; при истёкшем помечает EXPIRED и создаёт новый (F0.5, T0.5c)
                     if existing.status == "AWAITING_CONFIRMATION" && now_ts <= existing.expires_at {
                         return Ok(ChatActionOutcome::PaymentReady {
                             pending_tx: existing,
@@ -886,7 +864,6 @@ mod tests {
             EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
         let now_ts = 1_735_000_000i64;
 
-        // Invalid due day / empty title / empty token rejected
         assert!(matches!(
             add_recurring_bill_with_display(db.conn(), "Свет", "UTILITIES", "Свет", "tok_1", 10_000, 0, now_ts),
             Err(CoreError::ConfigError { .. })
@@ -945,7 +922,6 @@ mod tests {
         let secret = [0x81u8; 32];
         let spki = derive_spki_for_secret(&secret).unwrap();
         register_confirmation_public_key(db.conn(), &spki).unwrap();
-        // Счёт выше лимита подтверждается только ключом биометрического слота.
         register_biometric_confirmation_pubkey_hex(db.conn(), &hex::encode(&spki)).unwrap();
         let sig = sign_p256_sha256_der(&secret, pending_tx.payload_hash.as_bytes()).unwrap();
         let rail = MockLedgerRail::new(0);
@@ -962,7 +938,6 @@ mod tests {
         )
         .unwrap();
 
-        // Clicking PayNow again on an already-EXECUTED chat card must fail instead of creating a duplicate payment
         let dup = handle_chat_card_action(
             db.conn(),
             &cfg.limits,
@@ -983,7 +958,6 @@ mod tests {
         let db =
             EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
 
-        // 2026-10-31 20:00:00 UTC == 2026-11-01 01:00:00 UTC+5 (Tashkent -> November!)
         let ts_nov_tashkent = Utc.with_ymd_and_hms(2026, 10, 31, 20, 0, 0).unwrap().timestamp();
         let ts_oct = Utc.with_ymd_and_hms(2026, 10, 10, 12, 0, 0).unwrap().timestamp();
         let ts_sep = Utc.with_ymd_and_hms(2026, 9, 10, 12, 0, 0).unwrap().timestamp();
@@ -1041,7 +1015,6 @@ mod tests {
         assert_eq!(items.len(), 1);
         let chat_id = items[0].id.clone();
 
-        // Click PayNow -> creates pending_tx; while AWAITING_CONFIRMATION within TTL, no duplicate bill card is created
         let ChatActionOutcome::PaymentReady { pending_tx: p1 } = handle_chat_card_action(
             db.conn(),
             &cfg.limits,
@@ -1057,7 +1030,6 @@ mod tests {
             evaluate_deterministic_triggers(db.conn(), &cfg.limits, &card.id, now_ts + 10).unwrap();
         assert!(dup_during_pending.is_empty());
 
-        // Cancel pending_tx -> linked chat card returns to ACTIVE and resurfaces in feed
         crate::tx_pipeline::cancel_pending_tx(db.conn(), &p1.id).unwrap();
         let feed_after_cancel = get_active_chat_feed(db.conn(), now_ts + 11).unwrap();
         assert_eq!(feed_after_cancel.len(), 1);
@@ -1065,7 +1037,6 @@ mod tests {
         assert_eq!(feed_after_cancel[0].status, "ACTIVE");
         assert!(feed_after_cancel[0].pending_tx_id.is_none());
 
-        // Click PayNow again, then let it expire without cancelling -> feed & reactivate recover it cleanly
         let ChatActionOutcome::PaymentReady { pending_tx: p2 } = handle_chat_card_action(
             db.conn(),
             &cfg.limits,
@@ -1106,7 +1077,6 @@ mod tests {
         )
         .unwrap();
 
-        // Enqueue twice with the same dedup_key -> second is a no-op
         let first = enqueue_captured_credit_review(
             db.conn(),
             250_000,
@@ -1133,14 +1103,12 @@ mod tests {
         .unwrap();
         assert!(dup.is_none(), "duplicate dedup_key must be a no-op");
 
-        // Before accept, balance is untouched
         let bal_before: i64 = db
             .conn()
             .query_row("SELECT balance_tiyin FROM cards WHERE id = ?1", params![card.id], |r| r.get(0))
             .unwrap();
         assert_eq!(bal_before, 1_000_000);
 
-        // Accept once -> credits once and marks ACTED; second accept is idempotent no-op
         let receipt = accept_captured_credit(db.conn_mut(), &first.id, 1_730_000_200)
             .unwrap()
             .expect("first accept records receipt");
@@ -1155,7 +1123,6 @@ mod tests {
         let second_accept = accept_captured_credit(db.conn_mut(), &first.id, 1_730_000_210).unwrap();
         assert!(second_accept.is_none());
 
-        // Second item dismissed -> marks DISMISSED without ledger write
         let second_item = enqueue_captured_credit_review(
             db.conn(),
             500_000,

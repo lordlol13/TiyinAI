@@ -1,6 +1,3 @@
-//! Модуль прозрачности и приватности (F6.8, I-10):
-//! журнал сетевых обращений (`network_log`), реестр локальных моделей (`models`) и полное удаление данных (`wipe_all_data`).
-
 use crate::error::CoreError;
 use crate::types::{ModelKind, ModelRecord, NetworkEvent};
 use rusqlite::{params, Connection};
@@ -98,9 +95,6 @@ pub fn delete_all_models(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Полностью очищает все пользовательские данные из всех таблиц SQLCipher в транзакции,
-/// сохраняя `schema_version` и зарегистрированные публичные ключи подтверждения
-/// (`confirmation_pubkey_der_hex`, `confirmation_bio_pubkey_der_hex`).
 pub fn wipe_all_data(conn: &Connection) -> Result<(), CoreError> {
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(
@@ -119,7 +113,6 @@ pub fn wipe_all_data(conn: &Connection) -> Result<(), CoreError> {
          DELETE FROM speaker_profile;
          DELETE FROM app_meta WHERE key NOT IN ('schema_version', 'confirmation_pubkey_der_hex', 'confirmation_bio_pubkey_der_hex');",
     )?;
-    // Очищаем экспериментальные таблицы независимо от флага сборки, если БД ранее открывалась с `--features experimental`.
     for exp_table in ["scanned_bills", "investment_positions", "savings_goals"] {
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
@@ -132,7 +125,6 @@ pub fn wipe_all_data(conn: &Connection) -> Result<(), CoreError> {
     }
     tx.commit()?;
 
-    // Перезаписываем освобождённые страницы и сжимаем файл БД вне транзакции (вместе с PRAGMA secure_delete = ON).
     let is_file_backed = conn
         .query_row("PRAGMA database_list;", [], |r| r.get::<_, String>(2))
         .map(|path| !path.is_empty())
@@ -140,7 +132,6 @@ pub fn wipe_all_data(conn: &Connection) -> Result<(), CoreError> {
     if is_file_backed {
         conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
     } else {
-        // Для `:memory:` БД выполняем VACUUM безопасно без ошибки при ограничениях среды.
         let _ = conn.execute_batch("VACUUM;");
     }
 

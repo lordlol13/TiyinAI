@@ -23,24 +23,23 @@ const FOV_DEG = 36;
 const HALF_T = CARD_T / 2;
 
 const IOS_DOCKED_TOP_R = 0.2;
-const IOS_DOCKED_BOTTOM_R = (49 / 402) * CARD_W; // ~0.4174 matching iPhone 17 49px inner OLED corner
+const IOS_DOCKED_BOTTOM_R = (49 / 402) * CARD_W;
 const ANDROID_DOCKED_TOP_R = 0.18;
-const ANDROID_DOCKED_BOTTOM_R = (32 / 412) * CARD_W; // ~0.2659 matching Android 32px inner screen corner
+const ANDROID_DOCKED_BOTTOM_R = (32 / 412) * CARD_W;
 const LIFTED_CORNER_R = 0.16;
 
 const INITIAL_DELAY_MS = 180;
 const LIFT_PULL_Z = -0.45;
-const LIFT_SCALE = 0.925; // Combines with z=-0.45 for crisp ~89% screen width with symmetric side margins
+const LIFT_SCALE = 0.925;
 const FLIP_ANTICIPATION_MS = 60;
-const FLIP_ANTICIPATION_RAD = (6 * Math.PI) / 180; // Crisp 6-degree wrist-flick anticipation
+const FLIP_ANTICIPATION_RAD = (6 * Math.PI) / 180;
 const FLIP_LIFT_Y = 0.22;
 const FLIP_PULL_Z = -0.34;
-const MAX_PARALLAX_RAD = (5 * Math.PI) / 180; // Smooth +-5 deg pointer/finger parallax while lifted
+const MAX_PARALLAX_RAD = (5 * Math.PI) / 180;
 const STAGE1_PULSE_DURATION_MS = 320;
 const DOCKED_COIN_DIAMETER_PX = 44;
 const PIN_HERO_COIN_DIAMETER_PX = 156;
 
-// Clean Coin-Only Flip Launch (~0.95s)
 const LAUNCH_FLIP_END_SEC = 0.52;
 const LAUNCH_CARD_RISE_SEC = 0.68;
 const LAUNCH_HEADER_READY_SEC = 0.72;
@@ -67,9 +66,6 @@ function easeInOutCubic(u: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-/**
- * Exact zero-allocation cubic-bezier(x1, y1, x2, y2) evaluator via 7-step binary search.
- */
 function evalCubicBezier(x1: number, y1: number, x2: number, y2: number, u: number): number {
   if (u <= 0) return 0;
   if (u >= 1) return 1;
@@ -144,9 +140,6 @@ function createCalibratedStudioEnvironment(renderer: THREE.WebGLRenderer): THREE
   return envRT;
 }
 
-/**
- * Soft upward drop shadow hugging the docked card's rounded top edge.
- */
 function createTopEdgeShadowTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 128;
@@ -192,9 +185,6 @@ function createTopEdgeShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Soft radial-layered grounded contact shadow texture rendered dynamically behind the lifted/flipping card.
- */
 function createFloatingCardShadowTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 360;
@@ -242,9 +232,6 @@ function createFloatingCardShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * Whisper-soft circular elevation shadow behind the 1 Tiyin brass coin on the pure white stage.
- */
 function createCoinShadowTexture(): THREE.CanvasTexture {
   const s = 128;
   const c = document.createElement('canvas');
@@ -452,22 +439,18 @@ export const DockedCardScene3D = memo(
       rimLeftLight.position.set(-4.6, 3.0, 2.2);
       scene.add(rimLeftLight);
 
-      // Velocity-linked dynamic entrance glint & Beat-2 coin brass shimmer
       const sweepLight = new THREE.DirectionalLight(0xfff4d4, 0.0);
       sweepLight.position.set(-4.6, -1.8, 4.8);
       scene.add(sweepLight);
 
-      // Reactive Stage-1 logo pulse & Stage-2 diagonal bank-wave studio rim light
       const waveRimLight = new THREE.DirectionalLight(0xffffff, 0.0);
       waveRimLight.position.set(-3.0, 2.4, 3.6);
       scene.add(waveRimLight);
 
-      // Step 3 Voice Mode: dedicated warm champagne-gold specular rim light sweeping across brass relief
       const voiceRimLight = new THREE.DirectionalLight(0xffe6a6, 0.0);
       voiceRimLight.position.set(-2.6, 1.8, 3.6);
       scene.add(voiceRimLight);
 
-      // Lean 60 FPS pool with 2048x512 mipmapped Retina glyph atlases + morphable card corners
       const pool = createCardSharedPool(renderer, isSoftwareGl, {
         topCornerRadius: curDockedTopR,
         bottomCornerRadius: curDockedBottomR,
@@ -477,11 +460,9 @@ export const DockedCardScene3D = memo(
       });
       pool.prewarmBanks();
 
-      // Active Add-Card Progressive Rig
       const cardRig: ProgressiveCardRig = createProgressiveCardRig(pool);
       scene.add(cardRig.group);
 
-      // Hero & Docked 1 Tiyin Brass Coin + Soft Contact Shadow (Coin-Only Flip Launch -> 44px Header Badge -> Step 3 Voice Hero)
       const tiyinCoin = createTiyinCoin3D(renderer, isSoftwareGl);
       scene.add(tiyinCoin.group);
 
@@ -498,7 +479,6 @@ export const DockedCardScene3D = memo(
       coinShadowMesh.renderOrder = 1;
       scene.add(coinShadowMesh);
 
-      // Subtle docked top-edge shadow attached to card back
       const topShadowTex = createTopEdgeShadowTexture();
       renderer.initTexture(topShadowTex);
       const topShadowGeo = new THREE.PlaneGeometry(CARD_W, 0.4);
@@ -514,7 +494,6 @@ export const DockedCardScene3D = memo(
       topShadowMesh.renderOrder = 0;
       cardRig.group.add(topShadowMesh);
 
-      // Dynamic grounded contact shadow in world space (stays flat against screen even as card flips 180 deg)
       const floatShadowTex = createFloatingCardShadowTexture();
       renderer.initTexture(floatShadowTex);
       const floatShadowGeo = new THREE.PlaneGeometry(CARD_W * 1.32, CARD_H * 1.44);
@@ -531,7 +510,6 @@ export const DockedCardScene3D = memo(
       floatShadowMesh.visible = false;
       scene.add(floatShadowMesh);
 
-      // Exact edge-to-edge screen framing updated on mount, resize, & OS switch
       let visibleHeight = 7.589;
       let baseCamZ = 11.7;
       let dockedY = -visibleHeight / 2 + CARD_H / 2;
@@ -552,7 +530,6 @@ export const DockedCardScene3D = memo(
 
       let compactHeader = false;
 
-      // Exact top-center header badge world coordinates & ~44px diameter scale for the 1 Tiyin coin
       const computeDockedCoinPose = (kbOpen: boolean) => {
         const compactShift = compactHeader ? 6 : 0;
         const topCenterPx =
@@ -563,7 +540,6 @@ export const DockedCardScene3D = memo(
         return { y, scale };
       };
 
-      // ===== Card Damped Harmonic Springs (Zero React Re-renders, Full Velocity Carry-Over) =====
       const ySpring = createSpring(0, 0);
       const zSpring = createSpring(0, 0);
       const scaleSpring = createSpring(1, 0);
@@ -573,18 +549,15 @@ export const DockedCardScene3D = memo(
       const cornerMorphSpring = createSpring(0, 0);
       const flipHopSpring = createSpring(0, 0);
 
-      // Secondary impulse springs (directional keystroke ripple + Stage-1 / Stage-2 energy)
       const impulseZSpring = createSpring(0, 0);
       const impulseRotXSpring = createSpring(0, 0);
       const impulseRotYSpring = createSpring(0, 0);
       const impulseRotZSpring = createSpring(0, 0);
 
-      // Smooth pointer / finger parallax tilt springs (+-5 deg while lifted above keypad)
       const parallaxXSpring = createSpring(0, 0);
       const parallaxYSpring = createSpring(0, 0);
       const pointerTarget = { x: 0, y: 0 };
 
-      // ===== 1 Tiyin Coin Springs (Coin-Only Flip Launch -> 44px Header Badge -> Step 3 Voice Hero) =====
       const coinYSpring = createSpring(0, 0);
       const coinZSpring = createSpring(HALF_T, 0);
       const coinScaleSpring = createSpring(0.45, 0);
@@ -701,7 +674,6 @@ export const DockedCardScene3D = memo(
         coinLaunch.flipped = false;
         container.dataset.coinFlipped = '0';
 
-        // Frame 0: Hero coin at lower-center ready to launch upward with 2 crisp 3D flips
         snapSpring(coinYSpring, -0.35, 0);
         snapSpring(coinZSpring, 0.52, 0);
         snapSpring(coinScaleSpring, 0.45, 0);
@@ -802,7 +774,6 @@ export const DockedCardScene3D = memo(
       const resizeObserver = new ResizeObserver(updateFraming);
       resizeObserver.observe(container);
 
-      // Smooth Pointer / Finger Parallax Listener (non-blocking, works cleanly over input hit zones)
       const handlePointerMove = (e: PointerEvent) => {
         const r = containerRect;
         if (r.width <= 1 || r.height <= 1) return;
@@ -1019,7 +990,6 @@ export const DockedCardScene3D = memo(
                 snapSpring(zSpring, -0.35, 0);
               }
             } else {
-              // Smooth spatial detachment: coin glides down into center hero, docked card glides offscreen in unison (~380ms)
               coinYSpring.velocity = Math.min(coinYSpring.velocity, -2.0);
               coinScaleSpring.velocity = Math.max(coinScaleSpring.velocity, 0.75);
               coinRotXSpring.velocity -= 0.75;
@@ -1073,7 +1043,6 @@ export const DockedCardScene3D = memo(
             snapSpring(voicePressSpring, 1.0, 0);
             return;
           }
-          // Tactile physical spring press-down & rebound: 1.0 -> 0.92 -> 1.04 -> 1.0
           snapSpring(voicePressSpring, 0.92, 1.38);
           coinZSpring.velocity -= 1.05;
           coinRotXSpring.velocity += 0.78;
@@ -1102,7 +1071,6 @@ export const DockedCardScene3D = memo(
           pinScratchState.active = active;
           container.dataset.pinScratchStage = active ? '1' : '0';
 
-          // Always clear transient stage flip & hollow states when entering or leaving Beat 4A
           pinScratchState.stageFlipActive = false;
           pinScratchState.stageFlipOnMid = null;
           pinScratchState.hollowActive = false;
@@ -1144,7 +1112,6 @@ export const DockedCardScene3D = memo(
         },
         triggerPinScratchRecoil: (dirX, dirY) => {
           if (!pinScratchState.active || reducedMotion) return;
-          // Tactile directional scrape nudge along the scratch trajectory
           coinRotYSpring.velocity += THREE.MathUtils.clamp(dirX, -1.5, 1.5) * 2.1;
           coinRotXSpring.velocity -= THREE.MathUtils.clamp(dirY, -1.5, 1.5) * 1.85;
           coinZSpring.velocity -= 0.55;
@@ -1154,7 +1121,6 @@ export const DockedCardScene3D = memo(
           if (!pinScratchState.active) return;
           pinScratchState.revealShine = 1.0;
           if (reducedMotion) return;
-          // Celebratory spring micro-hop (scale: 1.0 -> 1.08 -> 1.0) + crisp golden tilt glint
           snapSpring(voicePressSpring, 1.08, 0.25);
           coinHopSpring.velocity = Math.max(coinHopSpring.velocity + 0.95, 1.15);
           coinRotYSpring.velocity += 2.2;
@@ -1348,7 +1314,6 @@ export const DockedCardScene3D = memo(
           coinRotXSpring.velocity -= 1.35;
         },
         prepareHandoffToWallet: () => {
-          // Capture exact live world pose (locked front-facing) for zero-flicker handoff to WalletBackdropScene3D
           const liveRotY =
             Math.abs(cardRig.group.rotation.y) < 0.45 ? cardRig.group.rotation.y : 0;
           const handoffPose: CardHandoffPose = {
@@ -1364,14 +1329,12 @@ export const DockedCardScene3D = memo(
           motion.flipReleaseBoostPending = false;
           container.dataset.flipped = '0';
 
-          // Immediately hide & reset foreground active card offscreen below bottom bezel
           cardRig.group.visible = false;
           cardRig.resetToBlankStage0();
           cardRig.syncValues('', '', '', null, true);
           placeAtEntranceStartPose();
           setPhase('flying-to-wallet');
 
-          // Immediately flush one clear frame of the hidden active card so there is ZERO double-card overlap frame
           renderer.render(scene, camera);
 
           return handoffPose;
@@ -1537,7 +1500,6 @@ export const DockedCardScene3D = memo(
         const offscreenY = computeOffscreenY();
         const dockedCoinPose = computeDockedCoinPose(motion.keyboardOpen);
 
-        // ===== 0. Clean Coin-Only Flip Launch (~0.95s) & Docked 44px 1 Tiyin Header Badge =====
         camera.position.set(0, 0, baseCamZ);
         camera.lookAt(0, 0, 0);
 
@@ -1549,7 +1511,6 @@ export const DockedCardScene3D = memo(
           const e = coinLaunch.elapsedSec;
 
           if (e < LAUNCH_FLIP_END_SEC) {
-            // 0.00s -> 0.52s: Hero 1 Tiyin coin launches upward from center doing 2 crisp 3D flips
             const u = e / LAUNCH_FLIP_END_SEC;
             const flipEase = easeOutQuart(u);
             const arcY = -0.35 + Math.sin(Math.PI * Math.pow(u, 0.78)) * 0.92 + u * 0.43;
@@ -1561,7 +1522,6 @@ export const DockedCardScene3D = memo(
             snapSpring(coinYSpring, arcY, 0);
             snapSpring(coinZSpring, 0.52 + Math.sin(Math.PI * u) * 0.34, 0);
             snapSpring(coinScaleSpring, targetSc, 0);
-            // 2 full crisp flips (-4*PI -> 0) clearly showcasing the Uzbekistan State Emblem reverse before snapping onto 1 TIYIN 1994
             snapSpring(coinRotXSpring, THREE.MathUtils.lerp(-4 * Math.PI, 0, flipEase), 0);
             snapSpring(
               coinRotYSpring,
@@ -1594,10 +1554,8 @@ export const DockedCardScene3D = memo(
           }
         }
 
-        // ===== Step 3 Living 3D 1 Tiyin Hero Coin Physics, Orbiting Gold Key Light & Screen Anchor =====
         const ampTarget = voiceState.active && voiceState.listening ? voiceState.targetAmp : 0;
         stepSpring(voiceAmpSpring, ampTarget, 230, 18.5, dt);
-        // Tactile press dip (0.92) rebounds cleanly through ~1.04 back to 1.0 so QUIET stays 1.01-1.03 while LOUD punches 1.04-1.13
         stepSpring(voicePressSpring, 1.0, 260, 15.5, dt);
         const smoothVoiceAmp = THREE.MathUtils.clamp(voiceAmpSpring.value, 0, 1);
         voiceState.speechPhase += dt * (voiceState.listening ? 2.6 + smoothVoiceAmp * 6.8 : 1.15);
@@ -1605,7 +1563,6 @@ export const DockedCardScene3D = memo(
         voiceState.peakFlare = Math.max(0, voiceState.peakFlare - dt * 2.8);
         pinScratchState.revealShine = Math.max(0, pinScratchState.revealShine - dt * 2.1);
 
-        // Beat 4A transient choreography overrides (180-deg Stage 1->2 Y-flip & 1100ms Mechanical Iris Vault Drop)
         const worldPerPxNow = visibleHeight / Math.max(1, containerHeightPx);
         const pinZConst = 0.24;
         const pinPerspRatio = Math.max(0.5, (baseCamZ - pinZConst) / Math.max(0.5, baseCamZ));
@@ -1662,7 +1619,6 @@ export const DockedCardScene3D = memo(
             pinScratchState.stageFlipTurns * Math.PI;
 
           if (eMs < 220) {
-            // Beat 1 (0ms -> 220ms): Crisp +-7px damped coin shudder + 8 iris blades twist open (200ms cubic-bezier(0.22, 1, 0.36, 1))
             if (!pinScratchState.hollowOpenSoundFired) {
               pinScratchState.hollowOpenSoundFired = true;
               leatherFoley.playIrisOpen();
@@ -1677,7 +1633,6 @@ export const DockedCardScene3D = memo(
             irisOpen = evalCubicBezier(0.22, 1, 0.36, 1, uOpen);
             irisClipActive = false;
           } else if (eMs < 620) {
-            // Beat 2 (220ms -> 620ms): Strict circular iris clip mask + heavy 3D tumble deep into the dark obsidian pit
             irisOpen = 1;
             irisClipActive = true;
 
@@ -1687,20 +1642,17 @@ export const DockedCardScene3D = memo(
             }
 
             const u2 = (eMs - 220) / 400;
-            const gravityEase = Math.pow(u2, 2.15); // Heavy ease-in gravitational acceleration into depth
+            const gravityEase = Math.pow(u2, 2.15);
             const tumbleEase = Math.pow(u2, 1.32);
 
-            // Sharp 3D tumble: rotX: 0 -> +65 deg, rotY: 0 -> -45 deg, rotZ: 0 -> +28 deg
             pinOverrideRotX = tumbleEase * ((65 * Math.PI) / 180);
             pinOverrideRotY = baseRotY - tumbleEase * ((45 * Math.PI) / 180);
             pinExtraRotZ = tumbleEase * ((28 * Math.PI) / 180);
 
-            // Accelerate deep into shadowed vault: scale 1.0 -> 0.36, slight downward Y-drift +22px, Z retreat
             pinScaleMult = THREE.MathUtils.lerp(1.0, 0.36, gravityEase);
             pinOffsetYWorld = -22 * worldPerPxNow * pinPerspRatio * gravityEase;
             pinOffsetZWorld = -0.52 * gravityEase;
 
-            // Progressively darken (brightness 1.0 -> 0.12) & fade out (opacity 1.0 -> 0.0) into the void
             pinBrightness = THREE.MathUtils.lerp(1.0, 0.12, Math.pow(u2, 1.15));
             pinDarken = 1 - pinBrightness;
             pinOpacity =
@@ -1712,7 +1664,6 @@ export const DockedCardScene3D = memo(
               pinCoinHidden = true;
             }
           } else if (eMs < 820) {
-            // Beat 3 (620ms -> 820ms): 8 mechanical blades twist rapidly inward & snap shut (180ms cubic-bezier(0.32, 0, 0.2, 1))
             pinCoinHidden = true;
             pinOpacity = 0;
             irisClipActive = false;
@@ -1733,7 +1684,6 @@ export const DockedCardScene3D = memo(
               resetCb?.();
             }
           } else {
-            // Beat 4 (820ms -> 1100ms): Iris sealed into pure #FAFAFC white; fresh silver-coated coin ejects smoothly
             irisOpen = 0;
             irisClipActive = false;
 
@@ -1751,7 +1701,6 @@ export const DockedCardScene3D = memo(
               snapSpring(coinYSpring, ejectStartY, 1.55);
               snapSpring(coinZSpring, pinZConst - 0.1, 1.25);
               snapSpring(coinScaleSpring, pinHeroScaleNow, 0);
-              // Dimensionless spring overshoot: 0.74 -> ~1.05 -> 1.0 regardless of viewport scale
               snapSpring(voicePressSpring, 0.74, 0.55);
               snapSpring(coinRotXSpring, (20 * Math.PI) / 180, -1.25);
               snapSpring(
@@ -1781,7 +1730,6 @@ export const DockedCardScene3D = memo(
           const pinHeroY = pinHeroYNow;
           const pinHeroScale = pinHeroScaleNow;
 
-          // QUIET (<0.30): 1.01..1.03 calm; MID (0.30..0.55): 1.03..1.04; LOUD (>=0.55): 1.04..1.13 crisp punch
           let dynamicVoiceScale = 1.0;
           if (voiceState.active && (voiceState.listening || smoothVoiceAmp > 0.005)) {
             if (smoothVoiceAmp < 0.3) {
@@ -1843,7 +1791,6 @@ export const DockedCardScene3D = memo(
           stepSpring(coinHopSpring, 0, 220, 16, dt);
         }
 
-        // Subtle living idle breathing tilt (very gentle during PIN scratch so foil stays flush)
         const suppressPinIdle = pinScratchState.hollowActive || pinScratchState.stageFlipActive;
         const coinAmbientY =
           coinLaunch.dockStarted && !reducedMotion && !suppressPinIdle
@@ -1856,7 +1803,6 @@ export const DockedCardScene3D = memo(
               (voiceState.active ? 0.052 : pinScratchState.active ? 0.014 : 0.03)
             : 0;
 
-        // Responsive 3D tilt: barely perceptible in QUIET, crisp kinetic tilt in LOUD
         const tiltDrive = smoothVoiceAmp < 0.3 ? smoothVoiceAmp * 0.28 : smoothVoiceAmp * 1.15;
         const voiceTiltX =
           voiceState.active && !reducedMotion
@@ -1916,7 +1862,6 @@ export const DockedCardScene3D = memo(
               ? 0.42
               : 0.68) * Math.max(0, 1 - irisOpen * 3.0);
 
-        // Project exact live 3D coin center, rim radius, tumble foreshortening & mechanical iris aperture into shared anchor
         const anchorRef = coinAnchorPropRef.current;
         if (anchorRef && lastCanvasW > 0 && lastCanvasH > 0) {
           if (isHeroCoinActive) {
@@ -1937,7 +1882,6 @@ export const DockedCardScene3D = memo(
               ? Math.max(0.06, Math.abs(Math.cos(finalCoinRotX)))
               : 1;
             anchorRef.current.rotZ = pinScratchState.active ? coinFlipRoll : 0;
-            // Keep 2D silver foil crisp on flat/slight tilt; softly fade out past steep 52-deg tumble so 3D brass edge gleams cleanly
             anchorRef.current.foilAlpha = pinScratchState.active
               ? THREE.MathUtils.clamp(1 - (Math.abs(finalCoinRotX) - 0.88) / 0.36, 0, 1)
               : 1;
@@ -1947,12 +1891,11 @@ export const DockedCardScene3D = memo(
             anchorRef.current.valid = true;
 
             if (pinScratchState.active && irisOpen > 0.002) {
-              // Center mechanical iris aperture (~184px outer housing, ~176px open vault pit) cleanly behind the hero coin
               _projCenter.set(0, pinHeroYNow, pinZConst).project(camera);
               const iCx = (_projCenter.x * 0.5 + 0.5) * lastCanvasW;
               const iCy = (-_projCenter.y * 0.5 + 0.5) * lastCanvasH;
-              const baseOuterR = 92; // 184px circular aperture container
-              const baseMaxInnerR = 88; // 176px deep circular obsidian vault pit
+              const baseOuterR = 92;
+              const baseMaxInnerR = 88;
               anchorRef.current.irisCx = iCx;
               anchorRef.current.irisCy = iCy;
               anchorRef.current.irisOuterR = baseOuterR;
@@ -1977,7 +1920,6 @@ export const DockedCardScene3D = memo(
           }
         }
 
-        // Warm orbiting champagne-gold rim light tuned cleanly for Step 3 Voice & Beat 4A Scratch Reveal
         if (voiceState.active) {
           const orbitAngle = tSec * (voiceState.listening ? 1.8 : 0.72) + voiceState.speechPhase * 0.35;
           const orbitRadius = 3.5;
@@ -2020,7 +1962,6 @@ export const DockedCardScene3D = memo(
           rimLeftLight.intensity = 0.42;
         }
 
-        // ===== 1. Update Active Editable Card Spring Targets =====
         const inFlipAnticipation =
           motion.flipAnticipationEndMs > 0 && now < motion.flipAnticipationEndMs;
         if (motion.flipAnticipationEndMs > 0 && now >= motion.flipAnticipationEndMs) {
@@ -2194,7 +2135,6 @@ export const DockedCardScene3D = memo(
           }
         }
 
-        // ===== 2. Secondary Springs (Flip Hop, Directional Keystroke & Reveal Energy, Parallax) =====
         stepSpring(flipHopSpring, 0, 165, 15, dt);
         stepSpring(impulseZSpring, 0, 330, 22, dt);
         stepSpring(impulseRotXSpring, 0, 240, 17, dt);
@@ -2254,7 +2194,6 @@ export const DockedCardScene3D = memo(
         cardRig.group.rotation.set(finalRotX, finalRotY, finalRotZ);
         cardRig.group.scale.set(finalScale, finalScale, 1);
 
-        // ===== 3. Zero-Allocation Smooth Corner Morphing (iOS 49px <-> Android 32px <-> 0.16 Lifted) =====
         const targetDockedTopR =
           activePlatform === 'ios' ? IOS_DOCKED_TOP_R : ANDROID_DOCKED_TOP_R;
         const targetDockedBottomR =
@@ -2276,7 +2215,6 @@ export const DockedCardScene3D = memo(
         );
         pool.updateCornerRadii(activeTopR, activeBottomR);
 
-        // ===== 4. Dynamic Grounded Contact Shadow (Reacts Live to Z-Height, Hop & Tilt) =====
         const elevationNorm = THREE.MathUtils.clamp(
           (-finalZ) / 0.48 + Math.max(0, flipHopSpring.value) * 2.4,
           0,
@@ -2323,7 +2261,6 @@ export const DockedCardScene3D = memo(
           );
         }
 
-        // ===== 5. Reactive Studio Lighting (Splash Coin Glint + Velocity Glint + Stage-1/Stage-2 Rim) =====
         sweepLight.intensity = sweepIntensity;
         if (sweepIntensity > 0.005) {
           sweepLight.position.set(
