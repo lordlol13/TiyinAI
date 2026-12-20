@@ -1,7 +1,9 @@
 package uz.tingeai.argon
 
+import android.app.Activity
 import android.app.Application
 import android.app.Notification
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,8 +12,10 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.ResolveInfo
+import android.os.Looper
 import android.os.UserHandle
 import android.service.notification.StatusBarNotification
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
@@ -323,6 +327,55 @@ class SmartHandoffRobolectricTests {
         } finally {
             ArgonNotificationListenerService.testCoreProviderOverride = null
         }
+        }
+    }
+
+    @Test
+    fun clipboardAutoClearsAfter60SecondsOnlyIfStillHoldingOurClip() {
+        val app = RuntimeEnvironment.getApplication()
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        PaymentHandoffLauncher.resetClipboardHygieneForTest()
+        try {
+            assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "8600 4900 1234 5674"))
+            assertEquals("8600 4900 1234 5674", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+            // Still present at 59s
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(59))
+            assertEquals("8600 4900 1234 5674", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+            // Cleared at 60s
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+            assertFalse(clipboard.hasPrimaryClip())
+
+            // If user replaced clipboard before 60s, do NOT clear user's clip
+            assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "9860 3500 0000 0009"))
+            clipboard.setPrimaryClip(ClipData.newPlainText("user", "unrelated user text"))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(65))
+            assertEquals("unrelated user text", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        } finally {
+            PaymentHandoffLauncher.resetClipboardHygieneForTest()
+        }
+    }
+
+    @Test
+    fun clipboardClearsOnNextAppResumeOnlyIfStillHoldingOurClip() {
+        val app = RuntimeEnvironment.getApplication()
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        PaymentHandoffLauncher.resetClipboardHygieneForTest()
+        try {
+            assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "4187 8000 0000 4911"))
+            val activityController = Robolectric.buildActivity(Activity::class.java).create().start().resume()
+            assertFalse("Clipboard must be cleared on next resume", clipboard.hasPrimaryClip())
+            activityController.pause().stop().destroy()
+
+            // Replaced clipboard must survive resume
+            assertTrue(PaymentHandoffLauncher.copySensitiveRecipientToClipboard(app, "4242 4242 4242 4242"))
+            clipboard.setPrimaryClip(ClipData.newPlainText("other", "keep me"))
+            val activityController2 = Robolectric.buildActivity(Activity::class.java).create().start().resume()
+            assertEquals("keep me", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            activityController2.pause().stop().destroy()
+        } finally {
+            PaymentHandoffLauncher.resetClipboardHygieneForTest()
         }
     }
 }

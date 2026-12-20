@@ -1,6 +1,7 @@
 package uz.tingeai.argon.payments
 
 import android.app.Activity
+import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
@@ -10,6 +11,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PersistableBundle
 import android.widget.Toast
 import uniffi.argon_core.ArgonCoreInterface
@@ -39,6 +43,10 @@ data class VerifiedBankApp(
 
 /**
  * Проверенный реестр банковских и платёжных приложений Узбекистана (Google Play package IDs).
+ *
+ * TODO(security): Добавить проверку SHA-256 подписи сертификатов (signing-certificate pinning) для
+ *  каждого банковского пакета перед запуском deep-link/intent, когда будут собраны эталонные
+ *  дайджесты официальных релизов из Google Play.
  */
 object VerifiedBankRegistry {
     val UZUM_BANK = VerifiedBankApp(
@@ -239,7 +247,16 @@ internal data class HandoffLaunchStep(
  */
 object PaymentHandoffLauncher {
 
+    const val CLIPBOARD_CLEAR_DELAY_MS = 60_000L
+
     private val CONFIRMED_STATUSES = setOf("IN_FLIGHT", "EXECUTED", "PENDING_HANDOFF")
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val clipboardLock = Any()
+    private var trackedClipboardValue: String? = null
+    private var pendingClearRunnable: Runnable? = null
+    private var registeredLifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
+    private var registeredApp: Application? = null
 
     fun expectedPackageName(rail: PaymentRailKind): String? {
         return VerifiedBankRegistry.forRailKind(rail)?.packageName
@@ -263,7 +280,9 @@ object PaymentHandoffLauncher {
 
     /**
      * Копирует номер карты или телефон получателя в системный буфер обмена с пометкой
-     * `ClipDescription.EXTRA_IS_SENSITIVE = true` на Android 13+ (API 33+).
+     * `ClipDescription.EXTRA_IS_SENSITIVE = true` на Android 13+ (API 33+) и планирует
+     * автоочистку через 60 с и при следующем `onResume` приложения (только если в буфере всё ещё
+     * остаётся наше значение).
      */
     fun copySensitiveRecipientToClipboard(
         context: Context,
@@ -272,7 +291,8 @@ object PaymentHandoffLauncher {
     ): Boolean {
         val cleanValue = recipientCardOrPhone.trim()
         if (cleanValue.isEmpty()) return false
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val appCtx = context.applicationContext ?: context
+        val clipboard = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return false
         val clip = ClipData.newPlainText(label, cleanValue).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -282,7 +302,86 @@ object PaymentHandoffLauncher {
             }
         }
         clipboard.setPrimaryClip(clip)
+        scheduleClipboardHygiene(appCtx, cleanValue)
         return true
+    }
+
+    private fun scheduleClipboardHygiene(appCtx: Context, copiedValue: String) {
+        synchronized(clipboardLock) {
+            cancelScheduledHygieneLocked()
+            trackedClipboardValue = copiedValue
+
+            val clearTask = Runnable {
+                clearClipboardIfOwned(appCtx)
+            }
+            pendingClearRunnable = clearTask
+            mainHandler.postDelayed(clearTask, CLIPBOARD_CLEAR_DELAY_MS)
+
+            val app = appCtx as? Application
+            if (app != null) {
+                val callbacks = object : Application.ActivityLifecycleCallbacks {
+                    override fun onActivityResumed(activity: Activity) {
+                        clearClipboardIfOwned(app)
+                    }
+
+                    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                    override fun onActivityStarted(activity: Activity) = Unit
+                    override fun onActivityPaused(activity: Activity) = Unit
+                    override fun onActivityStopped(activity: Activity) = Unit
+                    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                    override fun onActivityDestroyed(activity: Activity) = Unit
+                }
+                registeredApp = app
+                registeredLifecycleCallbacks = callbacks
+                app.registerActivityLifecycleCallbacks(callbacks)
+            }
+        }
+    }
+
+    private fun cancelScheduledHygieneLocked() {
+        pendingClearRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingClearRunnable = null
+        val cb = registeredLifecycleCallbacks
+        val app = registeredApp
+        if (cb != null && app != null) {
+            runCatching { app.unregisterActivityLifecycleCallbacks(cb) }
+        }
+        registeredLifecycleCallbacks = null
+        registeredApp = null
+    }
+
+    fun clearClipboardIfOwned(context: Context): Boolean {
+        val expected = synchronized(clipboardLock) {
+            val current = trackedClipboardValue
+            trackedClipboardValue = null
+            cancelScheduledHygieneLocked()
+            current
+        } ?: return false
+
+        val appCtx = context.applicationContext ?: context
+        val clipboard = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return false
+        val currentText = runCatching {
+            clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        }.getOrNull()
+
+        if (currentText != expected) {
+            return false
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            clipboard.clearPrimaryClip()
+        } else {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+        return true
+    }
+
+    internal fun resetClipboardHygieneForTest() {
+        synchronized(clipboardLock) {
+            trackedClipboardValue = null
+            cancelScheduledHygieneLocked()
+        }
     }
 
     internal fun isPhoneLikeRecipient(recipientCardOrPhone: String): Boolean {
