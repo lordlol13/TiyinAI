@@ -159,6 +159,10 @@ jobs:
         working-directory: ui/web
         run: npm test
 
+      - name: Run ui/web React flow tests
+        working-directory: ui/web
+        run: npm run test:ui
+
       - name: Build ui/web bundle
         working-directory: ui/web
         run: npm run build
