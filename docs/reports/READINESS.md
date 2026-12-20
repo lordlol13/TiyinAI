@@ -5,7 +5,9 @@ The Android wallet is a prototype. Use test data. The desktop wallet uses an in-
 ## Payment checks
 
 * A voice response in the Android assistant opens a review of the recipient and amount. A signature is still required. A missing speech recognizer leaves the ordinary payment controls available.
-* Above the configured limit of 100,000 UZS, Rust rejects a standard button signature even if the key is registered. The Android client uses the strong biometric prompt and its unlocked signature. Hardware-backed key provenance has not been independently attested.
+* Above the configured limit of 100,000 UZS, Rust accepts only a signature from the user-auth slot (biometric, or screen lock on Android 11+). A standard button signature, or an empty user-auth slot, returns `BiometricRequired` and leaves the balance unchanged. This was not enforced before commit `9e89874`; earlier versions of this report claimed it. Tests: `tx_pipeline::tests::dual_confirmation_pubkeys_coexist_and_both_verify_at_or_below_the_limit` and `above_limit_without_biometric_slot_fails_closed`. Hardware-backed key provenance has not been independently attested.
+* While the PIN lock is shown, it covers the wallet, consumes input and back presses, and the JS bridge answers `423` (`AppLockEnforcementTest`).
+* A transfer retried with the same `client_request_id` returns the original pending row or receipt, never a second transfer (`retried_transfer_attempt_reuses_the_pending_row_and_reports_the_original_receipt`). Notification-captured credits are recorded once per dedup key, across restarts (`captured_incoming_credit_is_recorded_once_per_raw_hash`). All-apps capture is off by default.
 * A local Qwen run proposed a transfer to Dad when asked only to transfer 5,000 UZS. The updated Tier 1 resolver checks original input against stored aliases before creating a pending transfer. The regression test checks that missing recipients, conflicting names and substring matches leave zero pending rows.
 * The Android app requests neither SMS nor contact permissions. The optional system speech recognizer can use a network service. For on-device speech, download GigaAM and use the local recording button.
 
@@ -13,13 +15,13 @@ The Android wallet is a prototype. Use test data. The desktop wallet uses an in-
 
 | Local check | Result |
 | --- | --- |
-| Rust workspace, no default features | 116 passed |
-| Rust workspace, experimental without default features | 120 passed |
+| Rust workspace, no default features | 119 passed (branch `fix/security-hardening`) |
+| Rust workspace, experimental without default features | 123 passed |
 | Clippy with warnings denied | Passed for both configurations |
-| Android debug unit tests | 65 passed |
-| Android debug lint | 0 errors, 8 warnings |
-| Release APK | 36,200,202 bytes, unsigned, payload verified |
-| Bundled ARM64 core SHA-256 | `c34f1e52a01eefcfbe87c6ef65e25df8a5d2ac971e70590cf4eec4f4b89163d5` |
+| Android debug unit tests | **Stale:** 65 passed at `f3e2762`; not re-run since (no Gradle/NDK on the machine that made later changes) |
+| Android debug lint | **Stale:** 0 errors, 8 warnings at `f3e2762` |
+| Release APK | **Stale:** 36,200,202 bytes at `f3e2762`. The Kotlin bindings now reference FFI functions this `.so` lacks; rebuild it before building an APK |
+| Bundled ARM64 core SHA-256 | **Stale:** `c34f1e52a01eefcfbe87c6ef65e25df8a5d2ac971e70590cf4eec4f4b89163d5` (pre-`9e89874` source) |
 
 The emulator reached PIN setup, the seeded wallet, the assistant and the speech chooser. After the APK update, all five force-stop/relaunch cycles restored the same demo balance. The checks polled for the wallet text and took 40, 73, 40, 28 and 21 seconds including ADB and UI inspection. Concurrent CPU workloads and ARM translation make these poor estimates of phone startup time. These were startup checks only.
 
