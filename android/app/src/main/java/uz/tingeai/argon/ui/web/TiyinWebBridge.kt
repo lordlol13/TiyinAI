@@ -82,6 +82,17 @@ private val SHORT_DAY_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd.MM", Locale.US)
 
 internal object TiyinWebAssets {
+    /** HTTP status the bridge answers with while the app lock covers the UI. */
+    const val HTTP_LOCKED: Int = 423
+
+    /**
+     * Returns [HTTP_LOCKED] when a bridge request must be refused because the app is locked, or
+     * `null` when it may be dispatched. No endpoint is reachable while locked: unlocking happens in
+     * the native PIN screen, never through the WebView.
+     */
+    fun lockGateStatus(locked: Boolean): Int? =
+        if (locked) HTTP_LOCKED else null
+
     /**
      * Resolves a URL path under `assets/web/` and rejects traversal, backslashes,
      * encoded dot segments, and control characters.
@@ -269,6 +280,7 @@ internal class TiyinWebBridge(
     private val scope: CoroutineScope,
     private val onUiReadyCallback: (() -> Unit)? = null,
     private val onUiErrorCallback: ((String) -> Unit)? = null,
+    private val onRequestPinSetup: (() -> Unit)? = null,
     private val onLaunchNativeScanner: ((mode: String, sourceCardId: String, callback: (NativeScannerOutput) -> Unit) -> Unit)? = null,
 ) {
     private val voiceListeningFlag = AtomicBoolean(false)
@@ -280,6 +292,14 @@ internal class TiyinWebBridge(
     private var lastVoiceTranscript: String = ""
 
     private var eventsJob: Job? = null
+
+    /** Mirrors the app lock; while true every request is refused with HTTP 423. */
+    @Volatile
+    private var locked: Boolean = false
+
+    fun setLocked(value: Boolean) {
+        locked = value
+    }
 
     private val cloudPrefs by lazy {
         activity.applicationContext.getSharedPreferences("argon_ai_cloud_prefs", Context.MODE_PRIVATE)
@@ -312,8 +332,15 @@ internal class TiyinWebBridge(
 
     @JavascriptInterface
     fun request(reqId: String, method: String, path: String, bodyJson: String) {
+        TiyinWebAssets.lockGateStatus(locked)?.let { status ->
+            deliverResponse(reqId, status, errorJson("Приложение заблокировано. Введите PIN-код."))
+            return
+        }
         scope.launch {
-            val (status, responseJson) = dispatchSafely(method, path, bodyJson)
+            // Re-check: the lock may have engaged between the JS call and this coroutine.
+            val (status, responseJson) = TiyinWebAssets.lockGateStatus(locked)
+                ?.let { it to errorJson("Приложение заблокировано. Введите PIN-код.") }
+                ?: dispatchSafely(method, path, bodyJson)
             deliverResponse(reqId, status, responseJson)
         }
     }
@@ -809,6 +836,14 @@ internal class TiyinWebBridge(
                 editor.apply()
                 val result = withContext(Dispatchers.IO) { buildAiStatusJson() }
                 200 to result.toString()
+            }
+
+            "/api/security/pin-setup" -> {
+                requireMethod(method, "POST")
+                val callback = onRequestPinSetup
+                    ?: throw IllegalStateException("Настройка PIN-кода недоступна")
+                withContext(Dispatchers.Main) { callback() }
+                200 to JSONObject().put("ok", true).toString()
             }
 
             "/api/a2ui/action" -> {
