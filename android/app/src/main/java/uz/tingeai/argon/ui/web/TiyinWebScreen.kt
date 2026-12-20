@@ -139,8 +139,22 @@ internal fun TiyinWebScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(activity) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            val view = webViewHolder[0] ?: return@LifecycleEventObserver
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> view.onPause()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (shouldResumeWebView(lockedState.value, lifecycleResumed = true)) {
+                        view.onResume()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        activity.lifecycle.addObserver(observer)
         onDispose {
+            activity.lifecycle.removeObserver(observer)
             bridgeHolder[0]?.release()
             bridgeHolder[0] = null
             webViewHolder[0]?.let { view ->
@@ -440,6 +454,9 @@ internal fun TiyinWebScreen(
  * only once the page has loaded: pausing during load would stall `onUiReady` and trip the startup
  * watchdog behind the lock screen. The JS bridge enforces the lock independently (HTTP 423).
  */
+internal fun shouldResumeWebView(locked: Boolean, lifecycleResumed: Boolean): Boolean =
+    !locked && lifecycleResumed
+
 private fun applyLockToWebView(view: WebView, locked: Boolean, pauseRendering: Boolean) {
     if (locked) {
         view.clearFocus()

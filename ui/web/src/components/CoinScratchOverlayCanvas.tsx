@@ -869,7 +869,7 @@ export const CoinScratchOverlayCanvas = memo(
             recoatBlendRef.current.active ||
             sheenRef.current.active;
 
-          if (isStageActive || hasLiveEffects) {
+          if ((isStageActive || hasLiveEffects) && !document.hidden) {
             rafId = window.requestAnimationFrame(renderFrame);
           } else {
             running = false;
@@ -877,19 +877,33 @@ export const CoinScratchOverlayCanvas = memo(
         };
 
         const startLoop = () => {
-          if (running) return;
+          if (running || document.hidden) return;
           running = true;
           lastFrameMs = performance.now();
           rafId = window.requestAnimationFrame(renderFrame);
         };
 
+        const handleVisibilityChange = () => {
+          if (document.hidden) {
+            running = false;
+            if (rafId) {
+              window.cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+          } else if (activeRef.current) {
+            startLoop();
+          }
+        };
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
         wakeRafRef.current = startLoop;
 
-        if (activeRef.current) {
+        if (activeRef.current && !document.hidden) {
           startLoop();
         }
 
         return () => {
+          document.removeEventListener('visibilitychange', handleVisibilityChange);
           clearMegaTimers();
           wakeRafRef.current = null;
           resizeObs.disconnect();

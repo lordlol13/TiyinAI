@@ -268,7 +268,7 @@ export const IrisApertureBackdropCanvas = memo(function IrisApertureBackdropCanv
         wasDrawnLastFrame = false;
       }
 
-      if (isStageActive) {
+      if (isStageActive && !document.hidden) {
         rafId = window.requestAnimationFrame(renderFrame);
       } else {
         running = false;
@@ -276,18 +276,32 @@ export const IrisApertureBackdropCanvas = memo(function IrisApertureBackdropCanv
     };
 
     const startLoop = () => {
-      if (running) return;
+      if (running || document.hidden) return;
       running = true;
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        running = false;
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (activeRef.current) {
+        startLoop();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     wakeRafRef.current = startLoop;
 
-    if (activeRef.current) {
+    if (activeRef.current && !document.hidden) {
       startLoop();
     }
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       wakeRafRef.current = null;
       resizeObs.disconnect();
       if (rafId) {

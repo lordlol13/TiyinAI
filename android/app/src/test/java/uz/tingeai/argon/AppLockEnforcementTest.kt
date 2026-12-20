@@ -1,7 +1,9 @@
 package uz.tingeai.argon
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import uz.tingeai.argon.ui.AppLockState
 import uz.tingeai.argon.ui.WalletViewModel
@@ -64,5 +66,13 @@ class AppLockEnforcementTest {
         vm.onPinSetupCompleted()
         vm.requestPinSetup()
         assertEquals(AppLockState.UNLOCKED_PIN, vm.uiState.value.lockState)
+    }
+
+    @Test
+    fun webViewNeverResumesWhileAppLockIsShown() {
+        assertFalse(uz.tingeai.argon.ui.web.shouldResumeWebView(locked = true, lifecycleResumed = true))
+        assertFalse(uz.tingeai.argon.ui.web.shouldResumeWebView(locked = true, lifecycleResumed = false))
+        assertFalse(uz.tingeai.argon.ui.web.shouldResumeWebView(locked = false, lifecycleResumed = false))
+        assertTrue(uz.tingeai.argon.ui.web.shouldResumeWebView(locked = false, lifecycleResumed = true))
     }
 }

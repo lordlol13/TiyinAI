@@ -612,7 +612,7 @@ export const WalletBackdropScene3D = memo(
       };
 
       const wakeRenderLoop = () => {
-        if (disposed) return;
+        if (disposed || document.hidden) return;
         needsRender = true;
         if (!isLoopRunning) {
           isLoopRunning = true;
@@ -2486,7 +2486,7 @@ export const WalletBackdropScene3D = memo(
           pulledMoving ||
           needsRender;
 
-        if (shouldContinue) {
+        if (shouldContinue && !document.hidden) {
           if (isSoftwareGl) {
             afterDraw(tick);
           } else {
@@ -2512,8 +2512,21 @@ export const WalletBackdropScene3D = memo(
       renderer.clear();
       hasClearedOnce = true;
 
+      const handleVisibilityChange = () => {
+        if (disposed) return;
+        if (document.hidden) {
+          isLoopRunning = false;
+          cancelAnimationFrame(frameId);
+          clearTimeout(frameId);
+        } else {
+          wakeRenderLoop();
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+
       return () => {
         disposed = true;
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
         isLoopRunning = false;
         cancelAnimationFrame(frameId);
         clearTimeout(frameId);

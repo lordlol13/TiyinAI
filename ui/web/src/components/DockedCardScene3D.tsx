@@ -2380,6 +2380,11 @@ export const DockedCardScene3D = memo(
 
         renderer.render(scene, camera);
 
+        if (document.hidden) {
+          isPausedIdle = true;
+          return;
+        }
+
         if (isSoftwareGl) {
           afterDraw(tick);
         } else {
@@ -2388,16 +2393,35 @@ export const DockedCardScene3D = memo(
       };
 
       resumeLoopRef.current = () => {
-        if (disposed || !isPausedIdle || pausedPropRef.current) return;
+        if (disposed || !isPausedIdle || pausedPropRef.current || document.hidden) return;
         isPausedIdle = false;
         lastTime = performance.now();
         tick();
       };
 
-      tick();
+      const handleVisibilityChange = () => {
+        if (disposed) return;
+        if (document.hidden) {
+          cancelAnimationFrame(frameId);
+          clearTimeout(frameId);
+          isPausedIdle = true;
+        } else if (isPausedIdle && !pausedPropRef.current) {
+          isPausedIdle = false;
+          lastTime = performance.now();
+          tick();
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+
+      if (!document.hidden) {
+        tick();
+      } else {
+        isPausedIdle = true;
+      }
 
       return () => {
         disposed = true;
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
         resumeLoopRef.current = null;
         unbindAudioUnlock();
         cancelAnimationFrame(frameId);

@@ -407,11 +407,15 @@ export const VoiceWaveVisualizerCanvas = memo(
             ctx.fill();
           }
 
-          rafId = requestAnimationFrame(tick);
+          if (!disposed && !document.hidden) {
+            rafId = requestAnimationFrame(tick);
+          } else {
+            loopRunning = false;
+          }
         };
 
         const ensureLoop = () => {
-          if (disposed || loopRunning) return;
+          if (disposed || loopRunning || document.hidden) return;
           loopRunning = true;
           lastTime = performance.now();
           rafId = requestAnimationFrame(tick);
@@ -470,12 +474,24 @@ export const VoiceWaveVisualizerCanvas = memo(
           },
         };
 
-        if (activeRef.current) {
+        const handleVisibilityChange = () => {
+          if (disposed) return;
+          if (document.hidden) {
+            loopRunning = false;
+            cancelAnimationFrame(rafId);
+          } else if (activeRef.current) {
+            ensureLoop();
+          }
+        };
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        if (activeRef.current && !document.hidden) {
           ensureLoop();
         }
 
         return () => {
           disposed = true;
+          document.removeEventListener('visibilitychange', handleVisibilityChange);
           cancelAnimationFrame(rafId);
           resizeObserver.disconnect();
           actionsRef.current = null;
