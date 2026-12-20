@@ -1,4 +1,4 @@
-# TingeAI verification, 20 December 2026
+# TiyinAI verification, 20 December 2026
 
 The Android wallet is a prototype. Use test data. The desktop wallet uses an in-memory ledger with an ephemeral signing key. The bank handoff opens a separate banking app. Opening that app does not establish that a transfer settled.
 

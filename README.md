@@ -1,4 +1,4 @@
-# Argon Core (`argon-core`) & TingeAI
+# Argon Core (`argon-core`) & TiyinAI
 
 Локальное Rust-ядро и Android/Desktop-клиент приватного финансового ассистента (MVP Фазы 1).
 
