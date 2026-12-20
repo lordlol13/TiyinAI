@@ -821,3 +821,38 @@ fn wallet_server_supports_mvp_cards_topup_contacts_bills_and_analytics() {
     assert_eq!(cloud_save.json()["cloud_configured"], json!(true));
     assert_eq!(cloud_save.json()["cloud_key_masked"], json!("sk-t•••7890"));
 }
+
+#[test]
+fn wallet_server_rejects_non_localhost_host_headers_for_dns_rebinding_protection() {
+    let server = RunningServer::spawn();
+
+    let ok_ip = server.send_raw(&format!(
+        "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        server.port
+    ));
+    assert_eq!(ok_ip.status_code, 200);
+
+    let ok_localhost = server.send_raw(&format!(
+        "GET /api/state HTTP/1.1\r\nHost: LOCALHOST:{}\r\nConnection: close\r\n\r\n",
+        server.port
+    ));
+    assert_eq!(ok_localhost.status_code, 200);
+
+    for bad_host in [
+        format!("evil.example:{}", server.port),
+        format!("127.0.0.1.evil.com:{}", server.port),
+        format!("127.0.0.1:{}", server.port.wrapping_add(1)),
+        "localhost".to_string(),
+    ] {
+        let resp = server.send_raw(&format!(
+            "GET /api/state HTTP/1.1\r\nHost: {bad_host}\r\nConnection: close\r\n\r\n"
+        ));
+        assert_eq!(resp.status_code, 403, "Expected 403 for Host: {bad_host}");
+        assert_eq!(resp.status_line, "HTTP/1.1 403 Forbidden");
+    }
+
+    let missing_host = server.send_raw(
+        "GET /api/state HTTP/1.1\r\nConnection: close\r\n\r\n",
+    );
+    assert_eq!(missing_host.status_code, 403);
+}

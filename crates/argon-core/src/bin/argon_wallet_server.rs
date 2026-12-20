@@ -608,6 +608,12 @@ fn is_allowed_localhost_origin(origin: &str, bound_port: u16) -> bool {
         || trimmed == format!("http://localhost:{bound_port}")
 }
 
+fn is_allowed_localhost_host(host: &str, bound_port: u16) -> bool {
+    let trimmed = host.trim().to_ascii_lowercase();
+    trimmed == format!("127.0.0.1:{bound_port}")
+        || trimmed == format!("localhost:{bound_port}")
+}
+
 fn make_header(name: &str, value: &str) -> tiny_http::Header {
     tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes())
         .expect("Valid HTTP response header")
@@ -842,6 +848,18 @@ fn handle_request(
     bound_port: u16,
 ) {
     let coarena = Arc::clone(&*coarena_lock.read().unwrap_or_else(|e| e.into_inner()));
+    let host_allowed = request_header(&request, "Host")
+        .is_some_and(|h| is_allowed_localhost_host(h, bound_port));
+    if !host_allowed {
+        respond_json(
+            request,
+            403,
+            None,
+            &json!({ "error": "Invalid Host header (DNS rebinding guard)" }),
+        );
+        return;
+    }
+
     let origin_header = request_header(&request, "Origin").map(ToString::to_string);
     let origin_is_cross_site = origin_header
         .as_deref()
