@@ -1,13 +1,19 @@
 import { memo } from 'react';
 import { DevicePlatform } from './DockedCardScene3D';
+import { t } from '../i18n/index.ts';
 
 export type KeyboardFieldHint = 'number' | 'expiry' | 'cvv';
 
-const FIELD_HINT_LABEL: Record<KeyboardFieldHint, string> = {
-  number: 'Номер карты',
-  expiry: 'Срок действия',
-  cvv: 'CVV',
-};
+function getFieldHintLabel(hint: KeyboardFieldHint): string {
+  switch (hint) {
+    case 'number':
+      return t('kbd.field.number');
+    case 'expiry':
+      return t('kbd.field.expiry');
+    case 'cvv':
+      return 'CVV';
+  }
+}
 
 const IOS_KEYS: readonly { digit: string; letters: string }[] = [
   { digit: '1', letters: '' },
@@ -44,7 +50,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
   onDone,
   onAndroidAction,
 }: NativeNumericKeyboardProps) {
-  const hintLabel = FIELD_HINT_LABEL[fieldHint];
+  const hintLabel = getFieldHintLabel(fieldHint);
   const preventBlur = (e: React.MouseEvent) => e.preventDefault();
 
   if (platform === 'ios') {
@@ -71,7 +77,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             onClick={onDone}
             className="text-[15px] font-semibold text-[#007AFF] active:opacity-55 cursor-pointer px-1 py-0.5"
           >
-            Готово
+            {t('common.done')}
           </button>
         </div>
 
@@ -83,7 +89,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
               type="button"
               onMouseDown={preventBlur}
               onClick={() => onDigit(k.digit)}
-              aria-label={`Цифра ${k.digit}`}
+              aria-label={t('kbd.digit', { digit: k.digit })}
               className="rounded-[6px] bg-white shadow-[0_1px_0_rgba(0,0,0,0.30)] active:bg-[#DFE2E7] flex flex-col items-center justify-center cursor-pointer transition-colors"
             >
               <span className="text-[22px] font-normal leading-none text-[#000000]">
@@ -103,7 +109,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             type="button"
             onMouseDown={preventBlur}
             onClick={() => onDigit('0')}
-            aria-label="Цифра 0"
+            aria-label={t('kbd.digit', { digit: '0' })}
             className="rounded-[6px] bg-white shadow-[0_1px_0_rgba(0,0,0,0.30)] active:bg-[#DFE2E7] flex items-center justify-center cursor-pointer transition-colors"
           >
             <span className="text-[22px] font-normal leading-none text-[#000000]">0</span>
@@ -114,7 +120,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             type="button"
             onMouseDown={preventBlur}
             onClick={onBackspace}
-            aria-label="Удалить"
+            aria-label={t('kbd.delete')}
             className="rounded-[6px] active:bg-black/10 flex items-center justify-center text-[#111114] cursor-pointer transition-colors"
           >
             <svg width="24" height="18" viewBox="0 0 24 18" fill="none">
@@ -159,7 +165,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           type="button"
           onMouseDown={preventBlur}
           onClick={onDone}
-          aria-label="Скрыть клавиатуру"
+          aria-label={t('kbd.hide')}
           className="h-7 w-7 rounded-full hover:bg-black/6 active:bg-black/12 flex items-center justify-center text-[#444746] cursor-pointer transition-colors"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -182,7 +188,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
             type="button"
             onMouseDown={preventBlur}
             onClick={() => onDigit(digit)}
-            aria-label={`Цифра ${digit}`}
+            aria-label={t('kbd.digit', { digit })}
             className="rounded-full bg-white shadow-[0_1px_1.5px_rgba(15,23,42,0.08)] active:bg-[#D3E3FD] flex items-center justify-center cursor-pointer transition-colors"
           >
             <span className="text-[22px] font-normal leading-none text-[#1F1F1F]">{digit}</span>
@@ -194,7 +200,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           type="button"
           onMouseDown={preventBlur}
           onClick={onBackspace}
-          aria-label="Удалить"
+          aria-label={t('kbd.delete')}
           className="rounded-full bg-[#D3E3FD] active:bg-[#B8D2FA] flex items-center justify-center text-[#041E49] cursor-pointer transition-colors"
         >
           <svg width="22" height="17" viewBox="0 0 24 18" fill="none">
@@ -218,7 +224,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           type="button"
           onMouseDown={preventBlur}
           onClick={() => onDigit('0')}
-          aria-label="Цифра 0"
+          aria-label={t('kbd.digit', { digit: '0' })}
           className="rounded-full bg-white shadow-[0_1px_1.5px_rgba(15,23,42,0.08)] active:bg-[#D3E3FD] flex items-center justify-center cursor-pointer transition-colors"
         >
           <span className="text-[22px] font-normal leading-none text-[#1F1F1F]">0</span>
@@ -229,7 +235,7 @@ export const NativeNumericKeyboard = memo(function NativeNumericKeyboard({
           type="button"
           onMouseDown={preventBlur}
           onClick={onAndroidAction}
-          aria-label="Готово"
+          aria-label={t('common.done')}
           className="rounded-full bg-[#D3E3FD] active:bg-[#B8D2FA] flex items-center justify-center text-[#041E49] cursor-pointer transition-colors"
         >
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none">

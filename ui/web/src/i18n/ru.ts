@@ -27,6 +27,13 @@ export const ru = {
 
   // DockedCardScene3D
   'scene3d.dockedAriaLabel': 'Интерактивная 3D банковская карта и монета 1 тийин',
+
+  // NativeNumericKeyboard
+  'kbd.field.number': 'Номер карты',
+  'kbd.field.expiry': 'Срок действия',
+  'kbd.hide': 'Скрыть клавиатуру',
+  'kbd.digit': 'Цифра {digit}',
+  'kbd.delete': 'Удалить',
 } as const;
 
 export type TranslationKey = keyof typeof ru;

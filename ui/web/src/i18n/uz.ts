@@ -30,4 +30,11 @@ export const uz: TranslationDict = {
 
   // DockedCardScene3D
   'scene3d.dockedAriaLabel': 'Interaktiv 3D bank kartasi va 1 tiyin tangasi',
+
+  // NativeNumericKeyboard
+  'kbd.field.number': 'Karta raqami',
+  'kbd.field.expiry': 'Amal qilish muddati',
+  'kbd.hide': 'Klaviaturani yashirish',
+  'kbd.digit': 'Raqam {digit}',
+  'kbd.delete': 'O‘chirish',
 };
