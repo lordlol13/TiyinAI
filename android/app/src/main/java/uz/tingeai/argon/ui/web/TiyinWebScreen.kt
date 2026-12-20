@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,9 +73,11 @@ private const val APP_ORIGIN = "https://$APP_ASSETS_HOST"
 internal fun TiyinWebScreen(
     core: ArgonCore,
     activity: FragmentActivity,
+    locked: Boolean = false,
     pendingSharedDraft: String? = null,
     pendingSharedChannel: String? = null,
     onConsumeSharedDraft: (() -> Unit)? = null,
+    onRequestPinSetup: (() -> Unit)? = null,
     onFallbackToNative: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -90,8 +94,17 @@ internal fun TiyinWebScreen(
         runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull() ?: "неизвестно"
     }
 
-    LaunchedEffect(uiReady, pendingSharedDraft) {
-        if (uiReady && !pendingSharedDraft.isNullOrBlank()) {
+    // Read by the WebView factory, which may run after the first lock state is known.
+    val lockedState = rememberUpdatedState(locked)
+    val requestPinSetupState = rememberUpdatedState(onRequestPinSetup)
+
+    LaunchedEffect(locked, uiReady) {
+        bridgeHolder[0]?.setLocked(locked)
+        webViewHolder[0]?.let { view -> applyLockToWebView(view, locked, pauseRendering = uiReady) }
+    }
+
+    LaunchedEffect(uiReady, pendingSharedDraft, locked) {
+        if (uiReady && !locked && !pendingSharedDraft.isNullOrBlank()) {
             bridgeHolder[0]?.emitSharedTextEvent(pendingSharedDraft, pendingSharedChannel)
             onConsumeSharedDraft?.invoke()
         }
@@ -185,6 +198,7 @@ internal fun TiyinWebScreen(
                         onUiErrorCallback = { msg ->
                             diagnosticError = msg
                         },
+                        onRequestPinSetup = { requestPinSetupState.value?.invoke() },
                         onLaunchNativeScanner = { mode, sourceCardId, callback ->
                             activeScannerRequest = NativeScannerRequest(
                                 mode = mode,
@@ -196,6 +210,8 @@ internal fun TiyinWebScreen(
                         },
                     )
                     bridgeHolder[0] = bridge
+                    bridge.setLocked(lockedState.value)
+                    applyLockToWebView(this, lockedState.value, pauseRendering = false)
                     addJavascriptInterface(bridge, "__TIYIN_NATIVE__")
 
                     webViewClient = object : WebViewClient() {
@@ -416,5 +432,23 @@ internal fun TiyinWebScreen(
                 core = core,
             )
         }
+    }
+}
+
+/**
+ * Hides the WebView from accessibility and input while the app lock is shown. Rendering is paused
+ * only once the page has loaded: pausing during load would stall `onUiReady` and trip the startup
+ * watchdog behind the lock screen. The JS bridge enforces the lock independently (HTTP 423).
+ */
+private fun applyLockToWebView(view: WebView, locked: Boolean, pauseRendering: Boolean) {
+    if (locked) {
+        view.clearFocus()
+        view.context.getSystemService(InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(view.windowToken, 0)
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (pauseRendering) view.onPause()
+    } else {
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        view.onResume()
     }
 }

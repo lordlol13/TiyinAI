@@ -13,7 +13,7 @@ use crate::types::{
     PendingTransaction, RailMode, ReconcileResult, TransactionReceipt, TxOrigin,
 };
 use chrono::{Datelike, FixedOffset, NaiveDate, TimeZone, Utc};
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 use subtle::{Choice, ConstantTimeEq};
@@ -212,6 +212,102 @@ fn row_to_pending_tx(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingTransacti
     })
 }
 
+/// Idempotent variant of [`create_transfer_proposal_by_contact_id`] for one user attempt.
+///
+/// The first call with a given `client_request_id` creates the pending transfer; any later call with
+/// the same key and the same card, recipient and amount returns that same row in whatever status it
+/// has reached (awaiting confirmation, executed, handed off, cancelled, expired), so a retry after a
+/// timeout can never create a second transfer. The same key with different parameters is rejected.
+#[allow(clippy::too_many_arguments)]
+pub fn create_transfer_proposal_by_contact_id_idempotent(
+    conn: &Connection,
+    limits: &EngineLimitsConfig,
+    source_card_id: &str,
+    contact_id: &str,
+    amount_tiyin: i64,
+    raw_source_text: &str,
+    origin: TxOrigin,
+    now_ts: i64,
+    client_request_id: &str,
+) -> Result<PendingTransaction, CoreError> {
+    let key = client_request_id.trim();
+    if key.is_empty() || key.len() > 128 {
+        return Err(CoreError::IdempotencyKeyConflict {
+            client_request_id: key.chars().take(32).collect(),
+        });
+    }
+
+    // Lookup and insert share one transaction; ArgonCore also serialises all calls on its DB mutex.
+    let tx = conn.unchecked_transaction()?;
+    let existing = tx
+        .query_row(
+            concat!(
+                "SELECT ",
+                pending_tx_select_cols!(),
+                " FROM pending_transactions WHERE client_request_id = ?1"
+            ),
+            params![key],
+            row_to_pending_tx,
+        )
+        .optional()?;
+    if let Some(row) = existing {
+        let same_request = row.source_card_id == source_card_id
+            && row.recipient_contact_id.as_deref() == Some(contact_id)
+            && row.amount_tiyin == amount_tiyin;
+        if !same_request {
+            return Err(CoreError::IdempotencyKeyConflict {
+                client_request_id: key.to_string(),
+            });
+        }
+        return Ok(row);
+    }
+
+    let created = create_transfer_proposal_by_contact_id(
+        &tx,
+        limits,
+        source_card_id,
+        contact_id,
+        amount_tiyin,
+        raw_source_text,
+        origin,
+        now_ts,
+    )?;
+    tx.execute(
+        "UPDATE pending_transactions SET client_request_id = ?1 WHERE id = ?2",
+        params![key, created.id],
+    )?;
+    tx.commit()?;
+    Ok(created)
+}
+
+/// Rebuilds the receipt of an executed transfer from its ledger row (`pending_tx:<id>`), so a retried
+/// request can report the original result. `new_balance_tiyin` is the card's current balance.
+pub fn get_executed_receipt(
+    conn: &Connection,
+    pending_tx_id: &str,
+) -> Result<Option<TransactionReceipt>, CoreError> {
+    conn.query_row(
+        "SELECT t.id, t.amount_tiyin, t.occurred_at, c.balance_tiyin
+         FROM transactions t
+         JOIN pending_transactions p ON p.id = ?1 AND p.status = 'EXECUTED'
+         JOIN cards c ON c.id = p.source_card_id
+         WHERE t.raw_source_masked = 'pending_tx:' || ?1 AND t.direction = 'OUTFLOW'
+         LIMIT 1",
+        params![pending_tx_id],
+        |r| {
+            Ok(TransactionReceipt {
+                transaction_id: r.get(0)?,
+                pending_tx_id: pending_tx_id.to_string(),
+                amount_tiyin: r.get(1)?,
+                new_balance_tiyin: r.get(3)?,
+                executed_at: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(CoreError::from)
+}
+
 fn query_pending_tx_by_id(
     conn: &Connection,
     pending_tx_id: &str,
@@ -271,6 +367,18 @@ pub fn register_biometric_confirmation_pubkey_hex(
         params![CONFIRMATION_BIO_PUBKEY_META_KEY, normalized_hex],
     )?;
     Ok(())
+}
+
+/// Читает DER-ключ подтверждения из слота `app_meta`; отсутствующий или повреждённый слот → `None`.
+fn load_confirmation_pubkey(conn: &Connection, slot_key: &str) -> Result<Option<Vec<u8>>, CoreError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = ?1",
+            params![slot_key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(raw.and_then(|hex_str| hex::decode(hex_str.trim()).ok()).filter(|der| !der.is_empty()))
 }
 
 pub fn cancel_pending_tx(conn: &Connection, pending_tx_id: &str) -> Result<(), CoreError> {
@@ -384,8 +492,10 @@ fn verify_pending_tx_for_confirmation(
         return Err(CoreError::PayloadHashMismatch);
     }
 
-    let must_use_biometric =
-        row.requires_biometric || row.amount_tiyin > limits.voice_confirm_limit_tiyin;
+    // Сверх лимита принимается только подпись ключа с обязательной аутентификацией пользователя
+    // (биометрический слот). Кнопочный стандартный ключ допустим только в пределах лимита (I-03/I-04).
+    let above_limit = row.amount_tiyin > limits.voice_confirm_limit_tiyin;
+    let must_use_biometric = row.requires_biometric || above_limit;
 
     match auth_proof {
         AuthProof::VoiceConfirmed {
@@ -410,41 +520,36 @@ fn verify_pending_tx_for_confirmation(
                 return Err(CoreError::AuthProofInvalid);
             }
             // F4.8 (Q5 = «да»): строго fail-closed проверка криптографической подписи ECDSA P-256
-            // над signed_payload_hash — проверяем стандартный и биометрический слоты в app_meta;
-            // если ни один ключ не зарегистрирован или подпись не проходит ни по одному ключу, отклоняем.
-            let mut key_stmt = tx.prepare(
-                "SELECT key, value FROM app_meta WHERE key IN (?1, ?2)",
-            )?;
-            let registered_keys: Vec<(String, String)> = key_stmt
-                .query_map(
-                    params![CONFIRMATION_PUBKEY_META_KEY, CONFIRMATION_BIO_PUBKEY_META_KEY],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?
-                .collect::<Result<Vec<_>, _>>()?;
-            drop(key_stmt);
-
+            // над signed_payload_hash. В пределах лимита принимается стандартный или биометрический
+            // слот; сверх лимита — только биометрический слот, без отката на стандартный ключ.
             let sig_bytes =
                 hex::decode(sig_trimmed).map_err(|_| CoreError::AuthProofInvalid)?;
-            let mut verified = Choice::from(0u8);
-            let mut valid_slot_count = 0usize;
-            for (slot_key, pubkey_hex) in registered_keys {
-                let is_known_slot = ct_eq_str(&slot_key, CONFIRMATION_PUBKEY_META_KEY)
-                    || ct_eq_str(&slot_key, CONFIRMATION_BIO_PUBKEY_META_KEY);
-                if !is_known_slot {
-                    continue;
-                }
-                if let Ok(pubkey_der) = hex::decode(pubkey_hex.trim()) {
-                    valid_slot_count += 1;
+            let std_key = load_confirmation_pubkey(tx, CONFIRMATION_PUBKEY_META_KEY)?;
+            let bio_key = load_confirmation_pubkey(tx, CONFIRMATION_BIO_PUBKEY_META_KEY)?;
+            let verifies = |key: &Option<Vec<u8>>| -> Choice {
+                key.as_deref().map_or(Choice::from(0u8), |der| {
                     let ok = crate::ecdsa_p256::verify_p256_sha256(
-                        &pubkey_der,
+                        der,
                         signed_payload_hash.as_bytes(),
                         &sig_bytes,
                     )
                     .is_ok();
-                    verified |= Choice::from(u8::from(ok));
+                    Choice::from(u8::from(ok))
+                })
+            };
+            let bio_ok = verifies(&bio_key);
+            let std_ok = verifies(&std_key);
+
+            if above_limit {
+                if bool::from(bio_ok) {
+                    // Подпись биометрического слота — единственное допустимое подтверждение.
+                } else if bio_key.is_none() || bool::from(std_ok) {
+                    // Нет зарегистрированного биометрического ключа или подписано кнопочным ключом.
+                    return Err(CoreError::BiometricRequired);
+                } else {
+                    return Err(CoreError::AuthProofInvalid);
                 }
-            }
-            if valid_slot_count == 0 || !bool::from(verified) {
+            } else if !bool::from(bio_ok | std_ok) {
                 return Err(CoreError::AuthProofInvalid);
             }
         }
@@ -1105,11 +1210,65 @@ pub fn record_incoming_transfer(
     amount_tiyin: i64,
     now_ts: i64,
 ) -> Result<TransactionReceipt, CoreError> {
+    // Without a dedup key the inner function always records, so `None` cannot occur.
+    record_incoming_transfer_inner(conn, card_id, sender_display, amount_tiyin, now_ts, None)?
+        .ok_or_else(|| CoreError::StorageError {
+            reason: "Входящий перевод не записан".to_string(),
+        })
+}
+
+/// Records an incoming credit captured from a notification at most once per `raw_hash`.
+/// Returns `Ok(None)` when a credit with the same `raw_hash` was already recorded, so re-posted or
+/// updated notifications cannot inflate the balance. The duplicate check and the insert run in one
+/// `IMMEDIATE` transaction, so concurrent callers cannot both pass the check.
+pub fn record_incoming_transfer_dedup(
+    conn: &mut Connection,
+    card_id: &str,
+    sender_display: &str,
+    amount_tiyin: i64,
+    now_ts: i64,
+    raw_hash: &str,
+) -> Result<Option<TransactionReceipt>, CoreError> {
+    let raw_hash = raw_hash.trim();
+    if raw_hash.is_empty() {
+        return Err(CoreError::StorageError {
+            reason: "Пустой ключ дедупликации входящего перевода".to_string(),
+        });
+    }
+    record_incoming_transfer_inner(
+        conn,
+        card_id,
+        sender_display,
+        amount_tiyin,
+        now_ts,
+        Some(raw_hash),
+    )
+}
+
+fn record_incoming_transfer_inner(
+    conn: &mut Connection,
+    card_id: &str,
+    sender_display: &str,
+    amount_tiyin: i64,
+    now_ts: i64,
+    raw_hash: Option<&str>,
+) -> Result<Option<TransactionReceipt>, CoreError> {
     if amount_tiyin <= 0 {
         return Err(CoreError::InvalidAmount);
     }
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+    if let Some(hash) = raw_hash {
+        let already_recorded: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM transactions WHERE raw_hash = ?1 AND direction = 'INFLOW')",
+            params![hash],
+            |r| r.get(0),
+        )?;
+        if already_recorded {
+            return Ok(None);
+        }
+    }
 
     let (current_balance, card_last4): (i64, String) = tx
         .query_row(
@@ -1136,14 +1295,15 @@ pub fn record_incoming_transfer(
     tx.execute(
         "INSERT INTO transactions (
             id, card_id, card_last4, direction, amount_tiyin, currency,
-            category, merchant_or_recipient, raw_source_masked, status, occurred_at
-        ) VALUES (?1, ?2, ?3, 'INFLOW', ?4, 'UZS', 'TRANSFER', ?5, ?6, 'COMPLETED', ?7)",
+            category, merchant_or_recipient, raw_hash, raw_source_masked, status, occurred_at
+        ) VALUES (?1, ?2, ?3, 'INFLOW', ?4, 'UZS', 'TRANSFER', ?5, ?6, ?7, 'COMPLETED', ?8)",
         params![
             ledger_tx_id,
             card_id,
             card_last4,
             amount_tiyin,
             masked_sender,
+            raw_hash,
             format!("incoming:{ledger_tx_id}"),
             now_ts
         ],
@@ -1151,13 +1311,13 @@ pub fn record_incoming_transfer(
 
     tx.commit()?;
 
-    Ok(TransactionReceipt {
+    Ok(Some(TransactionReceipt {
         transaction_id: ledger_tx_id.clone(),
         pending_tx_id: ledger_tx_id,
         amount_tiyin,
         new_balance_tiyin: new_balance,
         executed_at: now_ts,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -1194,7 +1354,8 @@ mod tests {
 
         let secret = [0x77u8; 32];
         let spki = derive_spki_for_secret(&secret).unwrap();
-        register_confirmation_public_key(storage.conn(), &spki).unwrap();
+        // 250 000 сум > лимита: подтверждение требует биометрического слота.
+        register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki)).unwrap();
 
         let ptx = create_pending_tx_direct(
             storage.conn(),
@@ -1379,5 +1540,290 @@ mod tests {
             now_ts + 5,
         );
         assert!(matches!(err, Err(CoreError::AuthProofInvalid)));
+
+        // Above the limit (100 000,01 сум): the standard button key is refused even though registered.
+        let above_limit = cfg.limits.voice_confirm_limit_tiyin + 1;
+        let ptx_big = create_pending_tx_direct(
+            storage.conn(),
+            &cfg.limits,
+            &card.id,
+            None,
+            "Крупный перевод",
+            "tok_big",
+            above_limit,
+            TxOrigin::Text,
+            now_ts + 6,
+        )
+        .unwrap();
+        let sig_big_std = sign_p256_sha256_der(&std_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let err = confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &ptx_big.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: ptx_big.payload_hash.clone(),
+                keystore_signature_hex: hex::encode(sig_big_std),
+            },
+            now_ts + 7,
+        );
+        assert!(matches!(err, Err(CoreError::BiometricRequired)));
+        assert_eq!(
+            crate::card::get_total_balance_tiyin(storage.conn()).unwrap(),
+            80_000_000,
+            "refused confirmation must not reserve funds"
+        );
+        assert_eq!(
+            query_pending_tx_by_id(storage.conn(), &ptx_big.id).unwrap().status,
+            "AWAITING_CONFIRMATION"
+        );
+
+        // An unregistered key above the limit is an invalid proof, not a biometric prompt.
+        let sig_big_bad = sign_p256_sha256_der(&other_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let err = confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &ptx_big.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: ptx_big.payload_hash.clone(),
+                keystore_signature_hex: hex::encode(sig_big_bad),
+            },
+            now_ts + 8,
+        );
+        assert!(matches!(err, Err(CoreError::AuthProofInvalid)));
+
+        // The same pending transfer succeeds with the biometric slot signature.
+        let sig_big_bio = sign_p256_sha256_der(&bio_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let r3 = confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &ptx_big.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: ptx_big.payload_hash,
+                keystore_signature_hex: hex::encode(sig_big_bio),
+            },
+            now_ts + 9,
+        )
+        .unwrap();
+        assert_eq!(r3.new_balance_tiyin, 80_000_000 - above_limit);
+    }
+
+    #[test]
+    fn above_limit_without_biometric_slot_fails_closed() {
+        let cfg = test_configs();
+        let mut storage =
+            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        let now_ts = 1_735_000_000i64;
+        let card = crate::card::add_user_card(
+            storage.conn(),
+            &cfg.bins,
+            "8600 4900 0000 0000",
+            100_000_000,
+            true,
+            now_ts,
+        )
+        .unwrap();
+
+        // Only the standard button key is registered (e.g. a device without biometrics or screen lock).
+        let std_secret = [0x44u8; 32];
+        let std_spki = derive_spki_for_secret(&std_secret).unwrap();
+        register_confirmation_public_key(storage.conn(), &std_spki).unwrap();
+        let rail = crate::rails::MockLedgerRail::new(0);
+
+        let at_limit = cfg.limits.voice_confirm_limit_tiyin;
+        let ptx_ok = create_pending_tx_direct(
+            storage.conn(), &cfg.limits, &card.id, None, "У лимита", "tok_lim", at_limit,
+            TxOrigin::Text, now_ts,
+        )
+        .unwrap();
+        let sig_ok = sign_p256_sha256_der(&std_secret, ptx_ok.payload_hash.as_bytes()).unwrap();
+        confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &ptx_ok.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: ptx_ok.payload_hash,
+                keystore_signature_hex: hex::encode(sig_ok),
+            },
+            now_ts + 1,
+        )
+        .expect("button signature is accepted at the limit");
+
+        let ptx_big = create_pending_tx_direct(
+            storage.conn(), &cfg.limits, &card.id, None, "Сверх лимита", "tok_big", at_limit + 1,
+            TxOrigin::Text, now_ts + 2,
+        )
+        .unwrap();
+        let sig_big = sign_p256_sha256_der(&std_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let err = confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &ptx_big.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: ptx_big.payload_hash,
+                keystore_signature_hex: hex::encode(sig_big),
+            },
+            now_ts + 3,
+        );
+        assert!(matches!(err, Err(CoreError::BiometricRequired)));
+    }
+
+    #[test]
+    fn captured_incoming_credit_is_recorded_once_per_raw_hash() {
+        let cfg = test_configs();
+        let mut storage =
+            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        let now_ts = 1_735_000_000i64;
+        let card = crate::card::add_user_card(
+            storage.conn(),
+            &cfg.bins,
+            "8600 4900 0000 0000",
+            10_000_000,
+            true,
+            now_ts,
+        )
+        .unwrap();
+
+        let first = record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts, "notif:abc",
+        )
+        .unwrap()
+        .expect("first capture is recorded");
+        assert_eq!(first.new_balance_tiyin, 15_000_000);
+
+        // The same notification re-posted (update, listener rebind, process restart) is ignored.
+        let again = record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts + 90, "notif:abc",
+        )
+        .unwrap();
+        assert!(again.is_none());
+        assert_eq!(crate::card::get_total_balance_tiyin(storage.conn()).unwrap(), 15_000_000);
+
+        // A different notification with the same amount is a separate credit.
+        let other = record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts + 120, "notif:def",
+        )
+        .unwrap()
+        .expect("distinct notification is recorded");
+        assert_eq!(other.new_balance_tiyin, 20_000_000);
+
+        assert!(record_incoming_transfer_dedup(
+            storage.conn_mut(), &card.id, "Uzum Bank", 5_000_000, now_ts, "  ",
+        )
+        .is_err());
+
+        // Manual top-ups without a dedup key keep working and never collide.
+        let manual =
+            record_incoming_transfer(storage.conn_mut(), &card.id, "Пополнение", 1_000_000, now_ts)
+                .unwrap();
+        assert_eq!(manual.new_balance_tiyin, 21_000_000);
+    }
+
+    #[test]
+    fn retried_transfer_attempt_reuses_the_pending_row_and_reports_the_original_receipt() {
+        let cfg = test_configs();
+        let mut storage =
+            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        assert_eq!(storage.user_version().unwrap(), crate::storage::CURRENT_SCHEMA_VERSION);
+        let now_ts = 1_735_000_000i64;
+        let card = crate::card::add_user_card(
+            storage.conn(), &cfg.bins, "8600 4900 0000 0000", 100_000_000, true, now_ts,
+        )
+        .unwrap();
+        let contact = crate::contacts::add_contact_with_aliases(
+            storage.conn(), &cfg.bins, "Мама", "8600 1200 0000 0003", "tok_mama",
+            &["маме".to_string()], now_ts,
+        )
+        .unwrap();
+        let secret = [0x61u8; 32];
+        register_confirmation_public_key(storage.conn(), &derive_spki_for_secret(&secret).unwrap())
+            .unwrap();
+
+        let attempt = |storage: &EncryptedStorage, amount: i64, ts: i64| {
+            create_transfer_proposal_by_contact_id_idempotent(
+                storage.conn(), &cfg.limits, &card.id, &contact.id, amount, "Перевод 50 000 сум",
+                TxOrigin::Text, ts, "attempt-1",
+            )
+        };
+        let first = attempt(&storage, 5_000_000, now_ts).unwrap();
+        // The UI timed out and retried: same pending row, nothing new created.
+        let retry = attempt(&storage, 5_000_000, now_ts + 30).unwrap();
+        assert_eq!(first.id, retry.id);
+        let pending_rows: i64 = storage
+            .conn()
+            .query_row("SELECT COUNT(*) FROM pending_transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pending_rows, 1);
+        assert!(get_executed_receipt(storage.conn(), &first.id).unwrap().is_none());
+
+        // Same key with a different amount is refused rather than silently creating a transfer.
+        assert!(matches!(
+            attempt(&storage, 6_000_000, now_ts + 31),
+            Err(CoreError::IdempotencyKeyConflict { .. })
+        ));
+
+        let sig = sign_p256_sha256_der(&secret, first.payload_hash.as_bytes()).unwrap();
+        let rail = crate::rails::MockLedgerRail::new(0);
+        let receipt = confirm_and_execute_tx(
+            storage.conn_mut(),
+            &cfg.limits,
+            &rail,
+            &first.id,
+            AuthProof::BiometricOrButtonConfirmed {
+                signed_payload_hash: first.payload_hash.clone(),
+                keystore_signature_hex: hex::encode(sig),
+            },
+            now_ts + 40,
+        )
+        .unwrap();
+
+        // A retry after execution returns the executed row and its original receipt.
+        let after = attempt(&storage, 5_000_000, now_ts + 60).unwrap();
+        assert_eq!(after.id, first.id);
+        assert_eq!(after.status, "EXECUTED");
+        let original = get_executed_receipt(storage.conn(), &first.id).unwrap().unwrap();
+        assert_eq!(original.transaction_id, receipt.transaction_id);
+        assert_eq!(original.amount_tiyin, 5_000_000);
+        assert_eq!(crate::card::get_total_balance_tiyin(storage.conn()).unwrap(), 95_000_000);
+    }
+
+    #[test]
+    fn migration_v2_upgrades_a_v1_database_once() {
+        let path = std::env::temp_dir().join(format!("argon_v2_{}.db", Uuid::new_v4()));
+        let path_str = path.to_str().unwrap().to_string();
+        let key = b"0123456789abcdef0123456789abcdef";
+        {
+            let storage = EncryptedStorage::open(&path_str, key).unwrap();
+            // Simulate a database left at v1 by an older build.
+            storage
+                .conn()
+                .execute_batch(
+                    "DROP INDEX idx_pending_tx_client_request_id;
+                     DROP INDEX idx_transactions_raw_hash;
+                     ALTER TABLE pending_transactions DROP COLUMN client_request_id;
+                     PRAGMA user_version = 1;",
+                )
+                .unwrap();
+        }
+        for _ in 0..2 {
+            let storage = EncryptedStorage::open(&path_str, key).unwrap();
+            assert_eq!(storage.user_version().unwrap(), 2);
+            let has_column: bool = storage
+                .conn()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('pending_transactions') WHERE name = 'client_request_id')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert!(has_column);
+        }
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{path_str}{suffix}"));
+        }
     }
 }

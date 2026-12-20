@@ -63,7 +63,9 @@ import uz.tingeai.argon.notifications.ArgonNotificationListenerService
 import uz.tingeai.argon.notifications.NotificationCaptureStore
 import uz.tingeai.argon.notifications.OemBackgroundHelper
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
+import uz.tingeai.argon.R
 import uz.tingeai.argon.security.ConfirmationSigner
+import uz.tingeai.argon.security.UserAuthPrompt
 import uz.tingeai.argon.util.Money
 import uz.tingeai.argon.vision.BillOcrEngine
 import uz.tingeai.argon.vision.BillScanOutcome
@@ -80,6 +82,41 @@ private val SHORT_DAY_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd.MM", Locale.US)
 
 internal object TiyinWebAssets {
+    /** HTTP status the bridge answers with while the app lock covers the UI. */
+    const val HTTP_LOCKED: Int = 423
+
+    /**
+     * Returns [HTTP_LOCKED] when a bridge request must be refused because the app is locked, or
+     * `null` when it may be dispatched. No endpoint is reachable while locked: unlocking happens in
+     * the native PIN screen, never through the WebView.
+     */
+    fun lockGateStatus(locked: Boolean): Int? =
+        if (locked) HTTP_LOCKED else null
+
+    /**
+     * Source text for a transfer typed on the transfer screen. Rust cross-checks that the amount
+     * appears in the source text (`verify_amount_in_text`), so it must be included; the user's note
+     * is kept for context. Mirrors the desktop demo server.
+     */
+    fun manualTransferSourceText(amountTiyin: Long, note: String): String {
+        val whole = amountTiyin / 100
+        val frac = amountTiyin % 100
+        val amount = if (frac == 0L) "$whole" else "$whole.${frac.toString().padStart(2, '0')}"
+        val trimmed = note.trim()
+        return if (trimmed.isEmpty()) "Перевод $amount сум" else "Перевод $amount сум ($trimmed)"
+    }
+
+    /** What to do with a pending transfer returned for a (possibly retried) submission attempt. */
+    enum class RetriedTransferAction { CONFIRM, REPORT_EXECUTED, REPORT_HANDOFF, IN_PROGRESS, CLOSED }
+
+    fun retriedTransferAction(status: String): RetriedTransferAction = when (status) {
+        "AWAITING_CONFIRMATION" -> RetriedTransferAction.CONFIRM
+        "EXECUTED" -> RetriedTransferAction.REPORT_EXECUTED
+        "PENDING_HANDOFF" -> RetriedTransferAction.REPORT_HANDOFF
+        "IN_FLIGHT" -> RetriedTransferAction.IN_PROGRESS
+        else -> RetriedTransferAction.CLOSED
+    }
+
     /**
      * Resolves a URL path under `assets/web/` and rejects traversal, backslashes,
      * encoded dot segments, and control characters.
@@ -267,6 +304,7 @@ internal class TiyinWebBridge(
     private val scope: CoroutineScope,
     private val onUiReadyCallback: (() -> Unit)? = null,
     private val onUiErrorCallback: ((String) -> Unit)? = null,
+    private val onRequestPinSetup: (() -> Unit)? = null,
     private val onLaunchNativeScanner: ((mode: String, sourceCardId: String, callback: (NativeScannerOutput) -> Unit) -> Unit)? = null,
 ) {
     private val voiceListeningFlag = AtomicBoolean(false)
@@ -278,6 +316,14 @@ internal class TiyinWebBridge(
     private var lastVoiceTranscript: String = ""
 
     private var eventsJob: Job? = null
+
+    /** Mirrors the app lock; while true every request is refused with HTTP 423. */
+    @Volatile
+    private var locked: Boolean = false
+
+    fun setLocked(value: Boolean) {
+        locked = value
+    }
 
     private val cloudPrefs by lazy {
         activity.applicationContext.getSharedPreferences("argon_ai_cloud_prefs", Context.MODE_PRIVATE)
@@ -310,8 +356,15 @@ internal class TiyinWebBridge(
 
     @JavascriptInterface
     fun request(reqId: String, method: String, path: String, bodyJson: String) {
+        TiyinWebAssets.lockGateStatus(locked)?.let { status ->
+            deliverResponse(reqId, status, errorJson("Приложение заблокировано. Введите PIN-код."))
+            return
+        }
         scope.launch {
-            val (status, responseJson) = dispatchSafely(method, path, bodyJson)
+            // Re-check: the lock may have engaged between the JS call and this coroutine.
+            val (status, responseJson) = TiyinWebAssets.lockGateStatus(locked)
+                ?.let { it to errorJson("Приложение заблокировано. Введите PIN-код.") }
+                ?: dispatchSafely(method, path, bodyJson)
             deliverResponse(reqId, status, responseJson)
         }
     }
@@ -568,30 +621,63 @@ internal class TiyinWebBridge(
                 val sourceCardId = body.optString("source_card_id", "").trim()
                 val contactId = body.optString("contact_id", "").trim()
                 val amountTiyin = body.optLong("amount_tiyin", 0L)
-                val note = body.optString("note", "").trim().ifEmpty { "Перевод" }
+                val note = body.optString("note", "").trim()
+                // One key per user attempt, reused by the UI on retry (e.g. after a timeout while the
+                // biometric prompt was open), so a retry can never create a second transfer.
+                val clientRequestId = body.optString("client_request_id", "").trim()
                 if (sourceCardId.isEmpty() || contactId.isEmpty() || amountTiyin <= 0L) {
                     throw IllegalArgumentException("Карта списания, получатель и сумма обязательны")
                 }
+                val sourceText = TiyinWebAssets.manualTransferSourceText(amountTiyin, note)
                 val pending = withContext(Dispatchers.IO) {
-                    core.createTransferProposalByContactId(
-                        sourceCardId = sourceCardId,
-                        contactId = contactId,
-                        amountTiyin = amountTiyin,
-                        rawSourceText = note,
-                        origin = TxOrigin.TEXT,
-                        nowTs = nowSec,
-                    )
+                    if (clientRequestId.isNotEmpty()) {
+                        core.createTransferProposalByContactIdIdempotent(
+                            sourceCardId = sourceCardId,
+                            contactId = contactId,
+                            amountTiyin = amountTiyin,
+                            rawSourceText = sourceText,
+                            origin = TxOrigin.TEXT,
+                            nowTs = nowSec,
+                            clientRequestId = clientRequestId,
+                        )
+                    } else {
+                        core.createTransferProposalByContactId(
+                            sourceCardId = sourceCardId,
+                            contactId = contactId,
+                            amountTiyin = amountTiyin,
+                            rawSourceText = sourceText,
+                            origin = TxOrigin.TEXT,
+                            nowTs = nowSec,
+                        )
+                    }
                 }
-                val (receipt, handoff) = confirmPendingTx(pending, targetBank = null)
-                EngineHolder.notifyVaultUpdated()
+                val payload = JSONObject()
+                when (TiyinWebAssets.retriedTransferAction(pending.status)) {
+                    TiyinWebAssets.RetriedTransferAction.CONFIRM -> {
+                        val (receipt, handoff) = confirmPendingTx(pending, targetBank = null)
+                        EngineHolder.notifyVaultUpdated()
+                        if (receipt != null) {
+                            payload.put("receipt", receiptToJson(receipt))
+                        } else if (handoff != null) {
+                            payload.put("receipt", syntheticHandoffReceipt(pending, nowSec))
+                            payload.put("handoff_bank", handoff.targetBank)
+                        }
+                    }
+                    TiyinWebAssets.RetriedTransferAction.REPORT_EXECUTED -> {
+                        val original = withContext(Dispatchers.IO) { core.getExecutedReceipt(pending.id) }
+                            ?: throw IllegalStateException("Перевод уже выполнен. Проверьте историю операций.")
+                        payload.put("receipt", receiptToJson(original)).put("already_submitted", true)
+                    }
+                    TiyinWebAssets.RetriedTransferAction.REPORT_HANDOFF -> {
+                        payload.put("receipt", syntheticHandoffReceipt(pending, nowSec)).put("already_submitted", true)
+                    }
+                    TiyinWebAssets.RetriedTransferAction.IN_PROGRESS ->
+                        throw IllegalStateException("Перевод уже выполняется. Обновите экран через несколько секунд.")
+                    TiyinWebAssets.RetriedTransferAction.CLOSED ->
+                        throw IllegalStateException("Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
+                }
                 val stateJson = withContext(Dispatchers.IO) { buildWalletStateJson() }
-                val payload = JSONObject().put("state", stateJson)
-                if (receipt != null) {
-                    payload.put("receipt", receiptToJson(receipt))
-                } else if (handoff != null) {
-                    payload.put("receipt", syntheticHandoffReceipt(pending, nowSec))
-                    payload.put("handoff_bank", handoff.targetBank)
-                }
+                payload.put("state", stateJson)
                 200 to payload.toString()
             }
 
@@ -807,6 +893,14 @@ internal class TiyinWebBridge(
                 editor.apply()
                 val result = withContext(Dispatchers.IO) { buildAiStatusJson() }
                 200 to result.toString()
+            }
+
+            "/api/security/pin-setup" -> {
+                requireMethod(method, "POST")
+                val callback = onRequestPinSetup
+                    ?: throw IllegalStateException("Настройка PIN-кода недоступна")
+                withContext(Dispatchers.Main) { callback() }
+                200 to JSONObject().put("ok", true).toString()
             }
 
             "/api/a2ui/action" -> {
@@ -1109,6 +1203,19 @@ internal class TiyinWebBridge(
                 if (pendingTxId.isEmpty()) throw IllegalArgumentException("pending_tx_id обязателен")
                 val targetBank = context.optString("target_bank", "").trim().ifEmpty { null }
                 val pending = withContext(Dispatchers.IO) { core.getPendingTx(pendingTxId) }
+                if (pending.status == "EXECUTED") {
+                    // Double tap or retry on an already confirmed card: report the original result.
+                    val original = withContext(Dispatchers.IO) { core.getExecutedReceipt(pending.id) }
+                    if (original != null) {
+                        val stateJson = withContext(Dispatchers.IO) { buildWalletStateJson() }
+                        return JSONObject()
+                            .put("ok", true)
+                            .put("kind", "TRANSFER_EXECUTED")
+                            .put("summary_ru", "Перевод уже выполнен: ${Money.formatTiyinToUzs(original.amountTiyin)} → ${pending.recipientDisplay}")
+                            .put("receipt", receiptToJson(original))
+                            .put("state", stateJson)
+                    }
+                }
                 val (receipt, handoff) = confirmPendingTx(pending, targetBank = targetBank)
                 EngineHolder.notifyVaultUpdated()
                 val stateJson = withContext(Dispatchers.IO) { buildWalletStateJson() }
@@ -1240,16 +1347,16 @@ internal class TiyinWebBridge(
 
     private suspend fun promptBiometricSignatureHex(pending: PendingTransaction): String {
         val bioManager = BiometricManager.from(activity)
-        val canStrongBio =
-            bioManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                BiometricManager.BIOMETRIC_SUCCESS
-        val preparedSig = if (canStrongBio) {
+        // Crypto-bound unlock of the user-auth key: strong biometrics, or the device credential on
+        // API 30+. Only this signature is accepted by Rust above the confirmation limit.
+        val canUserAuth = UserAuthPrompt.canAuthenticate(bioManager)
+        val preparedSig = if (canUserAuth) {
             withContext(Dispatchers.IO) { ConfirmationSigner.prepareBiometricSignature() }
         } else {
             null
         }
 
-        if (canStrongBio && preparedSig != null) {
+        if (canUserAuth && preparedSig != null) {
             return suspendCancellableCoroutine { cont ->
                 activity.runOnUiThread {
                     val executor = ContextCompat.getMainExecutor(activity)
@@ -1292,14 +1399,10 @@ internal class TiyinWebBridge(
                             }
                         },
                     )
-                    val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Подтвердите платёж в Tiyin")
-                        .setSubtitle(
-                            "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
-                        )
-                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                        .setNegativeButtonText("Отмена")
-                        .build()
+                    val promptInfo = UserAuthPrompt.promptInfo(
+                        title = "Подтвердите платёж в Tiyin",
+                        subtitle = "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
+                    )
                     prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(preparedSig))
                 }
             }
@@ -1311,6 +1414,8 @@ internal class TiyinWebBridge(
         ) == BiometricManager.BIOMETRIC_SUCCESS
 
         if (!canDeviceCredential) {
+            // No screen lock and no biometrics: this is a plain button confirmation. Rust accepts the
+            // standard key only within the confirmation limit and answers BiometricRequired above it.
             return withContext(Dispatchers.IO) {
                 ConfirmationSigner.ensureRegisteredWithCore(core)
                 ConfirmationSigner.signPayloadHashHex(pending.payloadHash)
@@ -1944,6 +2049,9 @@ internal class TiyinWebBridge(
     }
 
     private fun formatCoreException(e: CoreException): String {
+        if (e is CoreException.BiometricRequired) {
+            return activity.getString(R.string.biometric_required)
+        }
         val msg = e.message?.trim().orEmpty()
         return if (msg.isNotEmpty()) msg else e.javaClass.simpleName
     }

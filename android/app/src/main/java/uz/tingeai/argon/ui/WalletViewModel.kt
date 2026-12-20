@@ -36,6 +36,7 @@ import uz.tingeai.argon.readFullWalletSnapshotSync
 import uz.tingeai.argon.security.AppLockManager
 import uz.tingeai.argon.ui.components.InitialWalletSnapshot
 import uz.tingeai.argon.ui.components.launchBiometricConfirmAndExecute
+import uz.tingeai.argon.ui.screens.PinLockMode
 import uz.tingeai.argon.util.Money
 
 enum class AppLockState {
@@ -44,6 +45,17 @@ enum class AppLockState {
     PIN_SETUP_PROMPT,
     UNLOCKED_PIN,
     UNLOCKED_DEMO
+}
+
+/**
+ * Which lock screen must cover the wallet UI, or `null` when the wallet may be shown.
+ * Both the WebView and the native fallback stay hidden (and the JS bridge refuses requests)
+ * whenever this is non-null.
+ */
+internal fun lockScreenModeFor(state: AppLockState): PinLockMode? = when (state) {
+    AppLockState.PIN_REQUIRED -> PinLockMode.UNLOCK
+    AppLockState.PIN_SETUP_PROMPT -> PinLockMode.SETUP
+    AppLockState.LOADING, AppLockState.UNLOCKED_PIN, AppLockState.UNLOCKED_DEMO -> null
 }
 
 data class WalletUiState(
@@ -181,6 +193,20 @@ class WalletViewModel : ViewModel() {
 
     fun onPinSetupCompleted() {
         _uiState.update { it.copy(lockState = AppLockState.UNLOCKED_PIN, isPinSet = true) }
+    }
+
+    /**
+     * Opens PIN setup from settings (web or native). Only allowed while no PIN exists: the setup
+     * screen offers "skip", which would otherwise mark an existing PIN as unset and disable locking.
+     */
+    fun requestPinSetup() {
+        _uiState.update { state ->
+            if (!state.isPinSet && state.lockState == AppLockState.UNLOCKED_DEMO) {
+                state.copy(lockState = AppLockState.PIN_SETUP_PROMPT)
+            } else {
+                state
+            }
+        }
     }
 
     fun onSkipDemoMode() {

@@ -4,10 +4,15 @@ use secrecy::{ExposeSecret, SecretSlice, SecretString};
 
 const MIGRATION_V1_SQL: &str = include_str!("migrations/v1.sql");
 
+/// Migrations after v1, in order. Each runs in its own transaction together with the
+/// `user_version` bump, so a crash leaves the database at the previous version, never half-migrated.
+/// Append new entries; never edit or reorder applied ones.
+const NUMBERED_MIGRATIONS: &[(u32, &str)] = &[(2, include_str!("migrations/v2.sql"))];
+
 #[cfg(feature = "experimental")]
 const SCHEMA_EXPERIMENTAL_SQL: &str = include_str!("schema_experimental.sql");
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 const ENSURE_V1_INDEXES_SQL: &str = "
     CREATE INDEX IF NOT EXISTS idx_transactions_outflow_occurred
@@ -51,6 +56,28 @@ const ENSURE_SMART_HANDOFF_V1_SQL: &str = "
     CREATE INDEX IF NOT EXISTS idx_reconciled_notifications_pending_tx
         ON reconciled_notifications(pending_tx_id);
 ";
+
+/// Applies every migration in [`NUMBERED_MIGRATIONS`] newer than the database's `user_version`.
+fn apply_numbered_migrations(conn: &mut Connection) -> Result<(), CoreError> {
+    let current: u32 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
+    if current > CURRENT_SCHEMA_VERSION {
+        return Err(CoreError::StorageError {
+            reason: format!(
+                "База данных создана более новой версией приложения (схема {current} > {CURRENT_SCHEMA_VERSION})"
+            ),
+        });
+    }
+    for &(version, sql) in NUMBERED_MIGRATIONS {
+        if version <= current {
+            continue;
+        }
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", version)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
 
 fn ensure_v1_smart_handoff_schema(conn: &Connection) -> Result<(), CoreError> {
     let mut stmt = conn.prepare("PRAGMA table_info(pending_transactions)")?;
@@ -144,6 +171,8 @@ impl EncryptedStorage {
             }
             ensure_v1_smart_handoff_schema(&conn)?;
         }
+
+        apply_numbered_migrations(&mut conn)?;
 
         #[cfg(feature = "experimental")]
         {

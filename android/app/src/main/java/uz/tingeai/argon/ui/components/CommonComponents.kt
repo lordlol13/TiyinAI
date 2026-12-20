@@ -56,6 +56,7 @@ import uniffi.argon_core.TransactionRecord
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
 import uz.tingeai.argon.payments.SmartHandoffResult
 import uz.tingeai.argon.security.ConfirmationSigner
+import uz.tingeai.argon.security.UserAuthPrompt
 import uz.tingeai.argon.util.Money
 import java.security.Signature
 import java.time.Instant
@@ -235,12 +236,12 @@ internal fun launchBiometricConfirmAndExecute(
         val executor = ContextCompat.getMainExecutor(activity)
         val subtitle = "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}"
 
-        // Приоритетный путь: аппаратная привязка BiometricPrompt.CryptoObject к ключу P-256 (BIOMETRIC_STRONG)
-        val canStrongBio = bioManager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-            BiometricManager.BIOMETRIC_SUCCESS
-        val bioSignature = if (canStrongBio) ConfirmationSigner.prepareBiometricSignature() else null
+        // Аппаратная привязка BiometricPrompt.CryptoObject к ключу P-256 с аутентификацией пользователя
+        // (биометрия или, на API 30+, PIN устройства) — единственная подпись, принимаемая сверх лимита.
+        val canUserAuth = UserAuthPrompt.canAuthenticate(bioManager)
+        val bioSignature = if (canUserAuth) ConfirmationSigner.prepareBiometricSignature() else null
 
-        if (canStrongBio && bioSignature != null) {
+        if (canUserAuth && bioSignature != null) {
             val prompt = BiometricPrompt(
                 activity,
                 executor,
@@ -275,12 +276,10 @@ internal fun launchBiometricConfirmAndExecute(
                     }
                 }
             )
-            val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Подтвердите платёж в Tiyin")
-                .setSubtitle(subtitle)
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                .setNegativeButtonText("Отмена")
-                .build()
+            val promptInfo = UserAuthPrompt.promptInfo(
+                title = "Подтвердите платёж в Tiyin",
+                subtitle = subtitle
+            )
             prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(bioSignature))
             return
         }

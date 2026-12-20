@@ -146,6 +146,8 @@ class TiyinWebBridgeTest {
         NotificationCaptureStore.clearForTest()
         val service = ArgonNotificationListenerService()
         var recordedInflowAmount = 0L
+        var recordedInflowCount = 0
+        val seenDedupKeys = HashSet<String>()
         var vaultUpdates = 0
 
         val fakeCore = Proxy.newProxyInstance(
@@ -167,8 +169,11 @@ class TiyinWebBridgeTest {
                         isDefault = true,
                     )
                 )
-                "recordIncomingTransfer" -> {
+                "recordIncomingTransferDedup" -> {
+                    // Mirrors Rust: one ledger entry per dedup key, null for repeats.
+                    if (!seenDedupKeys.add(args[4] as String)) return@newProxyInstance null
                     recordedInflowAmount = args[2] as Long
+                    recordedInflowCount++
                     TransactionReceipt(
                         transactionId = "tx_inflow_1",
                         pendingTxId = "",
@@ -191,6 +196,7 @@ class TiyinWebBridgeTest {
             coreProvider = { fakeCore },
             onVaultUpdated = { vaultUpdates++ },
             captureAllApps = true,
+            notificationKey = "0|com.whatsapp|7|null|10123",
         )
         assertTrue(acceptedCredit)
         assertEquals(35_000_000L, recordedInflowAmount)
@@ -200,6 +206,23 @@ class TiyinWebBridgeTest {
         assertEquals("INFLOW", stored[0].outcome)
         assertFalse(stored[0].maskedText.contains("12345678"))
         assertTrue(stored[0].maskedText.contains("[СКРЫТО]"))
+
+        // The same notification updated a minute later must not credit the balance again.
+        val repostedCredit = service.processNotificationFields(
+            sourcePackage = "com.whatsapp",
+            title = "Agrobank",
+            bigText = null,
+            text = "Popolnenie karty 8600123456784911: 350 000 sum, ostatok 4 500 000 sum",
+            textLines = null,
+            postedEpochSec = 1_735_000_570L,
+            coreProvider = { fakeCore },
+            onVaultUpdated = { vaultUpdates++ },
+            captureAllApps = true,
+            notificationKey = "0|com.whatsapp|7|null|10123",
+        )
+        assertFalse(repostedCredit)
+        assertEquals(1, recordedInflowCount)
+        assertEquals(1, vaultUpdates)
 
         val rejectedChat = service.processNotificationFields(
             sourcePackage = "com.whatsapp",
@@ -213,5 +236,36 @@ class TiyinWebBridgeTest {
             captureAllApps = true,
         )
         assertFalse(rejectedChat)
+    }
+
+    @Test
+    fun incomingCreditDedupKeyIsStableAcrossRepostsAndDistinctPerMessage() {
+        val text = "Popolnenie: 350 000 sum, ostatok 4 500 000 sum"
+        val key = "0|uz.bank|7|null|10123"
+        val first = ArgonNotificationListenerService.computeIncomingCreditDedupHash("uz.bank", key, text, 1_000L)
+        val reposted = ArgonNotificationListenerService.computeIncomingCreditDedupHash("uz.bank", key, "  $text ", 61_000L)
+        val nextMessage = ArgonNotificationListenerService.computeIncomingCreditDedupHash(
+            "uz.bank", key, "Popolnenie: 350 000 sum, ostatok 4 850 000 sum", 61_000L,
+        )
+        assertEquals(first, reposted)
+        assertTrue(first != nextMessage)
+    }
+
+    @Test
+    fun retriedTransferAttemptNeverConfirmsTwice() {
+        val action = TiyinWebAssets::retriedTransferAction
+        assertEquals(TiyinWebAssets.RetriedTransferAction.CONFIRM, action("AWAITING_CONFIRMATION"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.REPORT_EXECUTED, action("EXECUTED"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.REPORT_HANDOFF, action("PENDING_HANDOFF"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.IN_PROGRESS, action("IN_FLIGHT"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.CLOSED, action("CANCELLED"))
+        assertEquals(TiyinWebAssets.RetriedTransferAction.CLOSED, action("EXPIRED"))
+    }
+
+    @Test
+    fun manualTransferSourceTextAlwaysContainsTheAmount() {
+        assertEquals("Перевод 50000 сум", TiyinWebAssets.manualTransferSourceText(5_000_000L, ""))
+        assertEquals("Перевод 50000 сум (за обед)", TiyinWebAssets.manualTransferSourceText(5_000_000L, "  за обед "))
+        assertEquals("Перевод 1234.05 сум", TiyinWebAssets.manualTransferSourceText(123_405L, ""))
     }
 }

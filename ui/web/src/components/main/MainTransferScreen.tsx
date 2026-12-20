@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { NativeTimeoutError } from '../../api/argonClient';
 import type { DevicePlatform } from '../DockedCardScene3D';
 import {
   formatUzs,
@@ -32,6 +33,7 @@ export interface MainTransferScreenProps {
     recipient: TransferRecipient;
     amountUzs: number;
     note: string;
+    clientRequestId: string;
   }) => Promise<void>;
   onAddContact: (payload: {
     display_name: string;
@@ -76,6 +78,9 @@ export function MainTransferScreen({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
+  // Idempotency key of the current attempt. Kept only after a timeout (native may still complete
+  // the transfer), so retrying the same card/recipient/amount cannot create a second transfer.
+  const attemptRef = useRef<{ key: string; signature: string } | null>(null);
   const [sentFeedback, setSentFeedback] = useState<{
     amount: number;
     recipientName: string;
@@ -126,13 +131,19 @@ export function MainTransferScreen({
     if (!canSubmit || !recipient) return;
     setSubmitting(true);
     setTransferError(null);
+    const signature = `${activeCard.id}|${recipient.id}|${amountValue}`;
+    if (attemptRef.current?.signature !== signature) {
+      attemptRef.current = { key: newAttemptKey(), signature };
+    }
     try {
       await onExecuteTransfer({
         cardId: activeCard.id,
         recipient,
         amountUzs: amountValue,
         note: note.trim(),
+        clientRequestId: attemptRef.current.key,
       });
+      attemptRef.current = null;
       setSentFeedback({
         amount: amountValue,
         recipientName: recipient.name,
@@ -143,7 +154,16 @@ export function MainTransferScreen({
         setSentFeedback(null);
       }, 1900);
     } catch (err) {
-      setTransferError(err instanceof Error ? err.message : 'Не удалось выполнить перевод');
+      if (!(err instanceof NativeTimeoutError)) {
+        attemptRef.current = null;
+      }
+      setTransferError(
+        err instanceof NativeTimeoutError
+          ? 'Ответ задерживается. Повторите — дубликат перевода не будет создан.'
+          : err instanceof Error
+            ? err.message
+            : 'Не удалось выполнить перевод',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -461,4 +481,11 @@ export function MainTransferScreen({
       )}
     </div>
   );
+}
+
+function newAttemptKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }

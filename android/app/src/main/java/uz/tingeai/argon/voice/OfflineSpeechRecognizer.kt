@@ -10,7 +10,10 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import uz.tingeai.argon.ManagedBackendSlot
+import uz.tingeai.argon.R
 import uz.tingeai.argon.llm.LocalModelManager
+import uniffi.argon_core.ArgonCoreInterface
+import uniffi.argon_core.SpeakerDecision
 import java.io.File
 
 sealed class SttRecognitionResult {
@@ -188,6 +191,28 @@ object OfflineSpeechRecognizer {
         } ?: SttRecognitionResult.Unavailable(
             "Локальная STT-модель (GigaAM/SenseVoice) не загружена; используйте системный офлайн-ввод"
         )
+    }
+
+    fun transcribeCommand(
+        context: Context,
+        core: ArgonCoreInterface,
+        pcmFloatMono16k: FloatArray,
+        verifyOwner: Boolean
+    ): SttRecognitionResult {
+        if (verifyOwner) {
+            val decision = try {
+                val sample = SpeakerEmbedder.requireNeuralSample(pcmFloatMono16k, context)
+                core.speakerVerify(sample.embedding, sample.modelId)
+            } catch (e: Throwable) {
+                return SttRecognitionResult.Unavailable(
+                    e.message ?: context.getString(R.string.voice_unavailable)
+                )
+            }
+            if (decision !is SpeakerDecision.Owner) {
+                return SttRecognitionResult.Unavailable(context.getString(R.string.stt_not_owner))
+            }
+        }
+        return transcribeInMemory(pcmFloatMono16k, context = context)
     }
 
     fun release() {

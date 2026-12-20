@@ -789,6 +789,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_create_transfer_proposal_by_contact_id(
     ): Int
+    external fun uniffi_argon_core_checksum_method_argoncore_create_transfer_proposal_by_contact_id_idempotent(
+    ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_delete_all_models(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_delete_contact(
@@ -808,6 +810,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_argon_core_checksum_method_argoncore_format_tiyin_ru(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_get_active_chat_feed(
+    ): Int
+    external fun uniffi_argon_core_checksum_method_argoncore_get_executed_receipt(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_get_gbnf_ru_intent_grammar(
     ): Int
@@ -874,6 +878,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_argon_core_checksum_method_argoncore_reconcile_incoming_notification(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer(
+    ): Int
+    external fun uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer_dedup(
     ): Int
     external fun uniffi_argon_core_checksum_method_argoncore_register_biometric_confirmation_pubkey_hex(
     ): Int
@@ -971,6 +977,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_create_transfer_proposal_by_contact_id(`ptr`: Long,`sourceCardId`: RustBuffer.ByValue,`contactId`: RustBuffer.ByValue,`amountTiyin`: Long,`rawSourceText`: RustBuffer.ByValue,`origin`: RustBuffer.ByValue,`nowTs`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_argon_core_fn_method_argoncore_create_transfer_proposal_by_contact_id_idempotent(`ptr`: Long,`sourceCardId`: RustBuffer.ByValue,`contactId`: RustBuffer.ByValue,`amountTiyin`: Long,`rawSourceText`: RustBuffer.ByValue,`origin`: RustBuffer.ByValue,`nowTs`: Long,`clientRequestId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_delete_all_models(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_argon_core_fn_method_argoncore_delete_contact(`ptr`: Long,`contactId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -990,6 +998,8 @@ internal object UniffiLib {
     external fun uniffi_argon_core_fn_method_argoncore_format_tiyin_ru(`ptr`: Long,`amountTiyin`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_get_active_chat_feed(`ptr`: Long,`nowTs`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_argon_core_fn_method_argoncore_get_executed_receipt(`ptr`: Long,`pendingTxId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_get_gbnf_ru_intent_grammar(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1056,6 +1066,8 @@ internal object UniffiLib {
     external fun uniffi_argon_core_fn_method_argoncore_reconcile_incoming_notification(`ptr`: Long,`bank`: RustBuffer.ByValue,`amountUzs`: Long,`timestampMs`: Long,`rawHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_record_incoming_transfer(`ptr`: Long,`cardId`: RustBuffer.ByValue,`senderDisplay`: RustBuffer.ByValue,`amountTiyin`: Long,`nowTs`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_argon_core_fn_method_argoncore_record_incoming_transfer_dedup(`ptr`: Long,`cardId`: RustBuffer.ByValue,`senderDisplay`: RustBuffer.ByValue,`amountTiyin`: Long,`nowTs`: Long,`rawHash`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_argon_core_fn_method_argoncore_register_biometric_confirmation_pubkey_hex(`ptr`: Long,`pubkeyDerHex`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
@@ -1258,6 +1270,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_argon_core_checksum_method_argoncore_create_transfer_proposal_by_contact_id() and 0xFFFF) != 41602) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_create_transfer_proposal_by_contact_id_idempotent() and 0xFFFF) != 58364) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_delete_all_models() and 0xFFFF) != 7139) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1286,6 +1301,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_get_active_chat_feed() and 0xFFFF) != 12181) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_get_executed_receipt() and 0xFFFF) != 26727) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_get_gbnf_ru_intent_grammar() and 0xFFFF) != 53876) {
@@ -1385,6 +1403,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer() and 0xFFFF) != 64871) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_argon_core_checksum_method_argoncore_record_incoming_transfer_dedup() and 0xFFFF) != 50626) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_argon_core_checksum_method_argoncore_register_biometric_confirmation_pubkey_hex() and 0xFFFF) != 55323) {
@@ -2006,6 +2027,12 @@ public interface ArgonCoreInterface {
     
     fun `createTransferProposalByContactId`(`sourceCardId`: kotlin.String, `contactId`: kotlin.String, `amountTiyin`: kotlin.Long, `rawSourceText`: kotlin.String, `origin`: TxOrigin, `nowTs`: kotlin.Long): PendingTransaction
     
+    /**
+     * Idempotent per `client_request_id`: a retried attempt returns the original pending transfer
+     * (in its current status) instead of creating a second one.
+     */
+    fun `createTransferProposalByContactIdIdempotent`(`sourceCardId`: kotlin.String, `contactId`: kotlin.String, `amountTiyin`: kotlin.Long, `rawSourceText`: kotlin.String, `origin`: TxOrigin, `nowTs`: kotlin.Long, `clientRequestId`: kotlin.String): PendingTransaction
+    
     fun `deleteAllModels`()
     
     fun `deleteContact`(`contactId`: kotlin.String)
@@ -2028,6 +2055,11 @@ public interface ArgonCoreInterface {
     fun `formatTiyinRu`(`amountTiyin`: kotlin.Long): kotlin.String
     
     fun `getActiveChatFeed`(`nowTs`: kotlin.Long): List<ChatItem>
+    
+    /**
+     * Receipt of an already executed transfer, or `None` if it has not executed.
+     */
+    fun `getExecutedReceipt`(`pendingTxId`: kotlin.String): TransactionReceipt?
     
     fun `getGbnfRuIntentGrammar`(): kotlin.String
     
@@ -2101,6 +2133,12 @@ public interface ArgonCoreInterface {
     fun `reconcileIncomingNotification`(`bank`: kotlin.String, `amountUzs`: kotlin.Long, `timestampMs`: kotlin.Long, `rawHash`: kotlin.String): ReconcileResult
     
     fun `recordIncomingTransfer`(`cardId`: kotlin.String, `senderDisplay`: kotlin.String, `amountTiyin`: kotlin.Long, `nowTs`: kotlin.Long): TransactionReceipt
+    
+    /**
+     * Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
+     * Returns `None` when this credit was already recorded.
+     */
+    fun `recordIncomingTransferDedup`(`cardId`: kotlin.String, `senderDisplay`: kotlin.String, `amountTiyin`: kotlin.Long, `nowTs`: kotlin.Long, `rawHash`: kotlin.String): TransactionReceipt?
     
     fun `registerBiometricConfirmationPubkeyHex`(`pubkeyDerHex`: kotlin.String)
     
@@ -2552,6 +2590,31 @@ open class ArgonCore: Disposable, AutoCloseable, ArgonCoreInterface
     
 
     
+    /**
+     * Idempotent per `client_request_id`: a retried attempt returns the original pending transfer
+     * (in its current status) instead of creating a second one.
+     */
+    @Throws(CoreException::class)override fun `createTransferProposalByContactIdIdempotent`(`sourceCardId`: kotlin.String, `contactId`: kotlin.String, `amountTiyin`: kotlin.Long, `rawSourceText`: kotlin.String, `origin`: TxOrigin, `nowTs`: kotlin.Long, `clientRequestId`: kotlin.String): PendingTransaction {
+            return FfiConverterTypePendingTransaction.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_create_transfer_proposal_by_contact_id_idempotent(
+        it,
+        
+        FfiConverterString.lower(`sourceCardId`),
+        FfiConverterString.lower(`contactId`),
+        FfiConverterLong.lower(`amountTiyin`),
+        FfiConverterString.lower(`rawSourceText`),
+        FfiConverterTypeTxOrigin.lower(`origin`),
+        FfiConverterLong.lower(`nowTs`),
+        FfiConverterString.lower(`clientRequestId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(CoreException::class)override fun `deleteAllModels`()
         = 
     callWithHandle {
@@ -2695,6 +2758,24 @@ open class ArgonCore: Disposable, AutoCloseable, ArgonCoreInterface
         it,
         
         FfiConverterLong.lower(`nowTs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Receipt of an already executed transfer, or `None` if it has not executed.
+     */
+    @Throws(CoreException::class)override fun `getExecutedReceipt`(`pendingTxId`: kotlin.String): TransactionReceipt? {
+            return FfiConverterOptionalTypeTransactionReceipt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_get_executed_receipt(
+        it,
+        
+        FfiConverterString.lower(`pendingTxId`),_status)
 }
     }
     )
@@ -3208,6 +3289,29 @@ open class ArgonCore: Disposable, AutoCloseable, ArgonCoreInterface
         FfiConverterString.lower(`senderDisplay`),
         FfiConverterLong.lower(`amountTiyin`),
         FfiConverterLong.lower(`nowTs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
+     * Returns `None` when this credit was already recorded.
+     */
+    @Throws(CoreException::class)override fun `recordIncomingTransferDedup`(`cardId`: kotlin.String, `senderDisplay`: kotlin.String, `amountTiyin`: kotlin.Long, `nowTs`: kotlin.Long, `rawHash`: kotlin.String): TransactionReceipt? {
+            return FfiConverterOptionalTypeTransactionReceipt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_argon_core_fn_method_argoncore_record_incoming_transfer_dedup(
+        it,
+        
+        FfiConverterString.lower(`cardId`),
+        FfiConverterString.lower(`senderDisplay`),
+        FfiConverterLong.lower(`amountTiyin`),
+        FfiConverterLong.lower(`nowTs`),
+        FfiConverterString.lower(`rawHash`),_status)
 }
     }
     )
@@ -5674,6 +5778,14 @@ sealed class CoreException: kotlin.Exception() {
             get() = ""
     }
     
+    class IdempotencyKeyConflict(
+        
+        val `clientRequestId`: kotlin.String
+        ) : CoreException() {
+        override val message
+            get() = "clientRequestId=${ `clientRequestId` }"
+    }
+    
 
     
 
@@ -5734,6 +5846,9 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 )
             19 -> CoreException.SpeakerNotVerified()
             20 -> CoreException.ModelNotLoaded()
+            21 -> CoreException.IdempotencyKeyConflict(
+                FfiConverterString.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -5831,6 +5946,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is CoreException.IdempotencyKeyConflict -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`clientRequestId`)
+            )
         }
     }
 
@@ -5925,6 +6045,11 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             }
             is CoreException.ModelNotLoaded -> {
                 buf.putInt(20)
+                Unit
+            }
+            is CoreException.IdempotencyKeyConflict -> {
+                buf.putInt(21)
+                FfiConverterString.write(value.`clientRequestId`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -7014,6 +7139,38 @@ public object FfiConverterOptionalTypeSpeakerProfileInfo: FfiConverterRustBuffer
         } else {
             buf.put(1)
             FfiConverterTypeSpeakerProfileInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTransactionReceipt: FfiConverterRustBuffer<TransactionReceipt?> {
+    override fun read(buf: ByteBuffer): TransactionReceipt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTransactionReceipt.read(buf)
+    }
+
+    override fun allocationSize(value: TransactionReceipt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTransactionReceipt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TransactionReceipt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTransactionReceipt.write(value, buf)
         }
     }
 }

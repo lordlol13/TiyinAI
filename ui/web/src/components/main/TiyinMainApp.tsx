@@ -302,12 +302,14 @@ export function TiyinMainApp({
       recipient: TransferRecipient;
       amountUzs: number;
       note: string;
+      clientRequestId: string;
     }) => {
       const res = await executeTransferApi({
         source_card_id: payload.cardId,
         contact_id: payload.recipient.id,
         amount_tiyin: uzsToTiyin(payload.amountUzs),
         note: payload.note.trim() || undefined,
+        client_request_id: payload.clientRequestId,
       });
       applyArgonState(res.state);
       void refreshAnalytics();

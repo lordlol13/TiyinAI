@@ -376,6 +376,8 @@ fn test_ws4_rail_routing_and_signature_enforcement() {
 
     let secret_key: [u8; 32] = [0x42; 32];
     let (spki_der, _) = derive_spki_and_sign_for_test(&secret_key, b"init");
+    // Above-limit confirmations need the user-auth (biometric) slot.
+    core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     core.register_confirmation_public_key(spki_der).unwrap();
 
     let pending = core

@@ -39,9 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +58,7 @@ import uniffi.argon_core.ArgonCore
 import uniffi.argon_core.RailMode
 import uz.tingeai.argon.notifications.ShareReceiverActivity
 import uz.tingeai.argon.ui.AppLockState
+import uz.tingeai.argon.ui.lockScreenModeFor
 import uz.tingeai.argon.ui.WalletUiState
 import uz.tingeai.argon.ui.WalletViewModel
 import uz.tingeai.argon.ui.components.BankPickerSheet
@@ -148,21 +152,65 @@ class MainActivity : FragmentActivity() {
                         AppLockState.PIN_SETUP_PROMPT,
                         AppLockState.UNLOCKED_PIN,
                         AppLockState.UNLOCKED_DEMO -> {
-                            if (useNativeFallback) {
-                                ArgonWalletApp(
-                                    core = core,
-                                    viewModel = viewModel,
-                                    uiState = uiState
-                                )
-                            } else {
-                                TiyinWebScreen(
-                                    core = core,
-                                    activity = this@MainActivity,
-                                    pendingSharedDraft = uiState.assistantDraftText,
-                                    pendingSharedChannel = uiState.assistantDraftChannel,
-                                    onConsumeSharedDraft = { viewModel.consumeAssistantDraft() },
-                                    onFallbackToNative = { useNativeFallback = true }
-                                )
+                            val lockMode = lockScreenModeFor(uiState.lockState)
+                            val locked = lockMode != null
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                // The wallet stays composed so the WebView is not reloaded on every
+                                // unlock, but it is hidden from accessibility while the lock is shown.
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(if (locked) Modifier.clearAndSetSemantics { } else Modifier)
+                                ) {
+                                    if (useNativeFallback) {
+                                        ArgonWalletApp(
+                                            core = core,
+                                            viewModel = viewModel,
+                                            uiState = uiState
+                                        )
+                                    } else {
+                                        TiyinWebScreen(
+                                            core = core,
+                                            activity = this@MainActivity,
+                                            locked = locked,
+                                            pendingSharedDraft = uiState.assistantDraftText,
+                                            pendingSharedChannel = uiState.assistantDraftChannel,
+                                            onConsumeSharedDraft = { viewModel.consumeAssistantDraft() },
+                                            onRequestPinSetup = { viewModel.requestPinSetup() },
+                                            onFallbackToNative = { useNativeFallback = true }
+                                        )
+                                    }
+                                }
+                                if (lockMode != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0xFFFAFAFC))
+                                            // Swallow every touch the lock screen itself does not use so
+                                            // nothing reaches the wallet underneath.
+                                            .pointerInput(Unit) {
+                                                awaitPointerEventScope {
+                                                    while (true) {
+                                                        awaitPointerEvent(PointerEventPass.Main)
+                                                            .changes
+                                                            .forEach { it.consume() }
+                                                    }
+                                                }
+                                            }
+                                    ) {
+                                        // Composed after the WebView's handler, so it wins: Back on the
+                                        // lock screen leaves the app instead of navigating the wallet.
+                                        androidx.activity.compose.BackHandler(enabled = true) {
+                                            moveTaskToBack(true)
+                                        }
+                                        PinLockScreen(
+                                            mode = lockMode,
+                                            onUnlocked = { viewModel.onPinUnlocked() },
+                                            onPinCreated = { viewModel.onPinSetupCompleted() },
+                                            onSkipDemoMode = { viewModel.onSkipDemoMode() }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

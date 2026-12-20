@@ -149,7 +149,7 @@
     <string name="speaker_download">Скачать WeSpeaker CAM++ (29 МБ)</string>
     <string name="speaker_active">Модель проверки голоса: %1$s</string>
     <string name="voice_unavailable">Распознавание речи недоступно. Используйте кнопку оплаты.</string>
-    <string name="biometric_required">Для этой суммы нужна биометрическая подпись. Проверьте настройки устройства.</string>
+    <string name="biometric_required">Для этой суммы нужно подтверждение отпечатком, лицом или блокировкой экрана. Включите их в настройках телефона.</string>
     <string name="stt_failed">Не удалось загрузить модель речи. Проверьте подключение к Wi-Fi.</string>
     <string name="stt_permission">Разрешите доступ к микрофону для записи.</string>
     <string name="stt_retry">Речь не распознана. Повторите запись.</string>

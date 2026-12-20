@@ -407,6 +407,42 @@ impl ArgonCore {
         )
     }
 
+    /// Idempotent per `client_request_id`: a retried attempt returns the original pending transfer
+    /// (in its current status) instead of creating a second one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_transfer_proposal_by_contact_id_idempotent(
+        &self,
+        source_card_id: String,
+        contact_id: String,
+        amount_tiyin: i64,
+        raw_source_text: String,
+        origin: TxOrigin,
+        now_ts: i64,
+        client_request_id: String,
+    ) -> Result<PendingTransaction, CoreError> {
+        let guard = self.db()?;
+        tx_pipeline::create_transfer_proposal_by_contact_id_idempotent(
+            guard.conn(),
+            &self.configs.limits,
+            &source_card_id,
+            &contact_id,
+            amount_tiyin,
+            &raw_source_text,
+            origin,
+            now_ts,
+            &client_request_id,
+        )
+    }
+
+    /// Receipt of an already executed transfer, or `None` if it has not executed.
+    pub fn get_executed_receipt(
+        &self,
+        pending_tx_id: String,
+    ) -> Result<Option<TransactionReceipt>, CoreError> {
+        let guard = self.db()?;
+        tx_pipeline::get_executed_receipt(guard.conn(), &pending_tx_id)
+    }
+
     pub fn get_pending_tx(&self, pending_tx_id: String) -> Result<PendingTransaction, CoreError> {
         let guard = self.db()?;
         tx_pipeline::get_pending_tx(guard.conn(), &pending_tx_id)
@@ -746,6 +782,27 @@ impl ArgonCore {
             &sender_display,
             amount_tiyin,
             now_ts,
+        )
+    }
+
+    /// Like [`Self::record_incoming_transfer`] but idempotent per `raw_hash` (notification capture).
+    /// Returns `None` when this credit was already recorded.
+    pub fn record_incoming_transfer_dedup(
+        &self,
+        card_id: String,
+        sender_display: String,
+        amount_tiyin: i64,
+        now_ts: i64,
+        raw_hash: String,
+    ) -> Result<Option<TransactionReceipt>, CoreError> {
+        let mut guard = self.db()?;
+        tx_pipeline::record_incoming_transfer_dedup(
+            guard.conn_mut(),
+            &card_id,
+            &sender_display,
+            amount_tiyin,
+            now_ts,
+            &raw_hash,
         )
     }
 

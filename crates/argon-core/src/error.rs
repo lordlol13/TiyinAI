@@ -41,7 +41,7 @@ pub enum CoreError {
     #[error("Транзакция уже обработана или отменена (статус: {current_status})")]
     PendingTxInvalidStatus { current_status: String },
 
-    #[error("Для данной суммы требуется биометрическое подтверждение или кнопка с подписью")]
+    #[error("Сверх лимита подтверждения требуется подпись ключа с биометрией или блокировкой экрана")]
     BiometricRequired,
 
     #[error("Несовпадение контрольного хэша транзакции (payload_hash)")]
@@ -76,6 +76,9 @@ pub enum CoreError {
 
     #[error("Локальная AI-модель не загружена")]
     ModelNotLoaded,
+
+    #[error("Ключ повтора уже использован для другого перевода: {client_request_id}")]
+    IdempotencyKeyConflict { client_request_id: String },
 }
 
 impl From<rusqlite::Error> for CoreError {
