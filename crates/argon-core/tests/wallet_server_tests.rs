@@ -17,7 +17,7 @@ struct RunningServer {
 }
 
 impl RunningServer {
-    fn spawn() -> Self {
+    fn start_process() -> Self {
         let probe = TcpListener::bind("127.0.0.1:0").expect("Bind ephemeral port");
         let port = probe.local_addr().expect("Local addr").port();
         drop(probe);
@@ -33,9 +33,13 @@ impl RunningServer {
             .stderr(Stdio::null());
 
         let child = cmd.spawn().expect("Spawn argon_wallet_server binary");
+        Self { child, port }
+    }
 
+    fn spawn() -> Self {
+        let server = Self::start_process();
         let deadline = Instant::now() + Duration::from_secs(10);
-        let addr = format!("127.0.0.1:{port}");
+        let addr = format!("127.0.0.1:{}", server.port);
         loop {
             if let Ok(mut stream) = TcpStream::connect(&addr) {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -55,7 +59,7 @@ impl RunningServer {
             std::thread::sleep(Duration::from_millis(40));
         }
 
-        Self { child, port }
+        server
     }
 
     fn send_raw(&self, raw_request: &str) -> HttpResponse {
@@ -348,26 +352,42 @@ fn wallet_server_executes_valid_ecdsa_signed_transfer_and_confirm_pending() {
 
 #[test]
 fn wallet_server_bounds_concurrency_with_503_when_saturated() {
-    let server = RunningServer::spawn();
+    // Keep the readiness connection so its permit cannot race the 32nd socket.
+    let server = RunningServer::start_process();
     let addr = format!("127.0.0.1:{}", server.port);
 
     let mut held_sockets = Vec::with_capacity(32);
-    for _ in 0..32 {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match TcpStream::connect(&addr) {
+            Ok(sock) => {
+                held_sockets.push(sock);
+                break;
+            }
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
+            Err(err) => panic!("Wallet server failed to start on {addr}: {err}"),
+        }
+    }
+    for _ in 1..32 {
         let sock = TcpStream::connect(&addr).expect("Open holding TCP socket");
         held_sockets.push(sock);
     }
-
-    std::thread::sleep(Duration::from_millis(200));
 
     let overflow_resp = server.request("GET", "/api/state", None, None);
     assert_eq!(overflow_resp.status_code, 503);
     assert_eq!(overflow_resp.status_line, "HTTP/1.1 503 Service Unavailable");
 
     drop(held_sockets);
-    std::thread::sleep(Duration::from_millis(150));
-
-    let recovered = server.request("GET", "/api/state", None, None);
-    assert_eq!(recovered.status_code, 200);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let recovered = server.request("GET", "/api/state", None, None);
+        if recovered.status_code == 200 {
+            break;
+        }
+        assert_eq!(recovered.status_code, 503);
+        assert!(Instant::now() < deadline, "Server remained saturated");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
