@@ -71,8 +71,10 @@ import uniffi.argon_core.ModelRecord
 import uniffi.argon_core.NetworkEvent
 import uniffi.argon_core.RailMode
 import uniffi.argon_core.SpeakerProfileInfo
+import uz.tingeai.argon.BuildConfig
 import uz.tingeai.argon.EngineHolder
 import uz.tingeai.argon.R
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.llm.LocalModelManager
 import uz.tingeai.argon.notifications.ArgonNotificationListenerService
 import uz.tingeai.argon.security.AppLockManager
@@ -124,7 +126,7 @@ internal fun SettingsPrivacyScreen(
 
     var showAddCardDialog by remember { mutableStateOf(false) }
     var newCardPan by remember { mutableStateOf("") }
-    var newCardBalanceUzs by remember { mutableStateOf("1000000") }
+    var newCardBalanceUzs by remember { mutableStateOf(if (BuildConfig.IS_QA_BUILD) "1000000" else "0") }
     var panInspection by remember { mutableStateOf<CardInspectionResult?>(null) }
 
     var enrollSamplesCollected by remember { mutableIntStateOf(0) }
@@ -169,7 +171,7 @@ internal fun SettingsPrivacyScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onError(e.message ?: "Ошибка чтения метаданных безопасности")
+                onError(e.message ?: context.getString(R.string.settings_err_read_metadata))
             }
         }
     }
@@ -193,7 +195,7 @@ internal fun SettingsPrivacyScreen(
     fun recordVoiceSampleAndAdd() {
         pttFlag.set(true)
         isRecordingEnroll = true
-        speakerStatusText = "Запись сэмпла ${enrollSamplesCollected + 1}/$enrollSamplesRequired... Говорите фразу (напр. «Узум, скинь папе»)"
+        speakerStatusText = context.getString(R.string.settings_speaker_recording, enrollSamplesCollected + 1, enrollSamplesRequired)
         scope.launch {
             try {
                 val nowSec = System.currentTimeMillis() / 1000L
@@ -206,23 +208,31 @@ internal fun SettingsPrivacyScreen(
                             stateOut = core.speakerEnrollAddSample(sample.embedding, sample.modelId, nowSec)
                         }
                     )
-                    stateOut ?: throw IllegalStateException("Речь не зафиксирована (говорите ближе к микрофону)")
+                    stateOut ?: throw IllegalStateException(context.getString(R.string.settings_speaker_no_speech))
                 }
                 enrollSamplesCollected = st.samplesCollected.toInt()
                 enrollSamplesRequired = st.samplesRequired.toInt()
                 if (st.samplesCollected >= st.samplesRequired) {
                     val prof = withContext(Dispatchers.IO) { core.speakerEnrollFinish(nowSec) }
-                    speakerStatusText = "Профиль владельца сохранён (${prof.samples} сэмплов, порог ${String.format(Locale.US, "%.2f", prof.threshold)})"
+                    speakerStatusText = context.getString(
+                        R.string.settings_speaker_saved,
+                        prof.samples,
+                        String.format(Locale.US, "%.2f", prof.threshold)
+                    )
                     enrollSamplesCollected = 0
-                    onBannerMessage("Голосовой профиль владельца создан")
+                    onBannerMessage(context.getString(R.string.settings_speaker_created_banner))
                     onStateUpdated()
                 } else {
-                    speakerStatusText = "Сэмпл ${st.samplesCollected}/${st.samplesRequired} принят — запишите следующий"
+                    speakerStatusText = context.getString(
+                        R.string.settings_speaker_sample_accepted,
+                        st.samplesCollected,
+                        st.samplesRequired
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onError(e.message ?: "Ошибка записи голосового сэмпла")
+                onError(e.message ?: context.getString(R.string.settings_speaker_record_err))
                 speakerStatusText = null
             } finally {
                 pttFlag.set(false)
@@ -237,7 +247,7 @@ internal fun SettingsPrivacyScreen(
         if (granted) {
             recordVoiceSampleAndAdd()
         } else {
-            onError("Необходимо разрешение RECORD_AUDIO для настройки голоса владельца")
+            onError(context.getString(R.string.settings_speaker_mic_required))
         }
     }
 
@@ -285,7 +295,7 @@ internal fun SettingsPrivacyScreen(
             ) {
                 Text(stringResource(R.string.settings_vault_title), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(
-                    "Версия: ${info.version} • Схема SQLCipher v${info.schemaVersion} • Experimental: ${info.experimentalEnabled}",
+                    stringResource(R.string.settings_vault_meta, info.version, info.schemaVersion.toInt(), info.experimentalEnabled.toString()),
                     fontSize = 12.sp,
                     color = Color.Gray
                 )
@@ -343,13 +353,20 @@ internal fun SettingsPrivacyScreen(
                         color = if (isDemo) Color.White else Color(0xFF222A2A)
                     )
                 }
+                val handoffDisabled = QaRuntimePolicy.isBankHandoffDisabled()
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSmart) Color(0xFF6536A5) else Color(0xFFF6F5FA))
+                        .background(
+                            when {
+                                isSmart && !handoffDisabled -> Color(0xFF6536A5)
+                                handoffDisabled -> Color(0xFFE5E7EB)
+                                else -> Color(0xFFF6F5FA)
+                            }
+                        )
                         .semantics { role = Role.RadioButton }
-                        .clickable { onSetRailMode(RailMode.SMART_HANDOFF) }
+                        .clickable(enabled = !handoffDisabled) { onSetRailMode(RailMode.SMART_HANDOFF) }
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -357,9 +374,20 @@ internal fun SettingsPrivacyScreen(
                         text = stringResource(R.string.settings_rail_mode_smart),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isSmart) Color.White else Color(0xFF222A2A)
+                        color = when {
+                            isSmart && !handoffDisabled -> Color.White
+                            handoffDisabled -> Color(0xFF9CA3AF)
+                            else -> Color(0xFF222A2A)
+                        }
                     )
                 }
+            }
+            if (QaRuntimePolicy.isBankHandoffDisabled()) {
+                Text(
+                    text = stringResource(R.string.settings_rail_mode_qa_locked),
+                    fontSize = 11.sp,
+                    color = Color(0xFF92400E)
+                )
             }
         }
 
@@ -511,12 +539,12 @@ internal fun SettingsPrivacyScreen(
                                         withContext(Dispatchers.IO) {
                                             core.deleteUserCard(card.id)
                                         }
-                                        onBannerMessage("Карта ••${card.cardLast4} удалена")
+                                        onBannerMessage(context.getString(R.string.settings_card_deleted, card.cardLast4))
                                         onStateUpdated()
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        onError(e.message ?: "Ошибка удаления карты")
+                                        onError(e.message ?: context.getString(R.string.settings_card_delete_err))
                                     }
                                 }
                             }
@@ -548,14 +576,14 @@ internal fun SettingsPrivacyScreen(
                                 val entry = LocalModelManager.findCatalogEntriesByKind(context, "SPEAKER_EMBEDDING").first()
                                 LocalModelManager.downloadAndVerifyModel(context, core, entry) {}.getOrThrow()
                                 check(SpeakerEmbedder.initializeNeuralExtractor(context)) {
-                                    "Не удалось запустить модель проверки голоса"
+                                    context.getString(R.string.settings_speaker_init_err)
                                 }
                             }
                             neuralReady = true
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            onError(e.message ?: "Не удалось загрузить модель")
+                            onError(e.message ?: context.getString(R.string.settings_speaker_download_err))
                         } finally {
                             loadingSpeaker = false
                         }
@@ -571,7 +599,12 @@ internal fun SettingsPrivacyScreen(
             )
             if (speakerProfile != null) {
                 Text(
-                    "Профиль активен: модель ${speakerProfile.modelId}, dim=${speakerProfile.dim}, сэмплов=${speakerProfile.samples}",
+                    stringResource(
+                        R.string.settings_speaker_profile_active,
+                        speakerProfile.modelId,
+                        speakerProfile.dim.toInt(),
+                        speakerProfile.samples.toInt()
+                    ),
                     fontSize = 12.sp,
                     color = Color(0xFF1B5E20)
                 )
@@ -580,7 +613,7 @@ internal fun SettingsPrivacyScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Проверять владельца при голосовых командах", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.settings_speaker_enforce_label), fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Switch(
                         checked = enforceOwnerVoice,
                         enabled = !changingVoicePolicy,
@@ -596,7 +629,7 @@ internal fun SettingsPrivacyScreen(
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    onError(e.message ?: "Ошибка переключения фильтра")
+                                    onError(e.message ?: context.getString(R.string.settings_speaker_policy_err))
                                 } finally {
                                     changingVoicePolicy = false
                                 }
@@ -605,7 +638,7 @@ internal fun SettingsPrivacyScreen(
                     )
                 }
             } else {
-                Text("Голосовой профиль не создан (аудио хранится только в RAM, никогда на диске).", fontSize = 12.sp, color = Color.Gray)
+                Text(stringResource(R.string.settings_speaker_not_created), fontSize = 12.sp, color = Color.Gray)
             }
             speakerStatusText?.let { msg ->
                 Text(msg, fontSize = 12.sp, color = Color(0xFF6536A5))
@@ -632,9 +665,9 @@ internal fun SettingsPrivacyScreen(
                 ) {
                     Text(
                         text = when {
-                            isRecordingEnroll -> "⏹ Стоп записи"
-                            speakerProfile != null -> "🎙 Перезаписать"
-                            else -> "🎙 Записать сэмпл (${enrollSamplesCollected + 1}/$enrollSamplesRequired)"
+                            isRecordingEnroll -> stringResource(R.string.settings_speaker_btn_stop)
+                            speakerProfile != null -> stringResource(R.string.settings_speaker_btn_rerecord)
+                            else -> stringResource(R.string.settings_speaker_btn_record, enrollSamplesCollected + 1, enrollSamplesRequired)
                         },
                         fontSize = 12.sp,
                         color = Color.White
@@ -648,18 +681,18 @@ internal fun SettingsPrivacyScreen(
                                     withContext(Dispatchers.IO) {
                                         core.speakerDeleteProfile()
                                     }
-                                    speakerStatusText = "Профиль удалён"
-                                    onBannerMessage("Голосовой профиль владельца удалён")
+                                    speakerStatusText = context.getString(R.string.settings_speaker_deleted)
+                                    onBannerMessage(context.getString(R.string.settings_speaker_deleted_banner))
                                     onStateUpdated()
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    onError(e.message ?: "Ошибка удаления профиля")
+                                    onError(e.message ?: context.getString(R.string.settings_speaker_delete_err))
                                 }
                             }
                         }
                     ) {
-                        Text("Удалить профиль", fontSize = 12.sp, color = Color(0xFFB91C1C))
+                        Text(stringResource(R.string.settings_speaker_delete_btn), fontSize = 12.sp, color = Color(0xFFB91C1C))
                     }
                 }
             }
@@ -676,9 +709,9 @@ internal fun SettingsPrivacyScreen(
             Text(stringResource(R.string.settings_notif_title), fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(
                 text = if (listenerEnabled) {
-                    "Статус: Включён (без READ_SMS, только allowlist пакетов банков)"
+                    stringResource(R.string.settings_notif_enabled)
                 } else {
-                    "Статус: Выключен — включите доступ для автоучёта чеков или используйте Share"
+                    stringResource(R.string.settings_notif_disabled)
                 },
                 fontSize = 12.sp,
                 color = if (listenerEnabled) Color(0xFF1B5E20) else Color(0xFF92400E)
@@ -689,43 +722,45 @@ internal fun SettingsPrivacyScreen(
                         try {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         } catch (e: Exception) {
-                            onError("Не удалось открыть системные настройки уведомлений")
+                            onError(context.getString(R.string.settings_notif_open_err))
                         }
                     }
                 ) {
                     Text(stringResource(R.string.settings_os_settings_btn), fontSize = 12.sp)
                 }
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6536A5)),
-                    onClick = {
-                        scope.launch {
-                            try {
-                                val nowSec = System.currentTimeMillis() / 1000L
-                                val last4 = cards.firstOrNull()?.cardLast4 ?: "4911"
-                                val outcome = withContext(Dispatchers.IO) {
-                                    core.ingestNotificationWithTitle(
-                                        sourcePackage = "uz.uzumbank.mobile",
-                                        title = "Uzum Bank",
-                                        rawText = "Покупка: 38 000 сум, карта *${last4}, Havas",
-                                        timestamp = nowSec
-                                    )
+                if (BuildConfig.IS_QA_BUILD) {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6536A5)),
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    val nowSec = System.currentTimeMillis() / 1000L
+                                    val last4 = cards.firstOrNull()?.cardLast4 ?: "4911"
+                                    val outcome = withContext(Dispatchers.IO) {
+                                        core.ingestNotificationWithTitle(
+                                            sourcePackage = "uz.uzumbank.mobile",
+                                            title = "Uzum Bank",
+                                            rawText = "Покупка: 38 000 сум, карта *${last4}, Havas",
+                                            timestamp = nowSec
+                                        )
+                                    }
+                                    when (outcome) {
+                                        is IngestOutcome.RecordedExpense -> onBannerMessage(context.getString(R.string.settings_demo_sms_recorded))
+                                        is IngestOutcome.DuplicateIgnored -> onBannerMessage(context.getString(R.string.settings_demo_sms_duplicate))
+                                        else -> onBannerMessage(context.getString(R.string.settings_demo_sms_processed, outcome.toString()))
+                                    }
+                                    EngineHolder.notifyVaultUpdated()
+                                    onStateUpdated()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    onError(e.message ?: context.getString(R.string.settings_demo_sms_err))
                                 }
-                                when (outcome) {
-                                    is IngestOutcome.RecordedExpense -> onBannerMessage("Демо-чек Uzum 38 000 сум учтён через Tier 0!")
-                                    is IngestOutcome.DuplicateIgnored -> onBannerMessage("Дубликат уведомления отфильтрован")
-                                    else -> onBannerMessage("Уведомление обработано: $outcome")
-                                }
-                                EngineHolder.notifyVaultUpdated()
-                                onStateUpdated()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                onError(e.message ?: "Ошибка теста уведомления")
                             }
                         }
+                    ) {
+                        Text(stringResource(R.string.settings_demo_sms_btn), fontSize = 12.sp, color = Color.White)
                     }
-                ) {
-                    Text(stringResource(R.string.settings_demo_sms_btn), fontSize = 12.sp, color = Color.White)
                 }
             }
         }
@@ -740,23 +775,35 @@ internal fun SettingsPrivacyScreen(
         ) {
             Text(stringResource(R.string.settings_network_title), fontWeight = FontWeight.Bold, fontSize = 14.sp)
             if (registeredModels.isEmpty()) {
-                Text("Модели в реестре БД: нет (загрузка только по нажатию)", fontSize = 12.sp, color = Color.Gray)
+                Text(stringResource(R.string.settings_models_empty), fontSize = 12.sp, color = Color.Gray)
             } else {
                 registeredModels.forEach { m ->
                     Text(
-                        "• ${m.id} (${m.license}) • ${m.sizeBytes / (1024 * 1024)} МиБ • SHA256 ${m.sha256.take(12)}...",
+                        stringResource(
+                            R.string.settings_models_item,
+                            m.id,
+                            m.license,
+                            m.sizeBytes / (1024 * 1024),
+                            m.sha256.take(12)
+                        ),
                         fontSize = 11.sp,
                         color = Color(0xFF222A2A)
                     )
                 }
             }
-            Text("Сетевые запросы (${networkEvents.size}):", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text(stringResource(R.string.settings_net_requests_header, networkEvents.size), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             if (networkEvents.isEmpty()) {
-                Text("Сетевых обращений из приложения не зафиксировано (0 байт).", fontSize = 11.sp, color = Color(0xFF1B5E20))
+                Text(stringResource(R.string.settings_net_requests_empty), fontSize = 11.sp, color = Color(0xFF1B5E20))
             } else {
                 networkEvents.take(10).forEach { ev ->
                     Text(
-                        "• ${ev.host} [${ev.purpose}] • ${ev.bytes / 1024} КиБ • ${formatTashkentDateTimeShort(ev.ts)}",
+                        stringResource(
+                            R.string.settings_net_requests_item,
+                            ev.host,
+                            ev.purpose,
+                            ev.bytes / 1024,
+                            formatTashkentDateTimeShort(ev.ts)
+                        ),
                         fontSize = 11.sp,
                         color = Color.DarkGray
                     )
@@ -775,11 +822,11 @@ internal fun SettingsPrivacyScreen(
                                     modelsDir.listFiles()?.forEach { it.delete() }
                                 }
                                 refreshPrivacyMetadata()
-                                onBannerMessage("Локальные файлы моделей удалены")
+                                onBannerMessage(context.getString(R.string.settings_models_deleted))
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                onError(e.message ?: "Ошибка удаления моделей")
+                                onError(e.message ?: context.getString(R.string.settings_models_delete_err))
                             }
                         }
                     }
@@ -815,7 +862,7 @@ internal fun SettingsPrivacyScreen(
                         OutlinedTextField(
                             value = currentPinInput,
                             onValueChange = {
-                                currentPinInput = it.filter(Char::isDigit).take(AppLockManager.PIN_LENGTH)
+                                currentPinInput = it.filter(Char::isDigit).take(AppLockManager.configuredPinLength(context))
                                 pinDialogError = null
                             },
                             label = { Text(stringResource(R.string.settings_app_lock_current_pin)) },
@@ -866,7 +913,7 @@ internal fun SettingsPrivacyScreen(
                             try {
                                 if (action == PinDialogAction.CHANGE || action == PinDialogAction.CLEAR) {
                                     if (!AppLockManager.validatePinFormat(currentPinInput)) {
-                                        pinDialogError = "Введите ровно 6 цифр текущего PIN"
+                                        pinDialogError = context.getString(R.string.settings_pin_enter_current)
                                         return@launch
                                     }
                                     val verify = withContext(Dispatchers.Default) {
@@ -876,7 +923,7 @@ internal fun SettingsPrivacyScreen(
                                         is PinVerifyResult.Success -> Unit
                                         is PinVerifyResult.LockedOut -> {
                                             val sec = ((verify.lockoutRemainingMs + 999L) / 1000L).coerceAtLeast(1L)
-                                            pinDialogError = "Слишком много попыток. Подождите $sec сек."
+                                            pinDialogError = context.getString(R.string.pin_locked_out, sec)
                                             return@launch
                                         }
                                         else -> {
@@ -887,8 +934,8 @@ internal fun SettingsPrivacyScreen(
                                 }
 
                                 if (action == PinDialogAction.SET || action == PinDialogAction.CHANGE) {
-                                    if (!AppLockManager.validatePinFormat(newPinInput)) {
-                                        pinDialogError = "Новый PIN должен состоять ровно из 6 цифр"
+                                    if (newPinInput.length != AppLockManager.PIN_LENGTH || !AppLockManager.validatePinFormat(newPinInput)) {
+                                        pinDialogError = context.getString(R.string.settings_pin_must_be_4)
                                         return@launch
                                     }
                                     if (newPinInput != confirmPinInput) {
@@ -900,7 +947,7 @@ internal fun SettingsPrivacyScreen(
                                     }
                                     pinDialogAction = null
                                     onPinStatusChanged()
-                                    onBannerMessage("6-значный локальный PIN сохранён")
+                                    onBannerMessage(context.getString(R.string.settings_pin_saved))
                                 } else {
                                     withContext(Dispatchers.IO) {
                                         AppLockManager.clearPin(context)
@@ -908,12 +955,12 @@ internal fun SettingsPrivacyScreen(
                                     }
                                     pinDialogAction = null
                                     onPinStatusChanged()
-                                    onBannerMessage("PIN-код отключён (активен Демо-режим)")
+                                    onBannerMessage(context.getString(R.string.settings_pin_cleared))
                                 }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                pinDialogError = e.message ?: "Ошибка обновления PIN"
+                                pinDialogError = e.message ?: context.getString(R.string.settings_pin_update_err)
                             }
                         }
                     }
@@ -939,13 +986,13 @@ internal fun SettingsPrivacyScreen(
     if (showAddCardDialog) {
         AlertDialog(
             onDismissRequest = { showAddCardDialog = false },
-            title = { Text("Добавить карту (маскируется до записи)") },
+            title = { Text(stringResource(R.string.settings_add_card_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = newCardPan,
                         onValueChange = { newCardPan = it },
-                        label = { Text("Номер карты (16 цифр, Luhn)") },
+                        label = { Text(stringResource(R.string.settings_add_card_pan_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -960,7 +1007,14 @@ internal fun SettingsPrivacyScreen(
                     OutlinedTextField(
                         value = newCardBalanceUzs,
                         onValueChange = { newCardBalanceUzs = it.filter(Char::isDigit).take(10) },
-                        label = { Text("Демо-баланс (UZS / сум)") },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (BuildConfig.IS_QA_BUILD) R.string.settings_add_card_balance_qa_label
+                                    else R.string.settings_add_card_balance_label
+                                )
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -980,12 +1034,12 @@ internal fun SettingsPrivacyScreen(
                                 }
                                 showAddCardDialog = false
                                 newCardPan = ""
-                                onBannerMessage("Карта ••${added.cardLast4} (${added.network.name}) добавлена")
+                                onBannerMessage(context.getString(R.string.settings_add_card_success, added.cardLast4, added.network.name))
                                 onStateUpdated()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                onError(e.message ?: "Некорректный номер карты")
+                                onError(e.message ?: context.getString(R.string.settings_add_card_invalid))
                             }
                         }
                     }
@@ -1004,7 +1058,7 @@ internal fun SettingsPrivacyScreen(
             onDismissRequest = { showWipeConfirm = false },
             title = { Text(stringResource(R.string.settings_wipe_confirm_title)) },
             text = {
-                Text("Будут удалены карты, контакты, история операций, автонапоминания, журнал сети и голосовой профиль из SQLCipher.")
+                Text(stringResource(R.string.settings_wipe_confirm_desc))
             },
             confirmButton = {
                 Button(
@@ -1017,13 +1071,13 @@ internal fun SettingsPrivacyScreen(
                                     core.wipeAllData()
                                     ConfirmationSigner.ensureRegisteredWithCore(core)
                                 }
-                                onBannerMessage("Хранилище полностью очищено")
+                                onBannerMessage(context.getString(R.string.settings_wipe_done))
                                 refreshPrivacyMetadata()
                                 onStateUpdated()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                onError(e.message ?: "Ошибка очистки данных")
+                                onError(e.message ?: context.getString(R.string.settings_wipe_err))
                             }
                         }
                     }

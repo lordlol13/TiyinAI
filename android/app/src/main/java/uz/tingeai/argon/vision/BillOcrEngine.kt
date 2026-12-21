@@ -65,7 +65,9 @@ data class BillScanOutcome(
     val ocrLines: List<OcrLineResult>,
     val amountTiyin: Long?,
     val merchant: String?,
-    val proposal: CommandProposal?
+    val proposal: CommandProposal?,
+    val receiptDate: String? = null,
+    val currency: String = "UZS",
 )
 
 data class ParsedPaymentQr(
@@ -101,6 +103,31 @@ object BillOcrEngine {
     private val MERCHANT_REGEX = Regex(
         """(?iu)(?:квитанция|поставщик|услуга|сч[её]т\s+за)\s*:?\s*([а-яёўқғҳa-z0-9 «»"'-]{2,40})"""
     )
+    private val DATE_DMY_REGEX = Regex("""\b(0?[1-9]|[12]\d|3[01])[./-](0?[1-9]|1[0-2])[./-](20\d{2})\b""")
+    private val DATE_YMD_REGEX = Regex("""\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b""")
+
+    fun extractReceiptDate(rawText: String): String? {
+        DATE_YMD_REGEX.find(rawText)?.let { m ->
+            return "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]}"
+        }
+        DATE_DMY_REGEX.find(rawText)?.let { m ->
+            val dd = m.groupValues[1].padStart(2, '0')
+            val mm = m.groupValues[2].padStart(2, '0')
+            val yyyy = m.groupValues[3]
+            return "$yyyy-$mm-$dd"
+        }
+        return null
+    }
+
+    fun extractReceiptCurrency(rawText: String): String {
+        val upper = rawText.uppercase(java.util.Locale.ROOT)
+        return when {
+            upper.contains("USD") || rawText.contains("$") -> "USD"
+            upper.contains("EUR") || rawText.contains("€") -> "EUR"
+            upper.contains("RUB") || rawText.contains("₽") || upper.contains("РУБ") -> "RUB"
+            else -> "UZS"
+        }
+    }
 
     internal interface OcrRuntimeBackend {
         fun detectTextBoxes(argbPixels: IntArray, width: Int, height: Int): List<OcrBox>
@@ -590,6 +617,8 @@ object BillOcrEngine {
         val maskedText = maskSensitiveReceiptNumbers(rawText)
         val amountTiyin = extractMaxReceiptAmountTiyin(maskedText)
         val merchant = extractReceiptMerchant(maskedText)
+        val receiptDate = extractReceiptDate(maskedText)
+        val currency = extractReceiptCurrency(maskedText)
         val proposal = if (maskedText.isNotBlank()) {
             runCatching {
                 core.analyzeMessageWithLlmRu(
@@ -611,7 +640,9 @@ object BillOcrEngine {
             ocrLines = ocrLines,
             amountTiyin = amountTiyin,
             merchant = merchant,
-            proposal = proposal
+            proposal = proposal,
+            receiptDate = receiptDate,
+            currency = currency
         )
     }
 

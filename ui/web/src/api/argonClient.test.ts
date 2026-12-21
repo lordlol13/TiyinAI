@@ -19,15 +19,21 @@ test('tiyinToUzs and uzsToTiyin convert accurately', () => {
   assert.equal(uzsToTiyin(500_000), 50_000_000);
 });
 
-test('mapArgonBankId and mapArgonNetwork resolve Uzbek banks and networks', () => {
-  assert.equal(mapArgonBankId('Uzum Bank (TEST_DATA)', 'Visa'), 'uzum');
-  assert.equal(mapArgonBankId('Kapitalbank (TEST_DATA)', 'Visa'), 'avo');
-  assert.equal(mapArgonBankId('Monix (TEST_DATA)', 'Visa'), 'monix');
-  assert.equal(mapArgonBankId('TBC Bank (TEST_DATA)', 'Humo'), 'tbc');
-  assert.equal(mapArgonBankId('Tez Bank (TEST_DATA)', 'Visa'), 'tez');
+test('mapArgonBankId and mapArgonNetwork resolve Uzbek banks and never fabricate unknown issuers', () => {
+  assert.equal(mapArgonBankId('Uzum Bank', 'Visa'), 'uzum');
+  assert.equal(mapArgonBankId('Kapitalbank', 'Uzcard'), 'kapitalbank');
+  assert.equal(mapArgonBankId('Hamkorbank', 'Uzcard'), 'hamkorbank');
+  assert.equal(mapArgonBankId('ANORBANK', 'Humo'), 'anorbank');
+  assert.equal(mapArgonBankId('TBC Bank Uzbekistan', 'Humo'), 'tbc');
+  assert.equal(mapArgonBankId('AVO Bank', 'Mastercard'), 'avo');
+  assert.equal(mapArgonBankId('Asakabank', 'Mastercard'), 'asakabank');
   assert.equal(mapArgonBankId(null, 'Humo'), 'humo');
   assert.equal(mapArgonBankId(null, 'Uzcard'), 'uzcard');
+  assert.equal(mapArgonBankId(null, 'Visa'), 'visa');
+  assert.equal(mapArgonBankId(null, 'Mastercard'), 'mastercard');
+  assert.equal(mapArgonBankId(null, 'UnionPay'), 'unionpay');
   assert.equal(mapArgonNetwork('Mastercard'), 'mastercard');
+  assert.equal(mapArgonNetwork('UnionPay'), 'unionpay');
   assert.equal(mapArgonNetwork('Humo'), 'humo');
 });
 

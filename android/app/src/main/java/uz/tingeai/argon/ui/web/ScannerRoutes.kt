@@ -65,6 +65,7 @@ internal class ScannerRoutes(private val ctx: BridgeContext) : BridgeRouteGroup 
             } else {
                 IngestOutcome.UnmatchedNotification
             }
+            var isDuplicate = false
             when (outcome) {
                 is IngestOutcome.RecordedExpense -> {
                     recordedSummary = "Расход ${Money.formatTiyinToUzs(outcome.amountTiyin)} ($merchant) записан"
@@ -73,16 +74,22 @@ internal class ScannerRoutes(private val ctx: BridgeContext) : BridgeRouteGroup 
                     recordedSummary = "Обнаружен счёт: ${outcome.merchant} (${Money.formatTiyinToUzs(outcome.amountTiyin)})"
                 }
                 is IngestOutcome.DuplicateIgnored -> {
+                    isDuplicate = true
                     recordedSummary = "Этот чек уже учтён"
                 }
                 is IngestOutcome.UnmatchedNotification, is IngestOutcome.IgnoredNotAllowed -> {
                     if (amountTiyin > 0L) {
                         val fallbackIngest = "Оплата: $formattedSum сум, карта *${card.cardLast4}, $merchant"
                         val fbOutcome = ctx.core.ingestSharedText(fallbackIngest, nowSec)
-                        recordedSummary = if (fbOutcome is IngestOutcome.RecordedExpense) {
-                            "Расход ${Money.formatTiyinToUzs(amountTiyin)} ($merchant) записан"
+                        if (fbOutcome is IngestOutcome.DuplicateIgnored) {
+                            isDuplicate = true
+                            recordedSummary = "Этот чек уже учтён"
                         } else {
-                            "Чек распознан ($merchant)"
+                            recordedSummary = if (fbOutcome is IngestOutcome.RecordedExpense) {
+                                "Расход ${Money.formatTiyinToUzs(amountTiyin)} ($merchant) записан"
+                            } else {
+                                "Чек распознан ($merchant)"
+                            }
                         }
                     }
                 }
@@ -90,6 +97,7 @@ internal class ScannerRoutes(private val ctx: BridgeContext) : BridgeRouteGroup 
             EngineHolder.notifyVaultUpdated()
             JSONObject()
                 .put("ok", true)
+                .put("is_duplicate", isDuplicate)
                 .put("summary_ru", recordedSummary)
                 .put("state", BridgeJson.buildWalletStateJson(ctx.core))
         }
@@ -167,6 +175,8 @@ internal class ScannerRoutes(private val ctx: BridgeContext) : BridgeRouteGroup 
                 .put("raw_qr", JSONObject.NULL)
                 .put("merchant", bill.merchant ?: JSONObject.NULL)
                 .put("amount_tiyin", bill.amountTiyin ?: JSONObject.NULL)
+                .put("currency", bill.currency)
+                .put("receipt_date", bill.receiptDate ?: JSONObject.NULL)
                 .put("raw_text", bill.maskedText)
                 .put("ocr_lines", linesArr)
                 .put("is_neural_ocr", BillOcrEngine.isOcrNeuralReady())

@@ -95,6 +95,20 @@ const BANK_WAVE_GLOW_HEX: Record<ProgressiveBankId, number> = {
   tbc: 0xfffdf5,
   humo: 0xf4df83,
   uzcard: 0xffa64d,
+  visa: 0x93c5fd,
+  mastercard: 0xfcd34d,
+  unionpay: 0x67e8f9,
+  kapitalbank: 0xfda4af,
+  hamkorbank: 0x6ee7b7,
+  nbu: 0xe5c158,
+  ipakyuli: 0x5eead4,
+  agrobank: 0x86efac,
+  asakabank: 0xfca5a5,
+  aloqabank: 0x7dd3fc,
+  ipoteka: 0x93c5fd,
+  infinbank: 0x99f6e4,
+  ofb: 0xfde047,
+  anorbank: 0xfecaca,
 };
 
 const SLOT_VERTEX_SHADER =  `
@@ -766,6 +780,7 @@ export function createCardSharedPool(
   const networkLogoTextures: Record<PaymentNetworkId, THREE.CanvasTexture> = {
     visa: makeNetTex(netCanvases.visa),
     mastercard: makeNetTex(netCanvases.mastercard),
+    unionpay: makeNetTex(netCanvases.unionpay),
     uzcard: makeNetTex(netCanvases.uzcard),
     humo: makeNetTex(netCanvases.humo),
   };
@@ -2271,11 +2286,16 @@ export function createFrozenCardRig(
   );
   const frontAtlas = pool.getFrontAtlasForTheme(spec.digitTheme);
   const sheen = !pool.isDarkTheme(spec.digitTheme);
-  const numDigits = extractDigits(payload.cardNumber).slice(0, 16);
+  const numRaw = payload.cardNumber.trim();
+  const numDigitsOnly = extractDigits(numRaw).slice(0, 16);
+  const last4 =
+    numDigitsOnly.length >= 4
+      ? numDigitsOnly.slice(-4)
+      : numRaw.replace(/\s+/g, '').slice(-4);
   const expDigits = extractDigits(payload.expiry).slice(0, 4);
-  const cvvDigits = extractDigits(payload.cvv).slice(0, 3);
+  const hasVisibleCardNumber = last4.length > 0;
 
-  if (spec.frontLegibilityStrip !== 'none' && (numDigits.length > 0 || expDigits.length > 0)) {
+  if (spec.frontLegibilityStrip !== 'none' && (hasVisibleCardNumber || expDigits.length > 0)) {
     const stripMat = new THREE.MeshBasicMaterial({
       map: pool.getLegibilityStripTex(spec.frontLegibilityStrip),
       transparent: true,
@@ -2288,7 +2308,7 @@ export function createFrozenCardRig(
     disposables.push(stripMat);
     overlayAlphaMats.push({ mat: stripMat, baseOpacity: 1 });
 
-    if (numDigits.length > 0) {
+    if (hasVisibleCardNumber) {
       const numStripPad = pool.liteStandardMode ? 0.2 : 0.16 * pool.digitScale;
       const stripNum = new THREE.Mesh(pool.frostedStripGeo, stripMat);
       stripNum.scale.set(
@@ -2330,28 +2350,32 @@ export function createFrozenCardRig(
     }
   }
 
-  for (let i = 0; i < numDigits.length; i++) {
-    const cell = numDigits.charCodeAt(i) - 48;
-    if (cell < 0 || cell > 9) continue;
-    const groupIdx = Math.floor(i / 4);
-    const x = layout.startX + i * layout.stepX + groupIdx * layout.groupGap;
-    const slot = createSlotQuad(
-      pool.numQuadGeo,
-      frontAtlas,
-      FRONT_ATLAS_COLS,
-      FRONT_ATLAS_ROWS,
-      cell,
-      sheen,
-      x,
-      layout.numY,
-      SLOT_Z,
-    );
-    slot.uniforms.uIsPlaceholder.value = 0.0;
-    slot.uniforms.uProgress.value = 1.0;
-    slot.mesh.scale.set(layout.scale, layout.scale, 1);
-    frontMesh.add(slot.mesh);
-    disposables.push(slot.material);
-    slotOpacityUniforms.push(slot.uniforms.uOpacity);
+  if (hasVisibleCardNumber) {
+    for (let i = 0; i < 16; i++) {
+      const isLast4 = i >= 12;
+      const last4Idx = i - 12;
+      const digitChar = isLast4 && last4Idx < last4.length ? last4.charCodeAt(last4Idx) - 48 : -1;
+      const cell = isLast4 && digitChar >= 0 && digitChar <= 9 ? digitChar : FRONT_CELL_DOT;
+      const groupIdx = Math.floor(i / 4);
+      const x = layout.startX + i * layout.stepX + groupIdx * layout.groupGap;
+      const slot = createSlotQuad(
+        pool.numQuadGeo,
+        frontAtlas,
+        FRONT_ATLAS_COLS,
+        FRONT_ATLAS_ROWS,
+        cell,
+        sheen && isLast4,
+        x,
+        layout.numY,
+        SLOT_Z,
+      );
+      slot.uniforms.uIsPlaceholder.value = isLast4 ? 0.0 : 0.35;
+      slot.uniforms.uProgress.value = 1.0;
+      slot.mesh.scale.set(layout.scale, layout.scale, 1);
+      frontMesh.add(slot.mesh);
+      disposables.push(slot.material);
+      slotOpacityUniforms.push(slot.uniforms.uOpacity);
+    }
   }
 
   if (expDigits.length > 0) {
@@ -2414,15 +2438,13 @@ export function createFrozenCardRig(
     }
   }
 
-  for (let i = 0; i < cvvDigits.length; i++) {
-    const cell = cvvDigits.charCodeAt(i) - 48;
-    if (cell < 0 || cell > 9) continue;
+  for (let i = 0; i < 3; i++) {
     const slot = createSlotQuad(
       pool.cvvQuadGeo,
       pool.backAtlasTex,
       BACK_ATLAS_COLS,
       BACK_ATLAS_ROWS,
-      cell,
+      BACK_CELL_DOT,
       false,
       pool.cvvBoxCenterX + (i - 1) * pool.cvvStepX,
       pool.cvvBoxCenterY,

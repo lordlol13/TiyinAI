@@ -1,27 +1,21 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
+  fetchSystemPermissionsApi,
   isNativeAndroidBridge,
+  isAppLockedError,
   openBatterySettingsApi,
   openNotificationAccessApi,
-  setCaptureAllAppsApi,
+  requestPinSetupApi,
 } from '../api/argonClient';
 import { leatherFoley } from '../utils/leatherFoleyAudio';
-import { t } from '../i18n/index.ts';
+import { t, useLocale } from '../i18n/index.ts';
 import type { DevicePlatform } from './DockedCardScene3D';
 
 export interface LocalSetupStep4Props {
   active: boolean;
   completed: boolean;
   platform: DevicePlatform;
-  onPinCodeChange: (pin: string) => void;
   onPinBeatActiveChange: (isPinBeatActive: boolean) => void;
-  onScratchDigit: (strokeIndex: number) => void;
-  onUnscratchToCount: (remainingCount: number) => void;
-  onTriggerPinReveal: () => void;
-  onTriggerPinStageFlip: () => void;
-  onTriggerPinMismatchHollow: (onComplete: () => void) => void;
-  onTriggerBiometricMegaScratch: (onAllCleared: () => void) => void;
-  onResetPinScratch: () => void;
   notificationsEnabled: boolean;
   onNotificationsEnabledChange: (enabled: boolean) => void;
   backgroundEnabled: boolean;
@@ -29,12 +23,6 @@ export interface LocalSetupStep4Props {
   onFinishOnboarding: () => void;
   onReplayOnboarding: () => void;
 }
-
-const KEYPAD_ROWS = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-] as const;
 
 interface NativeToggleProps {
   checked: boolean;
@@ -73,15 +61,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
   active,
   completed,
   platform,
-  onPinCodeChange,
   onPinBeatActiveChange,
-  onScratchDigit,
-  onUnscratchToCount,
-  onTriggerPinReveal,
-  onTriggerPinStageFlip,
-  onTriggerPinMismatchHollow,
-  onTriggerBiometricMegaScratch,
-  onResetPinScratch,
   notificationsEnabled,
   onNotificationsEnabledChange,
   backgroundEnabled,
@@ -89,498 +69,84 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
   onFinishOnboarding,
   onReplayOnboarding,
 }: LocalSetupStep4Props) {
+  useLocale();
   const isIos = platform === 'ios';
+  const isNativeAndroid = isNativeAndroidBridge();
 
-  const [beat, setBeat] = useState<'pin' | 'permissions'>('pin');
-  const [pinStage, setPinStage] = useState<1 | 2>(1);
-  const [firstPin, setFirstPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [mismatchError, setMismatchError] = useState(false);
-  const [activeBioPulse, setActiveBioPulse] = useState<'none' | 'fingerprint' | 'faceid'>('none');
-  const [pinExiting, setPinExiting] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  const prevActiveRef = useRef(false);
-  const strokeFinishTimerRef = useRef<number | null>(null);
-  const stageHoldTimerRef = useRef<number | null>(null);
-  const flipUnlockTimerRef = useRef<number | null>(null);
-  const holdTimerRef = useRef<number | null>(null);
-  const exitTimerRef = useRef<number | null>(null);
-  const lockedRef = useRef(false);
-  const pinStageRef = useRef<1 | 2>(1);
-  const firstPinRef = useRef('');
-  const confirmPinRef = useRef('');
-  const mismatchSessionRef = useRef(0);
-
-  const clearTimers = useCallback(() => {
-    mismatchSessionRef.current += 1;
-    if (strokeFinishTimerRef.current !== null) {
-      window.clearTimeout(strokeFinishTimerRef.current);
-      strokeFinishTimerRef.current = null;
-    }
-    if (stageHoldTimerRef.current !== null) {
-      window.clearTimeout(stageHoldTimerRef.current);
-      stageHoldTimerRef.current = null;
-    }
-    if (flipUnlockTimerRef.current !== null) {
-      window.clearTimeout(flipUnlockTimerRef.current);
-      flipUnlockTimerRef.current = null;
-    }
-    if (holdTimerRef.current !== null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    if (exitTimerRef.current !== null) {
-      window.clearTimeout(exitTimerRef.current);
-      exitTimerRef.current = null;
-    }
-  }, []);
-
+  // The native overlay owns PIN entry, confirmation, storage and the demo choice.
   useEffect(() => {
-    if (active && !prevActiveRef.current) {
-      clearTimers();
-      lockedRef.current = false;
-      pinStageRef.current = 1;
-      firstPinRef.current = '';
-      confirmPinRef.current = '';
-      setBeat('pin');
-      setPinStage(1);
-      setFirstPin('');
-      setConfirmPin('');
-      setMismatchError(false);
-      setActiveBioPulse('none');
-      setPinExiting(false);
-      onResetPinScratch();
-    } else if (!active && prevActiveRef.current) {
-      clearTimers();
-      lockedRef.current = false;
+    let current = true;
+    setReady(false);
+    setFailed(false);
+    if (!active) return;
+    async function start() {
+      try {
+        if (isNativeAndroid) {
+          const permissions = await fetchSystemPermissionsApi();
+          if (!current) return;
+          onNotificationsEnabledChange(permissions.notification_access_granted);
+          onBackgroundEnabledChange(permissions.battery_optimization_ignored);
+          if (!permissions.pin_set && !permissions.demo_skipped) {
+            try {
+              await requestPinSetupApi();
+            } catch (err) {
+              // The native PIN overlay may lock the bridge before this POST returns.
+              if (!isAppLockedError(err)) throw err;
+            }
+          }
+        }
+        if (current) setReady(true);
+      } catch {
+        if (current) setFailed(true);
+      }
     }
-    prevActiveRef.current = active;
-  }, [active, clearTimers, onResetPinScratch]);
-
-  const isBeat4A = active && beat === 'pin';
-  const isBeat4B = active && beat === 'permissions';
-
-  useEffect(() => {
-    onPinBeatActiveChange(isBeat4A);
-  }, [isBeat4A, onPinBeatActiveChange]);
-
-  useEffect(() => {
+    void start();
+    // Returning from Android settings must reflect the actual grant, including cancellation.
+    function syncGrants() {
+      if (!isNativeAndroid) return;
+      void fetchSystemPermissionsApi().then(perms => {
+        if (!current) return;
+        onNotificationsEnabledChange(perms.notification_access_granted);
+        onBackgroundEnabledChange(perms.battery_optimization_ignored);
+      }).catch(() => {});
+    }
+    window.addEventListener('focus', syncGrants);
     return () => {
-      clearTimers();
-      onPinBeatActiveChange(false);
+      current = false;
+      window.removeEventListener('focus', syncGrants);
     };
-  }, [clearTimers, onPinBeatActiveChange]);
-
-  const finishCoinRevealAndTransition = useCallback(() => {
-    onTriggerPinReveal();
-
-    holdTimerRef.current = window.setTimeout(() => {
-      holdTimerRef.current = null;
-      setPinExiting(true);
-      onPinBeatActiveChange(false);
-
-      exitTimerRef.current = window.setTimeout(() => {
-        exitTimerRef.current = null;
-        setBeat('permissions');
-        setPinExiting(false);
-        setActiveBioPulse('none');
-        setMismatchError(false);
-        lockedRef.current = false;
-      }, 220);
-    }, 320);
-  }, [onPinBeatActiveChange, onTriggerPinReveal]);
-
-  const handleDigitPress = useCallback(
-    (digit: string) => {
-      if (!active || beat !== 'pin' || lockedRef.current) return;
-      leatherFoley.unlock();
-
-      if (pinStageRef.current === 1) {
-        const cur = firstPinRef.current;
-        if (cur.length >= 4) return;
-        const strokeIndex = cur.length;
-        const next = cur + digit;
-        firstPinRef.current = next;
-        setFirstPin(next);
-        onScratchDigit(strokeIndex);
-
-        if (next.length === 4) {
-          lockedRef.current = true;
-          clearTimers();
-
-          strokeFinishTimerRef.current = window.setTimeout(() => {
-            strokeFinishTimerRef.current = null;
-            onTriggerPinReveal();
-
-            stageHoldTimerRef.current = window.setTimeout(() => {
-              stageHoldTimerRef.current = null;
-              pinStageRef.current = 2;
-              confirmPinRef.current = '';
-              setPinStage(2);
-              setConfirmPin('');
-              onTriggerPinStageFlip();
-
-              flipUnlockTimerRef.current = window.setTimeout(() => {
-                flipUnlockTimerRef.current = null;
-                lockedRef.current = false;
-              }, 345);
-            }, 260);
-          }, 235);
-        }
-        return;
-      }
-
-      const curConfirm = confirmPinRef.current;
-      if (curConfirm.length >= 4) return;
-      const idx = curConfirm.length;
-      const expectedDigit = firstPinRef.current[idx];
-
-      if (digit === expectedDigit) {
-        const nextConfirm = curConfirm + digit;
-        confirmPinRef.current = nextConfirm;
-        setConfirmPin(nextConfirm);
-        onScratchDigit(idx);
-
-        if (nextConfirm.length === 4) {
-          lockedRef.current = true;
-          clearTimers();
-          onPinCodeChange(nextConfirm);
-          strokeFinishTimerRef.current = window.setTimeout(() => {
-            strokeFinishTimerRef.current = null;
-            finishCoinRevealAndTransition();
-          }, 235);
-        }
-      } else {
-        lockedRef.current = true;
-        clearTimers();
-        const sid = mismatchSessionRef.current;
-        setMismatchError(true);
-
-        onTriggerPinMismatchHollow(() => {
-          if (mismatchSessionRef.current !== sid) return;
-          firstPinRef.current = '';
-          confirmPinRef.current = '';
-          pinStageRef.current = 1;
-          setFirstPin('');
-          setConfirmPin('');
-          setPinStage(1);
-          setMismatchError(false);
-          lockedRef.current = false;
-        });
-      }
-    },
-    [
-      active,
-      beat,
-      clearTimers,
-      finishCoinRevealAndTransition,
-      onPinCodeChange,
-      onScratchDigit,
-      onTriggerPinMismatchHollow,
-      onTriggerPinReveal,
-      onTriggerPinStageFlip,
-    ],
-  );
-
-  const handleBackspacePress = useCallback(() => {
-    if (!active || beat !== 'pin' || lockedRef.current) return;
-    if (pinStageRef.current === 1) {
-      const cur = firstPinRef.current;
-      if (cur.length === 0) return;
-      leatherFoley.unlock();
-      const next = cur.slice(0, -1);
-      firstPinRef.current = next;
-      setFirstPin(next);
-      onUnscratchToCount(next.length);
-    } else {
-      const cur = confirmPinRef.current;
-      if (cur.length === 0) return;
-      leatherFoley.unlock();
-      const next = cur.slice(0, -1);
-      confirmPinRef.current = next;
-      setConfirmPin(next);
-      onUnscratchToCount(next.length);
-    }
-  }, [active, beat, onUnscratchToCount]);
-
-  const handleBiometricPress = useCallback(
-    (kind: 'fingerprint' | 'faceid') => {
-      if (!active || beat !== 'pin' || lockedRef.current) return;
-      lockedRef.current = true;
-      clearTimers();
-      leatherFoley.unlock();
-
-      setMismatchError(false);
-      setActiveBioPulse(kind);
-      onPinCodeChange(`biometric:${kind}`);
-
-      onTriggerBiometricMegaScratch(() => {
-        finishCoinRevealAndTransition();
-      });
-    },
-    [
-      active,
-      beat,
-      clearTimers,
-      finishCoinRevealAndTransition,
-      onPinCodeChange,
-      onTriggerBiometricMegaScratch,
-    ],
-  );
+  }, [active, isNativeAndroid, attempt]);
 
   useEffect(() => {
-    if (!active || beat !== 'pin') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (lockedRef.current) return;
-      if (e.key >= '0' && e.key <= '9') {
-        e.preventDefault();
-        handleDigitPress(e.key);
-      } else if (e.key === 'Backspace') {
-        e.preventDefault();
-        handleBackspacePress();
-      }
+    onPinBeatActiveChange(false);
+    return () => {
+      onPinBeatActiveChange(false);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, beat, handleBackspacePress, handleDigitPress]);
+  }, [onPinBeatActiveChange]);
 
-  const activePinLength = pinStage === 1 ? firstPin.length : confirmPin.length;
-
+  const isPermissionsBeat = active && ready && !failed;
   return (
     <>
       <div
         aria-hidden={!active}
         data-testid="local-setup-stage"
-        data-setup-beat={beat}
-        data-pin-stage={pinStage}
-        data-pin-count={activePinLength}
-        data-pin-mismatch={mismatchError ? '1' : '0'}
-        className={`absolute inset-0 z-[38] transition-opacity duration-[260ms] ease-out ${
-          active ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
+        data-setup-beat={ready ? 'permissions' : 'security'}
+        className={active ? 'absolute inset-0 z-[38]' : 'hidden'}
       >
-        <div
-          aria-hidden={!isBeat4A}
-          data-testid="setup-beat-pin"
-          className={`absolute inset-0 flex flex-col justify-between transition-all duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isBeat4A && !pinExiting
-              ? 'opacity-100 translate-y-0 pointer-events-auto'
-              : isBeat4A && pinExiting
-                ? 'opacity-0 translate-y-5 pointer-events-none'
-                : 'opacity-0 -translate-y-2 pointer-events-none'
-          }`}
-        >
-          <div
-            className={`flex flex-col items-center px-6 text-center ${
-              isIos ? 'pt-[82px]' : 'pt-[68px]'
-            }`}
-          >
-            <div className="relative h-[26px] w-full flex items-center justify-center">
-              <h1
-                data-testid="setup-pin-title"
-                aria-hidden={pinStage !== 1}
-                className={`absolute inset-x-0 text-[20px] leading-[26px] font-semibold tracking-[-0.02em] text-[#111114] transition-all duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  pinStage === 1
-                    ? 'opacity-100 translate-y-0'
-                    : 'opacity-0 -translate-y-1.5 pointer-events-none'
-                }`}
-              >
-                {t('setup.pin.create')}
-              </h1>
-              <h1
-                data-testid="setup-pin-confirm-title"
-                aria-hidden={pinStage !== 2}
-                className={`absolute inset-x-0 text-[20px] leading-[26px] font-semibold tracking-[-0.02em] text-[#111114] transition-all duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  pinStage === 2
-                    ? 'opacity-100 translate-y-0'
-                    : 'opacity-0 translate-y-1.5 pointer-events-none'
-                }`}
-              >
-                {t('setup.pin.confirm')}
-              </h1>
-            </div>
-
-            <div
-              data-testid="setup-pin-stage-indicator"
-              aria-label={t('setup.pin.stepAria', { step: pinStage })}
-              className="mt-2 flex items-center justify-center gap-1.5"
-            >
-              <span
-                className={`h-[2.5px] w-6 rounded-full transition-colors duration-[260ms] ${
-                  pinStage === 2 ? 'bg-[#D4AF37]' : 'bg-[#111114]'
-                }`}
-              />
-              <span
-                className={`h-[2.5px] w-6 rounded-full transition-colors duration-[260ms] ${
-                  pinStage === 2 ? 'bg-[#111114]' : 'bg-[#E4E4E7]'
-                }`}
-              />
-            </div>
-
-            <div className="mt-1.5 h-[16px] flex items-center justify-center">
-              <p
-                data-testid="setup-pin-mismatch-caption"
-                aria-live="polite"
-                className={`text-[12px] leading-[16px] font-medium tracking-[-0.01em] text-[#DC2626] transition-all duration-[200ms] ease-out ${
-                  mismatchError
-                    ? 'opacity-100 translate-y-0'
-                    : 'opacity-0 -translate-y-1 pointer-events-none'
-                }`}
-              >
-                {t('setup.pin.mismatch')}
-              </p>
-            </div>
+        {failed && (
+          <div className="absolute inset-0 grid place-items-center">
+            <button onClick={() => setAttempt(value => value + 1)}>{t('common.retry')}</button>
           </div>
-
-          <div className={`px-7 ${isIos ? 'pb-[clamp(24px,3.6dvh,38px)]' : 'pb-[clamp(20px,3.2dvh,34px)]'}`}>
-            <div className="mx-auto grid max-w-[288px] grid-cols-3 gap-x-5 gap-y-[clamp(4px,1.0dvh,10px)]">
-              {KEYPAD_ROWS.flat().map((digit) => (
-                <button
-                  key={digit}
-                  type="button"
-                  data-testid={`setup-pin-key-${digit}`}
-                  tabIndex={isBeat4A ? 0 : -1}
-                  onClick={() => handleDigitPress(digit)}
-                  className="mx-auto flex h-[clamp(52px,7.2dvh,64px)] w-[clamp(52px,7.2dvh,64px)] items-center justify-center rounded-full bg-transparent text-[26px] leading-none font-normal tabular-nums text-[#111114] transition-all duration-150 hover:bg-[#F4F4F5]/75 active:scale-[0.94] active:bg-[#F4F4F5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#111114]/20"
-                >
-                  {digit}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                data-testid="setup-fingerprint-btn"
-                tabIndex={isBeat4A ? 0 : -1}
-                onClick={() => handleBiometricPress('fingerprint')}
-                aria-label={t('setup.pin.fingerprintAria')}
-                className={`mx-auto flex h-[clamp(52px,7.2dvh,64px)] w-[clamp(52px,7.2dvh,64px)] items-center justify-center rounded-full bg-transparent transition-all duration-150 hover:bg-[#F4F4F5]/75 active:scale-[0.94] active:bg-[#F4F4F5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/40 ${
-                  activeBioPulse === 'fingerprint'
-                    ? 'bio-gold-shimmer text-[#D4AF37]'
-                    : 'text-[#111114]'
-                }`}
-              >
-                <svg width="27" height="27" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-                  <path
-                    d="M8.2 7.2C9.85 5.8 11.85 5 14 5C16.15 5 18.15 5.8 19.8 7.2"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M6.2 12.6C6.45 9.85 9.75 8.1 14 8.1C18.25 8.1 21.55 9.85 21.8 12.6C21.95 14.3 21.6 16.6 20.6 18.8"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M9.4 13.4C9.55 11.7 11.45 10.9 14 10.9C16.55 10.9 18.5 11.95 18.55 14.2C18.6 16.5 17.85 19.2 16.4 21.5"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M12.3 14.2C12.35 13.65 13.05 13.4 14 13.4C15.05 13.4 15.6 14 15.55 15.1C15.45 17.4 14.55 20.1 12.8 22.3"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M7.1 17.3C7.75 19.2 8.75 20.7 10.1 22"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M9.6 16.4C10.1 18.1 10.85 19.5 11.75 20.6"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                data-testid="setup-pin-key-0"
-                tabIndex={isBeat4A ? 0 : -1}
-                onClick={() => handleDigitPress('0')}
-                className="mx-auto flex h-[clamp(52px,7.2dvh,64px)] w-[clamp(52px,7.2dvh,64px)] items-center justify-center rounded-full bg-transparent text-[26px] leading-none font-normal tabular-nums text-[#111114] transition-all duration-150 hover:bg-[#F4F4F5]/75 active:scale-[0.94] active:bg-[#F4F4F5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#111114]/20"
-              >
-                0
-              </button>
-
-              <button
-                type="button"
-                data-testid="setup-pin-backspace"
-                tabIndex={isBeat4A ? 0 : -1}
-                onClick={handleBackspacePress}
-                aria-label={t('setup.pin.deleteDigitAria')}
-                className={`mx-auto flex h-[clamp(52px,7.2dvh,64px)] w-[clamp(52px,7.2dvh,64px)] items-center justify-center rounded-full bg-transparent transition-all duration-150 hover:bg-[#F4F4F5]/75 active:scale-[0.94] active:bg-[#F4F4F5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#111114]/20 ${
-                  activePinLength > 0 ? 'text-[#111114]' : 'text-[#A1A1AA]'
-                }`}
-              >
-                <svg width="24" height="18" viewBox="0 0 24 18" fill="none" aria-hidden="true">
-                  <path
-                    d="M8.1 2H20.6C21.65 2 22.5 2.85 22.5 3.9V14.1C22.5 15.15 21.65 16 20.6 16H8.1C7.48 16 6.9 15.7 6.54 15.2L1.92 9.75C1.56 9.32 1.56 8.68 1.92 8.25L6.54 2.8C6.9 2.3 7.48 2 8.1 2Z"
-                    stroke="currentColor"
-                    strokeWidth="1.65"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M11.6 6.2L17.2 11.8M17.2 6.2L11.6 11.8"
-                    stroke="currentColor"
-                    strokeWidth="1.65"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-
-            <div className="mt-2.5 flex justify-center">
-              <button
-                type="button"
-                data-testid="setup-faceid-btn"
-                tabIndex={isBeat4A ? 0 : -1}
-                onClick={() => handleBiometricPress('faceid')}
-                aria-label={t('setup.pin.faceIdAria')}
-                className={`inline-flex h-[34px] items-center gap-2 rounded-full bg-[#F4F4F5]/90 px-4 text-[12.5px] font-medium tracking-[-0.01em] transition-all duration-150 hover:bg-[#ECECEF] active:scale-[0.96] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]/40 ${
-                  activeBioPulse === 'faceid'
-                    ? 'bio-gold-shimmer text-[#D4AF37] bg-[#FDF8E8]'
-                    : 'text-[#111114]'
-                }`}
-              >
-                <svg width="16" height="16" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-                  <path
-                    d="M4.5 9.5V6.8C4.5 5.53 5.53 4.5 6.8 4.5H9.5M18.5 4.5H21.2C22.47 4.5 23.5 5.53 23.5 6.8V9.5M23.5 18.5V21.2C23.5 22.47 22.47 23.5 21.2 23.5H18.5M9.5 23.5H6.8C5.53 23.5 4.5 22.47 4.5 21.2V18.5"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M10.2 10.6V12.5M17.8 10.6V12.5M14 10.6V14.6C14 15.1 13.65 15.4 13.1 15.4H12.7"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M10.4 18.2C11.35 19.25 12.6 19.75 14 19.75C15.4 19.75 16.65 19.25 17.6 18.2"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span>Face ID</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
+        )}
         <div
-          aria-hidden={!isBeat4B}
+          aria-hidden={!isPermissionsBeat}
           data-testid="setup-beat-permissions"
           className={`absolute inset-0 flex flex-col justify-between transition-all duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isBeat4B
+            isPermissionsBeat
               ? 'opacity-100 translate-y-0 pointer-events-auto'
               : 'opacity-0 translate-y-4 pointer-events-none'
           }`}
@@ -612,15 +178,9 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                   checked={notificationsEnabled}
                   isIos={isIos}
                   label={t('setup.perms.notifTitle')}
-                  onChange={(next) => {
+                  onChange={() => {
                     leatherFoley.unlock();
-                    onNotificationsEnabledChange(next);
-                    if (isNativeAndroidBridge()) {
-                      void setCaptureAllAppsApi(next).catch(() => {});
-                      if (next) {
-                        void openNotificationAccessApi().catch(() => {});
-                      }
-                    }
+                    void openNotificationAccessApi().catch(() => setFailed(true));
                   }}
                   testId="toggle-notifications"
                 />
@@ -641,12 +201,9 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
                   checked={backgroundEnabled}
                   isIos={isIos}
                   label={t('setup.perms.bgTitle')}
-                  onChange={(next) => {
+                  onChange={() => {
                     leatherFoley.unlock();
-                    onBackgroundEnabledChange(next);
-                    if (isNativeAndroidBridge() && next) {
-                      void openBatterySettingsApi().catch(() => {});
-                    }
+                    void openBatterySettingsApi().catch(() => setFailed(true));
                   }}
                   testId="toggle-background"
                 />
@@ -658,7 +215,7 @@ export const LocalSetupStep4 = memo(function LocalSetupStep4({
             <button
               type="button"
               data-testid="setup-start-work-btn"
-              tabIndex={isBeat4B ? 0 : -1}
+              tabIndex={isPermissionsBeat ? 0 : -1}
               onClick={onFinishOnboarding}
               className="h-[50px] w-full rounded-full bg-[#111114] text-[15px] font-medium tracking-[-0.01em] text-white transition-all hover:bg-zinc-800 active:scale-[0.98] whitespace-nowrap cursor-pointer"
             >

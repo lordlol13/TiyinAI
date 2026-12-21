@@ -55,6 +55,7 @@ import uniffi.argon_core.Card
 import uniffi.argon_core.ContactRecord
 import uniffi.argon_core.RailMode
 import uz.tingeai.argon.R
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.payments.VerifiedBankRegistry
 import uz.tingeai.argon.ui.components.FigmaAssetAvatar
 import uz.tingeai.argon.ui.components.parseUzsToTiyinChecked
@@ -145,14 +146,17 @@ internal fun PayScreen(
         mutableIntStateOf(0.coerceAtMost((contacts.size - 1).coerceAtLeast(0)))
     }
     val recipient = contacts.getOrNull(selectedContactIdx)
-    var amountUzsDigits by remember { mutableStateOf("50000") }
+    var amountUzsDigits by remember {
+        mutableStateOf(if (QaRuntimePolicy.isQaBuild()) "1000" else "50000")
+    }
     var note by remember { mutableStateOf("") }
     var selectedBankChoice by remember { mutableStateOf<String?>(null) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var showContactsManager by remember { mutableStateOf(false) }
 
     val amountTiyin = parseUzsToTiyinChecked(amountUzsDigits) ?: 0L
-    val isInsufficient = amountTiyin > currentCard.balanceTiyin
+    val isOverQaLimit = amountTiyin > 0L && !QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)
+    val isInsufficient = amountTiyin > currentCard.balanceTiyin || isOverQaLimit
 
     Box(
         modifier = Modifier
@@ -332,13 +336,13 @@ internal fun PayScreen(
                         color = if (isInsufficient) Color(0xFFB91C1C) else Color(0xFF101010)
                     )
                     Text(
-                        text = if (isInsufficient) {
-                            stringResource(
+                        text = when {
+                            isOverQaLimit -> "QA: макс. сумма тестового перевода — 1 000 сум"
+                            isInsufficient -> stringResource(
                                 R.string.pay_insufficient_funds,
                                 Money.formatTiyinToUzs(currentCard.balanceTiyin)
                             )
-                        } else {
-                            stringResource(
+                            else -> stringResource(
                                 R.string.pay_card_balance,
                                 Money.formatTiyinToUzs(currentCard.balanceTiyin)
                             )
@@ -350,14 +354,20 @@ internal fun PayScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    val amountPresets = if (QaRuntimePolicy.isQaBuild()) {
+                        listOf("100", "500", "1000")
+                    } else {
+                        listOf("25000", "50000", "100000", "250000")
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("25000", "50000", "100000", "250000").forEach { preset ->
-                            val label = "${preset.toLong() / 1000}к"
+                        amountPresets.forEach { preset ->
+                            val v = preset.toLong()
+                            val label = if (v >= 1000L && v % 1000L == 0L) "${v / 1000}к" else preset
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))

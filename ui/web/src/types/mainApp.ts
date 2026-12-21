@@ -73,7 +73,7 @@ export const MAIN_BANK_THEMES: Record<ProgressiveBankId, MainBankTheme> = {
   avo: {
     bankId: 'avo',
     shortName: 'AVO',
-    fullName: 'AVO Platinum',
+    fullName: 'AVO Bank',
     headerGradient: 'linear-gradient(180deg, #18181B 0%, #23224A 52%, #312E81 100%)',
     auroraPalette: {
       baseTop: '#121216',
@@ -136,7 +136,7 @@ export const MAIN_BANK_THEMES: Record<ProgressiveBankId, MainBankTheme> = {
   humo: {
     bankId: 'humo',
     shortName: 'HUMO',
-    fullName: 'HUMO Classic',
+    fullName: 'HUMO',
     headerGradient: 'linear-gradient(180deg, #1E293B 0%, #334155 52%, #475569 100%)',
     auroraPalette: {
       baseTop: '#172033',
@@ -157,7 +157,7 @@ export const MAIN_BANK_THEMES: Record<ProgressiveBankId, MainBankTheme> = {
   uzcard: {
     bankId: 'uzcard',
     shortName: 'UZCARD',
-    fullName: 'UZCARD Classic',
+    fullName: 'UZCARD',
     headerGradient: 'linear-gradient(180deg, #0F234A 0%, #163783 52%, #1D4ED8 100%)',
     auroraPalette: {
       baseTop: '#0C1D3F',
@@ -175,13 +175,274 @@ export const MAIN_BANK_THEMES: Record<ProgressiveBankId, MainBankTheme> = {
       'linear-gradient(180deg, rgba(29, 78, 216, 0.07) 0%, rgba(250, 250, 252, 0) 240px)',
     headerTone: 'light',
   },
+  visa: {
+    bankId: 'visa',
+    shortName: 'VISA',
+    fullName: 'VISA',
+    headerGradient: 'linear-gradient(180deg, #0F172A 0%, #1E3A8A 52%, #2563EB 100%)',
+    auroraPalette: {
+      baseTop: '#0B1224', baseMid: '#1E3A8A', baseBottom: '#2563EB',
+      ambientGlow: 'rgba(96,165,250,0.34)',
+      ribbons: [
+        ['rgba(96,165,250,0.72)', 'rgba(129,140,248,0.64)'],
+        ['rgba(56,189,248,0.56)', 'rgba(191,219,254,0.48)'],
+        ['rgba(147,197,253,0.54)', 'rgba(59,130,246,0.58)'],
+        ['rgba(34,211,238,0.42)', 'rgba(99,102,241,0.50)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(37,99,235,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  mastercard: {
+    bankId: 'mastercard',
+    shortName: 'Mastercard',
+    fullName: 'Mastercard',
+    headerGradient: 'linear-gradient(180deg, #18181B 0%, #292524 52%, #44403C 100%)',
+    auroraPalette: {
+      baseTop: '#121214', baseMid: '#292524', baseBottom: '#44403C',
+      ambientGlow: 'rgba(251,146,60,0.28)',
+      ribbons: [
+        ['rgba(239,68,68,0.54)', 'rgba(249,115,22,0.52)'],
+        ['rgba(251,191,36,0.46)', 'rgba(235,0,27,0.38)'],
+        ['rgba(245,158,11,0.44)', 'rgba(161,161,170,0.38)'],
+        ['rgba(249,115,22,0.42)', 'rgba(252,211,77,0.38)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(249,115,22,0.06) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  unionpay: {
+    bankId: 'unionpay',
+    shortName: 'UnionPay',
+    fullName: 'UnionPay',
+    headerGradient: 'linear-gradient(180deg, #002E5D 0%, #004B87 52%, #007B84 100%)',
+    auroraPalette: {
+      baseTop: '#002145', baseMid: '#004B87', baseBottom: '#007B84',
+      ambientGlow: 'rgba(34,211,238,0.30)',
+      ribbons: [
+        ['rgba(226,24,54,0.44)', 'rgba(0,123,132,0.58)'],
+        ['rgba(56,189,248,0.56)', 'rgba(0,75,135,0.64)'],
+        ['rgba(45,212,191,0.48)', 'rgba(125,211,252,0.48)'],
+        ['rgba(244,114,182,0.34)', 'rgba(34,211,238,0.50)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(0,123,132,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  kapitalbank: {
+    bankId: 'kapitalbank',
+    shortName: 'Kapital',
+    fullName: 'Kapitalbank',
+    headerGradient: 'linear-gradient(180deg, #4C0519 0%, #9F1239 52%, #E11D48 100%)',
+    auroraPalette: {
+      baseTop: '#3B0414', baseMid: '#881337', baseBottom: '#BE123C',
+      ambientGlow: 'rgba(253,164,175,0.30)',
+      ribbons: [
+        ['rgba(251,113,133,0.64)', 'rgba(244,63,94,0.60)'],
+        ['rgba(253,164,175,0.48)', 'rgba(251,146,60,0.42)'],
+        ['rgba(225,29,72,0.54)', 'rgba(192,132,252,0.42)'],
+        ['rgba(254,205,211,0.40)', 'rgba(244,114,182,0.48)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(225,29,72,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  hamkorbank: {
+    bankId: 'hamkorbank',
+    shortName: 'Hamkor',
+    fullName: 'Hamkorbank',
+    headerGradient: 'linear-gradient(180deg, #022C22 0%, #006837 52%, #059669 100%)',
+    auroraPalette: {
+      baseTop: '#02221B', baseMid: '#006837', baseBottom: '#059669',
+      ambientGlow: 'rgba(110,231,183,0.30)',
+      ribbons: [
+        ['rgba(52,211,153,0.66)', 'rgba(16,185,129,0.62)'],
+        ['rgba(167,243,208,0.46)', 'rgba(45,212,191,0.54)'],
+        ['rgba(134,239,172,0.48)', 'rgba(5,150,105,0.56)'],
+        ['rgba(56,189,248,0.36)', 'rgba(110,231,183,0.52)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(5,150,105,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  nbu: {
+    bankId: 'nbu',
+    shortName: 'NBU',
+    fullName: 'NBU',
+    headerGradient: 'linear-gradient(180deg, #0C2340 0%, #003A70 52%, #1E40AF 100%)',
+    auroraPalette: {
+      baseTop: '#081A30', baseMid: '#003A70', baseBottom: '#1D4ED8',
+      ambientGlow: 'rgba(212,175,55,0.28)',
+      ribbons: [
+        ['rgba(212,175,55,0.48)', 'rgba(96,165,250,0.56)'],
+        ['rgba(147,197,253,0.52)', 'rgba(59,130,246,0.54)'],
+        ['rgba(253,224,71,0.38)', 'rgba(56,189,248,0.46)'],
+        ['rgba(99,102,241,0.44)', 'rgba(212,175,55,0.42)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(0,58,112,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  ipakyuli: {
+    bankId: 'ipakyuli',
+    shortName: "Ipak Yo'li",
+    fullName: "Ipak Yo'li Banki",
+    headerGradient: 'linear-gradient(180deg, #042F2E 0%, #005A5B 52%, #0D9488 100%)',
+    auroraPalette: {
+      baseTop: '#032424', baseMid: '#005A5B', baseBottom: '#0D9488',
+      ambientGlow: 'rgba(94,234,212,0.30)',
+      ribbons: [
+        ['rgba(94,234,212,0.62)', 'rgba(20,184,166,0.60)'],
+        ['rgba(56,189,248,0.48)', 'rgba(45,212,191,0.52)'],
+        ['rgba(153,246,228,0.44)', 'rgba(13,148,136,0.54)'],
+        ['rgba(253,224,71,0.28)', 'rgba(94,234,212,0.46)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(13,148,136,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  agrobank: {
+    bankId: 'agrobank',
+    shortName: 'Agrobank',
+    fullName: 'Agrobank',
+    headerGradient: 'linear-gradient(180deg, #052E16 0%, #15803D 52%, #22C55E 100%)',
+    auroraPalette: {
+      baseTop: '#042211', baseMid: '#15803D', baseBottom: '#16A34A',
+      ambientGlow: 'rgba(134,239,172,0.30)',
+      ribbons: [
+        ['rgba(74,222,128,0.64)', 'rgba(22,163,74,0.58)'],
+        ['rgba(187,247,208,0.44)', 'rgba(52,211,153,0.52)'],
+        ['rgba(163,230,53,0.42)', 'rgba(21,128,61,0.56)'],
+        ['rgba(134,239,172,0.48)', 'rgba(16,185,129,0.46)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(22,163,74,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  asakabank: {
+    bankId: 'asakabank',
+    shortName: 'Asaka',
+    fullName: 'Asakabank',
+    headerGradient: 'linear-gradient(180deg, #450A0A 0%, #991B1B 52%, #B91C1C 100%)',
+    auroraPalette: {
+      baseTop: '#310707', baseMid: '#7F1D1D', baseBottom: '#B91C1C',
+      ambientGlow: 'rgba(252,165,165,0.28)',
+      ribbons: [
+        ['rgba(248,113,113,0.56)', 'rgba(185,28,28,0.58)'],
+        ['rgba(252,165,165,0.44)', 'rgba(113,113,122,0.42)'],
+        ['rgba(239,68,68,0.50)', 'rgba(251,146,60,0.40)'],
+        ['rgba(254,202,202,0.36)', 'rgba(220,38,38,0.48)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(185,28,28,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  aloqabank: {
+    bankId: 'aloqabank',
+    shortName: 'Aloqa',
+    fullName: 'Aloqabank',
+    headerGradient: 'linear-gradient(180deg, #082F49 0%, #0284C7 52%, #38BDF8 100%)',
+    auroraPalette: {
+      baseTop: '#062438', baseMid: '#0369A1', baseBottom: '#0284C7',
+      ambientGlow: 'rgba(125,211,252,0.32)',
+      ribbons: [
+        ['rgba(56,189,248,0.68)', 'rgba(14,165,233,0.62)'],
+        ['rgba(186,230,253,0.48)', 'rgba(99,102,241,0.48)'],
+        ['rgba(125,211,252,0.54)', 'rgba(34,211,238,0.54)'],
+        ['rgba(96,165,250,0.48)', 'rgba(56,189,248,0.46)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(2,132,199,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  ipoteka: {
+    bankId: 'ipoteka',
+    shortName: 'Ipoteka',
+    fullName: 'Ipoteka-bank',
+    headerGradient: 'linear-gradient(180deg, #172554 0%, #1E40AF 52%, #2563EB 100%)',
+    auroraPalette: {
+      baseTop: '#101B3F', baseMid: '#1E3A8A', baseBottom: '#1D4ED8',
+      ambientGlow: 'rgba(147,197,253,0.30)',
+      ribbons: [
+        ['rgba(96,165,250,0.66)', 'rgba(37,99,235,0.60)'],
+        ['rgba(147,197,253,0.52)', 'rgba(56,189,248,0.48)'],
+        ['rgba(129,140,248,0.50)', 'rgba(29,78,216,0.56)'],
+        ['rgba(191,219,254,0.40)', 'rgba(96,165,250,0.46)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(30,64,175,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  infinbank: {
+    bankId: 'infinbank',
+    shortName: 'Infin',
+    fullName: 'InfinBANK',
+    headerGradient: 'linear-gradient(180deg, #134E4A 0%, #0F766E 52%, #14B8A6 100%)',
+    auroraPalette: {
+      baseTop: '#0E3B38', baseMid: '#0F766E', baseBottom: '#0D9488',
+      ambientGlow: 'rgba(153,246,228,0.30)',
+      ribbons: [
+        ['rgba(45,212,191,0.64)', 'rgba(15,118,110,0.58)'],
+        ['rgba(153,246,228,0.48)', 'rgba(56,189,248,0.46)'],
+        ['rgba(20,184,166,0.54)', 'rgba(99,102,241,0.40)'],
+        ['rgba(94,234,212,0.46)', 'rgba(45,212,191,0.48)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(15,118,110,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  ofb: {
+    bankId: 'ofb',
+    shortName: 'OFB',
+    fullName: 'Orient Finans Bank',
+    headerGradient: 'linear-gradient(180deg, #1E3A8A 0%, #1D4ED8 52%, #3B82F6 100%)',
+    auroraPalette: {
+      baseTop: '#162C6B', baseMid: '#1E40AF', baseBottom: '#2563EB',
+      ambientGlow: 'rgba(250,204,21,0.28)',
+      ribbons: [
+        ['rgba(250,204,21,0.48)', 'rgba(59,130,246,0.58)'],
+        ['rgba(96,165,250,0.56)', 'rgba(29,78,216,0.56)'],
+        ['rgba(253,224,71,0.38)', 'rgba(96,165,250,0.48)'],
+        ['rgba(147,197,253,0.46)', 'rgba(234,179,8,0.40)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(29,78,216,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
+  anorbank: {
+    bankId: 'anorbank',
+    shortName: 'ANOR',
+    fullName: 'ANORBANK',
+    headerGradient: 'linear-gradient(180deg, #450A0A 0%, #DC2626 52%, #EF4444 100%)',
+    auroraPalette: {
+      baseTop: '#330707', baseMid: '#B91C1C', baseBottom: '#DC2626',
+      ambientGlow: 'rgba(254,202,202,0.30)',
+      ribbons: [
+        ['rgba(248,113,113,0.66)', 'rgba(220,38,38,0.60)'],
+        ['rgba(254,202,202,0.46)', 'rgba(251,113,133,0.52)'],
+        ['rgba(239,68,68,0.54)', 'rgba(249,115,22,0.42)'],
+        ['rgba(252,165,165,0.44)', 'rgba(185,28,28,0.50)'],
+      ],
+    },
+    historyTopTint: 'linear-gradient(180deg, rgba(220,38,38,0.07) 0%, rgba(250,250,252,0) 240px)',
+    headerTone: 'light',
+  },
 };
+
+export type CardBalanceSource =
+  | 'LOCAL_MANUAL'
+  | 'NOTIFICATION_DERIVED'
+  | 'QA_SIMULATED'
+  | 'UNAVAILABLE';
 
 export interface WalletCardAccount {
   id: string;
   bankId: ProgressiveBankId;
   network: PaymentNetworkId;
   label: string;
+  customLabel?: string;
+  expiryYm?: string;
+  balanceSource?: CardBalanceSource;
   last4: string;
   cardNumber: string;
   balanceUzs: number;
@@ -218,217 +479,6 @@ export interface SavingsGoalItem {
   savedUzs: number;
   targetUzs: number;
   iconType: 'travel' | 'reserve' | 'laptop' | 'edu';
-}
-
-export const DEFAULT_RECIPIENTS: readonly TransferRecipient[] = [
-  {
-    id: 'papa',
-    name: 'Папа',
-    initials: 'П',
-    cardMask: '8600 •••• 1720',
-  },
-  {
-    id: 'mama',
-    name: 'Мама',
-    initials: 'М',
-    cardMask: '9860 •••• 4419',
-  },
-  {
-    id: 'arenda',
-    name: 'Аренда',
-    initials: 'А',
-    cardMask: '8600 •••• 9031',
-  },
-  {
-    id: 'aziz',
-    name: 'Азиз',
-    initials: 'АЗ',
-    cardMask: '4890 •••• 6104',
-  },
-];
-
-export const SAVINGS_GOALS: readonly SavingsGoalItem[] = [
-  {
-    id: 'istanbul',
-    title: 'Отпуск в Стамбул',
-    subtitle: '68% от 10 000 000',
-    savedUzs: 6_800_000,
-    targetUzs: 10_000_000,
-    iconType: 'travel',
-  },
-  {
-    id: 'reserve',
-    title: 'Резервный фонд',
-    subtitle: 'Накопительный · ••3443',
-    savedUzs: 4_200_000,
-    targetUzs: 6_000_000,
-    iconType: 'reserve',
-  },
-  {
-    id: 'laptop',
-    title: 'Новый ноутбук',
-    subtitle: 'Накопительный · ••0428',
-    savedUzs: 2_500_000,
-    targetUzs: 4_500_000,
-    iconType: 'laptop',
-  },
-  {
-    id: 'edu',
-    title: 'Курсы английского',
-    subtitle: 'Автокопилка',
-    savedUzs: 1_350_000,
-    targetUzs: 2_000_000,
-    iconType: 'edu',
-  },
-];
-
-const DEFAULT_BALANCES_BY_BANK: Record<ProgressiveBankId, { balance: number; delta: string }> = {
-  uzum: { balance: 14_850_000, delta: '+2.46% за месяц' },
-  monix: { balance: 6_420_000, delta: '+4.18% за месяц' },
-  avo: { balance: 9_150_000, delta: '+1.85% за месяц' },
-  tez: { balance: 4_780_000, delta: '+3.10% за месяц' },
-  tbc: { balance: 11_300_000, delta: '+2.92% за месяц' },
-  humo: { balance: 5_240_000, delta: '+1.40% за месяц' },
-  uzcard: { balance: 7_960_000, delta: '+2.05% за месяц' },
-};
-
-const FALLBACK_STARTER_CARDS: readonly WalletCardAccount[] = [
-  {
-    id: 'starter-uzum',
-    bankId: 'uzum',
-    network: 'visa',
-    label: 'Uzum',
-    last4: '4821',
-    cardNumber: '4890105528414821',
-    balanceUzs: 14_850_000,
-    monthlyDeltaText: '+2.46% за месяц',
-  },
-  {
-    id: 'starter-monix',
-    bankId: 'monix',
-    network: 'visa',
-    label: 'MONIX',
-    last4: '5518',
-    cardNumber: '4278208419205518',
-    balanceUzs: 6_420_000,
-    monthlyDeltaText: '+4.18% за месяц',
-  },
-  {
-    id: 'starter-avo',
-    bankId: 'avo',
-    network: 'mastercard',
-    label: 'AVO',
-    last4: '2714',
-    cardNumber: '5440816309482714',
-    balanceUzs: 9_150_000,
-    monthlyDeltaText: '+1.85% за месяц',
-  },
-];
-
-export function buildWalletAccountsFromOnboarding(
-  addedCards: FrozenCardPayload[],
-): WalletCardAccount[] {
-  if (addedCards.length === 0) {
-    return FALLBACK_STARTER_CARDS.map((c) => ({ ...c }));
-  }
-
-  const mapped: WalletCardAccount[] = addedCards.map((card, index) => {
-    const bankId: ProgressiveBankId = card.bankId ?? 'uzum';
-    const network: PaymentNetworkId =
-      card.network ?? (bankId === 'avo' ? 'mastercard' : bankId === 'uzcard' ? 'uzcard' : 'visa');
-    const defaults = DEFAULT_BALANCES_BY_BANK[bankId];
-    const cleanDigits = card.cardNumber.replace(/\D/g, '');
-    const last4 = cleanDigits.slice(-4) || '4821';
-    return {
-      id: card.id,
-      bankId,
-      network,
-      label: MAIN_BANK_THEMES[bankId].shortName,
-      last4,
-      cardNumber: cleanDigits || '4890105528414821',
-      balanceUzs: index === 0 ? 14_850_000 : defaults.balance,
-      monthlyDeltaText: defaults.delta,
-    };
-  });
-
-  for (const fallback of FALLBACK_STARTER_CARDS) {
-    if (mapped.length >= 3) break;
-    if (!mapped.some((c) => c.bankId === fallback.bankId)) {
-      mapped.push({ ...fallback });
-    }
-  }
-
-  return mapped;
-}
-
-export function buildSeedTransactions(cards: WalletCardAccount[]): WalletTransaction[] {
-  const firstId = cards[0]?.id ?? 'starter-uzum';
-  const secondId = cards[1]?.id ?? firstId;
-  const thirdId = cards[2]?.id ?? firstId;
-
-  return [
-    {
-      id: 'tx-1',
-      cardId: firstId,
-      group: 'Сегодня',
-      merchant: 'Перевод: Папа',
-      status: 'Получено',
-      time: '14:20',
-      amountUzs: 1_500_000,
-      brand: 'contact',
-      initials: 'П',
-    },
-    {
-      id: 'tx-2',
-      cardId: firstId,
-      group: 'Сегодня',
-      merchant: 'Korzinka',
-      status: 'Оплачено',
-      time: '11:45',
-      amountUzs: -284_500,
-      brand: 'korzinka',
-    },
-    {
-      id: 'tx-3',
-      cardId: secondId,
-      group: 'Сегодня',
-      merchant: 'Яндекс Go',
-      status: 'Оплачено',
-      time: '09:12',
-      amountUzs: -42_000,
-      brand: 'yandex_go',
-    },
-    {
-      id: 'tx-4',
-      cardId: firstId,
-      group: 'Вчера',
-      merchant: 'Зарплата · Tiyin',
-      status: 'Получено',
-      time: '18:00',
-      amountUzs: 8_400_000,
-      brand: 'salary_tiyin',
-    },
-    {
-      id: 'tx-5',
-      cardId: thirdId,
-      group: 'Вчера',
-      merchant: 'Uztelecom',
-      status: 'Оплачено',
-      time: '15:30',
-      amountUzs: -149_000,
-      brand: 'uztelecom',
-    },
-    {
-      id: 'tx-6',
-      cardId: secondId,
-      group: 'Вчера',
-      merchant: 'Evos · Ташкент',
-      status: 'Оплачено',
-      time: '13:08',
-      amountUzs: -86_000,
-      brand: 'evos',
-    },
-  ];
 }
 
 export function formatUzs(amount: number, showPlus = false): string {

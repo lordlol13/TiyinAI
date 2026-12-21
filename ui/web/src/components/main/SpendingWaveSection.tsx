@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { t } from '../../i18n/index.ts';
+import { getLocale, t } from '../../i18n/index.ts';
 import { formatUzs, type WalletTransaction } from '../../types/mainApp';
 import type { ProgressiveBankId } from '../../utils/blankCardTextures';
 import {
@@ -30,6 +30,20 @@ const BANK_ACCENTS: Record<ProgressiveBankId, { accentHex: string; accentRgb: re
   tbc: { accentHex: '#57534E', accentRgb: [87, 83, 78] },
   humo: { accentHex: '#B48A22', accentRgb: [180, 138, 34] },
   uzcard: { accentHex: '#1D4ED8', accentRgb: [29, 78, 216] },
+  visa: { accentHex: '#2563EB', accentRgb: [37, 99, 235] },
+  mastercard: { accentHex: '#EA580C', accentRgb: [234, 88, 12] },
+  unionpay: { accentHex: '#007B84', accentRgb: [0, 123, 132] },
+  kapitalbank: { accentHex: '#E11D48', accentRgb: [225, 29, 72] },
+  hamkorbank: { accentHex: '#059669', accentRgb: [5, 150, 105] },
+  nbu: { accentHex: '#003A70', accentRgb: [0, 58, 112] },
+  ipakyuli: { accentHex: '#0D9488', accentRgb: [13, 148, 136] },
+  agrobank: { accentHex: '#16A34A', accentRgb: [22, 163, 74] },
+  asakabank: { accentHex: '#B91C1C', accentRgb: [185, 28, 28] },
+  aloqabank: { accentHex: '#0284C7', accentRgb: [2, 132, 199] },
+  ipoteka: { accentHex: '#1E40AF', accentRgb: [30, 64, 175] },
+  infinbank: { accentHex: '#0F766E', accentRgb: [15, 118, 110] },
+  ofb: { accentHex: '#1D4ED8', accentRgb: [29, 78, 216] },
+  anorbank: { accentHex: '#DC2626', accentRgb: [220, 38, 38] },
 };
 
 export const SpendingWaveSection = memo(function SpendingWaveSection({
@@ -40,7 +54,7 @@ export const SpendingWaveSection = memo(function SpendingWaveSection({
 }: SpendingWaveSectionProps) {
   const accent = BANK_ACCENTS[bankId] ?? BANK_ACCENTS.uzum;
   const { points, monthlyTotalUzs, txCount } = useMemo(
-    () => buildDailyPointsFromTransactions(cardId, transactions),
+    () => buildDailyPointsFromTransactions(cardId, transactions, new Date(), getLocale()),
     [cardId, transactions],
   );
   const profile = useMemo(

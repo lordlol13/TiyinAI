@@ -32,6 +32,9 @@ pub enum CoreError {
     #[error("Некорректный номер банковской карты (проверка Луна не пройдена)")]
     InvalidCardNumber,
 
+    #[error("Эта карта уже добавлена в кошелёк")]
+    DuplicateCard,
+
     #[error("Транзакция не найдена: {tx_id}")]
     PendingTxNotFound { tx_id: String },
 

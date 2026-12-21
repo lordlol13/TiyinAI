@@ -49,8 +49,10 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         BridgeJson.requireMethod(method, "POST")
         val sourceCardId = body.optString("source_card_id", "").trim()
         val commandRu = body.optString("command_ru", "").trim()
+        val locale = body.optString("locale", "ru").trim().lowercase(Locale.ROOT)
+        val historyArr = body.optJSONArray("history")
         if (sourceCardId.isEmpty() || commandRu.isEmpty()) {
-            throw IllegalArgumentException("Карта и текст команды обязательны")
+            throw BridgeCodedException("REQUIRED_FIELD_MISSING", "Карта и текст команды обязательны")
         }
         val proposal = withContext(Dispatchers.IO) {
             if (ctx.core.llmStatus() is LlmStatus.NotLoaded && LocalModelManager.resolveLocalModelFile(ctx.activity) != null) {
@@ -62,7 +64,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             if (proposal.reason != ClarificationReason.UNCLEAR_INTENT) {
                 return 200 to BridgeJson.commandProposalToJson(proposal).toString()
             }
-            val cloudReply = withContext(Dispatchers.IO) { tryCloudConversationReply(commandRu) }
+            val cloudReply = withContext(Dispatchers.IO) { tryCloudConversationReply(commandRu, locale, historyArr) }
             if (cloudReply != null) {
                 val (replyText, modelName) = cloudReply
                 val replyObj = JSONObject()
@@ -71,7 +73,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     .put("model", modelName)
                 return 200 to replyObj.toString()
             }
-            val offlineReply = withContext(Dispatchers.IO) { buildOfflineChatResponseJson(commandRu) }
+            val offlineReply = withContext(Dispatchers.IO) { buildOfflineChatResponseJson(commandRu, locale, nowSec) }
             return 200 to offlineReply.toString()
         }
         return 200 to BridgeJson.commandProposalToJson(proposal).toString()
@@ -138,7 +140,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     val entry = LocalModelManager.findCatalogEntryById(ctx.activity, requestedId)
                     if (entry != null && !entry.kind.equals("LLM", ignoreCase = true)) {
                         val okInit = ModelInstallCoordinator.initializeSubsystemForEntry(ctx.activity, ctx.core, entry)
-                        if (!okInit) throw IllegalStateException("Не удалось активировать ${entry.id}")
+                        if (!okInit) throw BridgeCodedException("MODEL_LOAD_FAILED", "Не удалось активировать ${entry.id}")
                         null
                     } else {
                         LocalModelManager.loadModelById(ctx.activity, ctx.core, requestedId)
@@ -147,7 +149,8 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     LocalModelManager.loadModelIfPresent(ctx.activity, ctx.core)
                 }
                 if (loadRes != null && loadRes.isFailure) {
-                    throw IllegalStateException(
+                    throw BridgeCodedException(
+                        "MODEL_LOAD_FAILED",
                         loadRes.exceptionOrNull()?.message ?: "Не удалось загрузить локальную модель",
                     )
                 }
@@ -157,10 +160,10 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     "SPEAKER_EMBEDDING" -> SpeakerEmbedder.initializeNeuralExtractor(ctx.activity)
                     "OCR", "OCR_DET", "OCR_REC" -> BillOcrEngine.initialize(ctx.activity)
                     "VAD" -> LocalModelManager.resolveLocalArtifactByKind(ctx.activity, "VAD") != null
-                    else -> throw IllegalArgumentException("Неизвестный тип модели: $kind")
+                    else -> throw BridgeCodedException("UNKNOWN_MODEL_KIND", "Неизвестный тип модели: $kind")
                 }
                 if (!okInit) {
-                    throw IllegalStateException("Модель $kind не установлена или не удалось её инициализировать")
+                    throw BridgeCodedException("MODEL_LOAD_FAILED", "Модель $kind не установлена или не удалось её инициализировать")
                 }
             }
         }
@@ -188,7 +191,7 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     ): Pair<Int, String> {
         BridgeJson.requireMethod(method, "POST")
         val modelId = body.optString("model_id", "").trim()
-        if (modelId.isEmpty()) throw IllegalArgumentException("model_id обязателен")
+        if (modelId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "model_id обязателен")
         withContext(Dispatchers.IO) {
             val entry = LocalModelManager.findCatalogEntryById(ctx.activity, modelId)
             if (entry != null) {
@@ -265,7 +268,15 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             if (rawBase.isEmpty()) {
                 editor.remove("cloud_base_url")
             } else {
-                editor.putString("cloud_base_url", TiyinWebAssets.validateCloudBaseUrl(rawBase))
+                val validatedUrl = try {
+                    TiyinWebAssets.validateCloudBaseUrl(rawBase)
+                } catch (e: IllegalArgumentException) {
+                    throw BridgeCodedException(
+                        "INVALID_CLOUD_URL",
+                        e.message ?: "Cloud Base URL должен начинаться с https://",
+                    )
+                }
+                editor.putString("cloud_base_url", validatedUrl)
             }
         }
         if (body.has("model")) {
@@ -397,12 +408,15 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("cloud_key_masked", TiyinWebAssets.maskApiKey(cloudKey))
     }
 
-    private fun buildOfflineChatResponseJson(commandRu: String): JSONObject {
+    private fun buildOfflineChatResponseJson(
+        commandRu: String,
+        locale: String = "ru",
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+    ): JSONObject {
         val snap = ctx.core.getWalletSnapshot()
         val loadedModelId = (ctx.core.llmStatus() as? LlmStatus.Ready)?.modelId
         val cardSummaries = snap.cards.map { c ->
-            val label = c.issuerName?.replace("(TEST_DATA)", "", ignoreCase = true)?.trim()
-                ?.ifEmpty { null } ?: TiyinWebAssets.cardNetworkToWire(c.network)
+            val label = c.issuerName?.trim()?.ifEmpty { null } ?: TiyinWebAssets.cardNetworkToWire(c.network)
             "$label ••${c.cardLast4}: ${Money.formatTiyinToUzs(c.balanceTiyin)}"
         }
         val contactNames = snap.contacts.map { it.displayName }
@@ -413,6 +427,35 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         val billSummaries = snap.recurringBills.map { b ->
             "${b.title} (${Money.formatTiyinToUzs(b.expectedAmountTiyin)}, ${b.dueDayOfMonth}-го)"
         }
+
+        val tz = java.time.ZoneId.of("Asia/Tashkent")
+        val nowDate = java.time.Instant.ofEpochSecond(nowSec).atZone(tz).toLocalDate()
+        val curMonthStart = nowDate.withDayOfMonth(1).atStartOfDay(tz).toEpochSecond()
+        val prevMonthStart = nowDate.minusMonths(1).withDayOfMonth(1).atStartOfDay(tz).toEpochSecond()
+
+        val realOutflows = snap.transactions.filter { tx ->
+            tx.direction.uppercase(Locale.ROOT) == "OUTFLOW" &&
+                tx.status.uppercase(Locale.ROOT) == "COMPLETED" &&
+                tx.category.uppercase(Locale.ROOT) !in setOf("SELF_TRANSFER", "INTERNAL_TRANSFER") &&
+                !tx.merchantOrRecipient.lowercase(Locale.ROOT).contains("между своими") &&
+                !tx.merchantOrRecipient.lowercase(Locale.ROOT).contains("o'z kartalarim")
+        }
+        val curMonthSpend = realOutflows.filter { it.occurredAt >= curMonthStart }.sumOf { it.amountTiyin }
+        val prevMonthSpend = realOutflows.filter { it.occurredAt in prevMonthStart until curMonthStart }.sumOf { it.amountTiyin }
+        val cardUsageCounts = realOutflows.groupingBy { it.cardLast4 }.eachCount()
+        val topCard = cardUsageCounts.maxByOrNull { it.value }
+        val mostUsedCardSummary = topCard?.let { (last4, cnt) ->
+            "••$last4 ($cnt ${if (locale.startsWith("uz")) "ta amal" else "оп."})"
+        }.orEmpty()
+        val largest = realOutflows.maxByOrNull { it.amountTiyin }
+        val largestExpenseSummary = largest?.let {
+            "${it.merchantOrRecipient} — ${Money.formatTiyinToUzs(it.amountTiyin)} (••${it.cardLast4})"
+        }.orEmpty()
+        val catSums = realOutflows
+            .filter { it.occurredAt >= curMonthStart }
+            .groupBy { it.category.uppercase(Locale.ROOT) }
+            .mapValues { (_, list) -> Money.formatTiyinToUzs(list.sumOf { it.amountTiyin }) }
+
         val replyText = TiyinWebAssets.buildOfflineChatReply(
             rawCommand = commandRu,
             totalBalanceUzsFormatted = Money.formatTiyinToUzs(snap.totalBalanceTiyin),
@@ -421,6 +464,12 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             recentTxSummaries = recentTxs,
             billSummaries = billSummaries,
             llmLoadedModelId = loadedModelId,
+            locale = locale,
+            monthlySpendFormatted = Money.formatTiyinToUzs(curMonthSpend),
+            previousMonthSpendFormatted = Money.formatTiyinToUzs(prevMonthSpend),
+            mostUsedCardSummary = mostUsedCardSummary,
+            largestExpenseSummary = largestExpenseSummary,
+            categorySpendMap = catSums,
         )
         return JSONObject()
             .put("kind", "AI_REPLY")
@@ -428,7 +477,11 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("model", loadedModelId ?: "offline-assistant")
     }
 
-    private fun tryCloudConversationReply(commandRu: String): Pair<String, String>? {
+    private fun tryCloudConversationReply(
+        commandRu: String,
+        locale: String = "ru",
+        historyArr: JSONArray? = null,
+    ): Pair<String, String>? {
         if (!ctx.cloudPrefs.getBoolean("cloud_consent_enabled", false)) return null
         val apiKey = runCatching {
             CloudApiKeyStore.readApiKey(ctx.activity, ctx.cloudPrefs)
@@ -452,27 +505,31 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
             }
+            val sysPrompt = if (locale.startsWith("uz")) {
+                "Siz Tiyin — O'zbekiston uchun maxfiy moliyaviy yordamchisiz. Qisqa va aniq o'zbek tilida javob bering. Hech qachon karta raqami, CVV yoki parol so'ramang."
+            } else {
+                "Ты Тийин (Tiyin) — вежливый приватный финансовый ассистент для Узбекистана. Отвечай кратко и по делу на русском языке. Никогда не проси номера карт, CVV или пароли."
+            }
+            val messages = JSONArray().put(
+                JSONObject().put("role", "system").put("content", sysPrompt),
+            )
+            if (historyArr != null) {
+                val start = (historyArr.length() - 6).coerceAtLeast(0)
+                for (i in start until historyArr.length()) {
+                    val item = historyArr.optJSONObject(i) ?: continue
+                    val role = if (item.optString("role") == "assistant") "assistant" else "user"
+                    val content = CloudPrivacyMasker.maskForCloud(item.optString("content", ""))
+                    if (content.isNotBlank()) {
+                        messages.put(JSONObject().put("role", role).put("content", content))
+                    }
+                }
+            }
+            messages.put(JSONObject().put("role", "user").put("content", maskedCommand))
             val payload = JSONObject()
                 .put("model", model)
                 .put("temperature", 0.3)
                 .put("max_tokens", 360)
-                .put(
-                    "messages",
-                    JSONArray()
-                        .put(
-                            JSONObject()
-                                .put("role", "system")
-                                .put(
-                                    "content",
-                                    "Ты Тийин (Tiyin) — вежливый приватный финансовый ассистент для Узбекистана. Отвечай кратко и по делу на русском языке. Никогда не проси номера карт, CVV или пароли.",
-                                ),
-                        )
-                        .put(
-                            JSONObject()
-                                .put("role", "user")
-                                .put("content", maskedCommand),
-                        ),
-                )
+                .put("messages", messages)
                 .toString()
 
             val payloadBytes = payload.toByteArray(Charsets.UTF_8)

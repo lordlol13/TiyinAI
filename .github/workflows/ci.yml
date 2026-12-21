@@ -46,6 +46,9 @@ jobs:
       - name: Verify native library source-hash stamp
         run: bash scripts/check_core_source_hash.sh
 
+      - name: Verify UniFFI Kotlin bindings match packaged arm64 library
+        run: python3 scripts/check_uniffi_bindings.py && python3 scripts/test_check_uniffi_bindings.py && python3 scripts/test_core_source_fingerprint.py
+
       - name: Static security invariants (I-01..I-12) & config sync
         shell: bash
         run: |

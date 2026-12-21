@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -27,6 +27,7 @@ export interface MainAnalyticsScreenProps {
   activeCardIndex: number;
   transactions: WalletTransaction[];
   analytics: ArgonAnalyticsResponse | null;
+  initialCardFilter?: 'all' | string;
   visitKey?: number;
   onBack: () => void;
   onOpenTransactions: () => void;
@@ -40,6 +41,7 @@ export function MainAnalyticsScreen({
   activeCardIndex,
   transactions,
   analytics,
+  initialCardFilter = 'all',
   visitKey = 0,
   onBack,
   onOpenTransactions,
@@ -54,8 +56,13 @@ export function MainAnalyticsScreen({
   const activeCard = cards[activeCardIndex] ?? cards[0];
   const theme = MAIN_BANK_THEMES[activeCard.bankId];
 
-  const [selectedCardFilter, setSelectedCardFilter] = useState<'all' | string>('all');
+  const [selectedCardFilter, setSelectedCardFilter] = useState<'all' | string>(initialCardFilter);
+  const [period, setPeriod] = useState<'day' | 'week' | 'month' | 'quarter'>('month');
   const [activeWeekIdx, setActiveWeekIdx] = useState<number>(3);
+
+  useEffect(() => {
+    setSelectedCardFilter(initialCardFilter);
+  }, [initialCardFilter, visitKey]);
 
   const selectedCardObj =
     selectedCardFilter === 'all'
@@ -76,9 +83,37 @@ export function MainAnalyticsScreen({
   };
 
   const filteredTransactions = useMemo(() => {
-    if (selectedCardFilter === 'all') return transactions;
-    return transactions.filter((tx) => tx.cardId === selectedCardFilter);
-  }, [selectedCardFilter, transactions]);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const maxAgeSecs =
+      period === 'day'
+        ? 86_400
+        : period === 'week'
+          ? 7 * 86_400
+          : period === 'month'
+            ? 30 * 86_400
+            : 90 * 86_400;
+    return transactions.filter((tx) => {
+      if (selectedCardFilter !== 'all' && tx.cardId !== selectedCardFilter) return false;
+      const cat = (tx.category ?? '').toUpperCase();
+      if (cat === 'SELF_TRANSFER' || cat === 'INTERNAL_TRANSFER') return false;
+      if (tx.occurredAt && nowSec - tx.occurredAt > maxAgeSecs) return false;
+      return true;
+    });
+  }, [period, selectedCardFilter, transactions]);
+
+  const topMerchants = useMemo(() => {
+    const map = new Map<string, { merchant: string; totalUzs: number; count: number }>();
+    for (const tx of filteredTransactions) {
+      if (tx.amountUzs >= 0) continue;
+      const abs = Math.abs(tx.amountUzs);
+      const key = tx.merchant.trim() || '—';
+      const prev = map.get(key) ?? { merchant: key, totalUzs: 0, count: 0 };
+      prev.totalUzs += abs;
+      prev.count += 1;
+      map.set(key, prev);
+    }
+    return [...map.values()].sort((a, b) => b.totalUzs - a.totalUzs).slice(0, 5);
+  }, [filteredTransactions]);
 
   const { totalIncomeUzs, totalSpendUzs, incomeCount, spendCount, weeklySeries } = useMemo(() => {
     let income = 0;
@@ -181,6 +216,24 @@ export function MainAnalyticsScreen({
           </span>
           <ChevronDown className="h-3.5 w-3.5 text-white/70" strokeWidth={2.2} />
         </button>
+      </div>
+
+      <div className="mt-2.5 flex shrink-0 justify-center gap-1.5 px-5" data-testid="analytics-period-switcher">
+        {(['day', 'week', 'month', 'quarter'] as const).map((p) => (
+          <button
+            key={p}
+            type="button"
+            data-testid={`analytics-period-${p}`}
+            onClick={() => setPeriod(p)}
+            className={`h-[28px] rounded-full px-3 text-[11.5px] font-medium transition-colors cursor-pointer ${
+              period === p
+                ? 'bg-[#111114] text-white'
+                : 'bg-white text-[#52525B] ring-1 ring-[#EAEAEF]'
+            }`}
+          >
+            {t(`analytics.period.${p}`)}
+          </button>
+        ))}
       </div>
 
       <div
@@ -289,6 +342,34 @@ export function MainAnalyticsScreen({
               </BarChart>
             </ResponsiveContainer>
           </div>
+        </section>
+
+        <section
+          data-testid="analytics-merchants-card"
+          style={{ animationDelay: '260ms' }}
+          className="stagger-item-in mt-3 rounded-[22px] bg-white p-3.5 ring-1 ring-[#EAEAEF]"
+        >
+          <h3 className="text-[14.5px] leading-[18px] font-semibold tracking-[-0.02em] text-[#111114]">
+            {t('analytics.topMerchants')}
+          </h3>
+          {topMerchants.length === 0 ? (
+            <p className="mt-2 text-[12px] text-[#71717A]">{t('analytics.noMerchants')}</p>
+          ) : (
+            <div className="mt-2.5 divide-y divide-[#F1F1F4]">
+              {topMerchants.map((m) => (
+                <div key={m.merchant} className="flex items-center justify-between py-2 text-[13px]">
+                  <div className="min-w-0 pr-3">
+                    <p className="truncate font-medium text-[#111114]">{m.merchant}</p>
+                    <p className="text-[11px] text-[#71717A]">{t('wave.opsCount', { count: m.count })}</p>
+                  </div>
+                  <span className="shrink-0 font-semibold text-[#111114] tabular-nums">
+                    {formatUzs(m.totalUzs)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-[10.5px] text-[#A1A1AA]">{t('analytics.selfTransferNote')}</p>
         </section>
       </div>
     </div>

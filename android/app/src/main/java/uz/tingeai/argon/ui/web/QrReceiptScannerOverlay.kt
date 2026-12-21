@@ -56,6 +56,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import uz.tingeai.argon.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -103,9 +105,9 @@ internal fun QrReceiptScannerOverlay(
     var statusHint by remember {
         mutableStateOf(
             if (request.mode == "ocr") {
-                "Наведите на бумажный чек или выберите фото из галереи"
+                context.getString(R.string.scanner_hint_ocr)
             } else {
-                "Наведите камеру на QR-код Soliq.uz, Payme, Click, Uzum или HUMO"
+                context.getString(R.string.scanner_hint_qr)
             },
         )
     }
@@ -130,7 +132,7 @@ internal fun QrReceiptScannerOverlay(
     ) { granted ->
         hasCameraPerm = granted
         if (!granted) {
-            statusHint = "Доступ к камере отклонён. Вы можете выбрать фото чека или QR из галереи."
+            statusHint = context.getString(R.string.scanner_perm_denied)
         }
     }
 
@@ -139,7 +141,7 @@ internal fun QrReceiptScannerOverlay(
     ) { uri: Uri? ->
         if (uri == null || busyProcessing) return@rememberLauncherForActivityResult
         busyProcessing = true
-        statusHint = "Распознавание QR и текста чека (PP-OCRv5)…"
+        statusHint = context.getString(R.string.scanner_processing)
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 val bmp = decodeScaledBitmapFromUri(context, uri, maxDim = 1600)
@@ -194,7 +196,7 @@ internal fun QrReceiptScannerOverlay(
             if (outcome != null) {
                 finishOnce(outcome)
             } else {
-                statusHint = "Не удалось прочитать изображение. Попробуйте другое фото."
+                statusHint = context.getString(R.string.scanner_image_error)
             }
         }
     }
@@ -224,11 +226,11 @@ internal fun QrReceiptScannerOverlay(
         val tv = textureViewHolder[0]
         val frame = tv?.bitmap
         if (frame == null) {
-            statusHint = "Камера ещё запускается или недоступна — используйте «Из галереи»."
+            statusHint = context.getString(R.string.scanner_camera_starting)
             return
         }
         busyProcessing = true
-        statusHint = "Распознавание чека (PP-OCRv5 + QR)…"
+        statusHint = context.getString(R.string.scanner_processing)
         scope.launch {
             val out = withContext(Dispatchers.IO) {
                 try {
@@ -299,14 +301,14 @@ internal fun QrReceiptScannerOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Нужен доступ к камере",
+                    text = stringResource(R.string.scanner_camera_perm_title),
                     color = Color.White,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Разрешите камеру для живого сканирования QR-кодов или выберите фото чека из галереи.",
+                    text = stringResource(R.string.scanner_camera_perm_desc),
                     color = Color(0xFFA1A1AA),
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
@@ -317,7 +319,7 @@ internal fun QrReceiptScannerOverlay(
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF111114)),
                     shape = RoundedCornerShape(24.dp),
                 ) {
-                    Text("Разрешить камеру", fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.scanner_camera_perm_btn), fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -358,11 +360,11 @@ internal fun QrReceiptScannerOverlay(
                     contentColor = Color.White,
                 ),
             ) {
-                Text("Закрыть", fontSize = 13.sp)
+                Text(stringResource(R.string.btn_close), fontSize = 13.sp)
             }
 
             Text(
-                text = if (request.mode == "ocr") "Сканер чеков OCR" else "Камера QR + чеки",
+                text = if (request.mode == "ocr") stringResource(R.string.scanner_title_ocr) else stringResource(R.string.scanner_title_qr),
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -376,7 +378,7 @@ internal fun QrReceiptScannerOverlay(
                     contentColor = if (torchEnabled) Color(0xFF111114) else Color.White,
                 ),
             ) {
-                Text(if (torchEnabled) "Фонарик ✓" else "Фонарик", fontSize = 12.sp)
+                Text(if (torchEnabled) stringResource(R.string.scanner_torch_on) else stringResource(R.string.scanner_torch_off), fontSize = 12.sp)
             }
         }
 
@@ -420,7 +422,7 @@ internal fun QrReceiptScannerOverlay(
                     ),
                 ) {
                     Text(
-                        text = if (request.mode == "ocr") "Сфотографировать чек" else "Скан чека / OCR",
+                        text = if (request.mode == "ocr") stringResource(R.string.scanner_btn_capture_ocr) else stringResource(R.string.scanner_btn_capture_qr),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -436,7 +438,7 @@ internal fun QrReceiptScannerOverlay(
                         contentColor = Color.White,
                     ),
                 ) {
-                    Text("Галерея", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.scanner_btn_gallery), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

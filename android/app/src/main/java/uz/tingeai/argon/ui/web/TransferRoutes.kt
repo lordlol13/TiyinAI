@@ -16,6 +16,7 @@ import uniffi.argon_core.RailMode
 import uniffi.argon_core.TransactionReceipt
 import uniffi.argon_core.TxOrigin
 import uz.tingeai.argon.EngineHolder
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
 import uz.tingeai.argon.payments.SmartHandoffResult
 import uz.tingeai.argon.security.ConfirmationSigner
@@ -47,7 +48,13 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         val note = body.optString("note", "").trim()
         val clientRequestId = body.optString("client_request_id", "").trim()
         if (sourceCardId.isEmpty() || contactId.isEmpty() || amountTiyin <= 0L) {
-            throw IllegalArgumentException("Карта списания, получатель и сумма обязательны")
+            throw BridgeCodedException("REQUIRED_FIELD_MISSING", "Карта списания, получатель и сумма обязательны")
+        }
+        if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
+            throw BridgeCodedException(
+                "QA_TRANSFER_LIMIT_EXCEEDED",
+                "В QA-сборке максимальная сумма тестового перевода — 1 000 сум",
+            )
         }
         val sourceText = TiyinWebAssets.manualTransferSourceText(amountTiyin, note)
         val pending = withContext(Dispatchers.IO) {
@@ -81,7 +88,7 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
             }
             TiyinWebAssets.RetriedTransferAction.REPORT_EXECUTED -> {
                 val original = withContext(Dispatchers.IO) { ctx.core.getExecutedReceipt(pending.id) }
-                    ?: throw IllegalStateException("Перевод уже выполнен. Проверьте историю операций.")
+                    ?: throw BridgeCodedException("TRANSFER_ALREADY_EXECUTED", "Перевод уже выполнен. Проверьте историю операций.")
                 payload
                     .put("ok", true)
                     .put("kind", "TRANSFER_EXECUTED")
@@ -126,7 +133,7 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                     .put("receipt", JSONObject.NULL)
             }
             TiyinWebAssets.RetriedTransferAction.CLOSED ->
-                throw IllegalStateException("Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
+                throw BridgeCodedException("TRANSFER_CLOSED", "Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
         }
         val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
         payload.put("state", stateJson)
@@ -143,8 +150,16 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         val modeStr = body.optString("mode", "").trim().uppercase(Locale.ROOT)
         val targetMode = when (modeStr) {
             "DEMO" -> RailMode.DEMO
-            "SMART_HANDOFF" -> RailMode.SMART_HANDOFF
-            else -> throw IllegalArgumentException("Неизвестный режим: $modeStr")
+            "SMART_HANDOFF" -> {
+                if (QaRuntimePolicy.isBankHandoffDisabled()) {
+                    throw BridgeCodedException(
+                        "QA_BANK_HANDOFF_DISABLED",
+                        "Реальный перевод через банк отключён в QA-сборке",
+                    )
+                }
+                RailMode.SMART_HANDOFF
+            }
+            else -> throw BridgeCodedException("INVALID_RAIL_MODE", "Неизвестный режим: $modeStr")
         }
         val result = withContext(Dispatchers.IO) {
             ctx.core.setRailMode(targetMode)
@@ -179,9 +194,15 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         return when (actionName) {
             "confirm_payment", "confirm_transfer" -> {
                 val pendingTxId = context.optString("pending_tx_id", "").trim()
-                if (pendingTxId.isEmpty()) throw IllegalArgumentException("pending_tx_id обязателен")
+                if (pendingTxId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "pending_tx_id обязателен")
                 val targetBank = context.optString("target_bank", "").trim().ifEmpty { null }
                 val pending = withContext(Dispatchers.IO) { ctx.core.getPendingTx(pendingTxId) }
+                if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(pending.amountTiyin)) {
+                    throw BridgeCodedException(
+                        "QA_TRANSFER_LIMIT_EXCEEDED",
+                        "В QA-сборке максимальная сумма тестового перевода — 1 000 сум",
+                    )
+                }
                 when (pending.status) {
                     "EXECUTED" -> {
                         val original = withContext(Dispatchers.IO) { ctx.core.getExecutedReceipt(pending.id) }
@@ -243,7 +264,7 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                             .put("state", stateJson)
                     }
                     "CANCELLED", "EXPIRED" ->
-                        throw IllegalStateException("Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
+                        throw BridgeCodedException("TRANSFER_CLOSED", "Эта попытка перевода закрыта (${pending.status}). Начните перевод заново.")
                 }
                 val conf = confirmPendingTx(pending, targetBank = targetBank)
                 EngineHolder.notifyVaultUpdated()
@@ -257,7 +278,7 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
 
             "cancel_payment", "cancel_transfer", "cancel_proposal" -> {
                 val pendingTxId = context.optString("pending_tx_id", "").trim()
-                if (pendingTxId.isEmpty()) throw IllegalArgumentException("pending_tx_id обязателен")
+                if (pendingTxId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "pending_tx_id обязателен")
                 withContext(Dispatchers.IO) { ctx.core.cancelPendingTx(pendingTxId) }
                 EngineHolder.notifyVaultUpdated()
                 val stateJson = withContext(Dispatchers.IO) { BridgeJson.buildWalletStateJson(ctx.core) }
@@ -275,6 +296,12 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                 val note = context.optString("note", "").trim()
                 if (contactId.isEmpty() || amountTiyin <= 0L) {
                     throw IllegalArgumentException("contact_id и amount_tiyin обязательны")
+                }
+                if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
+                    throw BridgeCodedException(
+                        "QA_TRANSFER_LIMIT_EXCEEDED",
+                        "В QA-сборке максимальная сумма тестового перевода — 1 000 сум",
+                    )
                 }
                 val sourceText = TiyinWebAssets.manualTransferSourceText(amountTiyin, note)
                 val pending = withContext(Dispatchers.IO) {
@@ -305,6 +332,12 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                 val recipientToken = context.optString("recipient_token", "").trim()
                     .ifEmpty { "bill_${UUID.randomUUID().toString().take(8)}" }
                 val amountTiyin = context.optLong("amount_tiyin", 0L)
+                if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
+                    throw BridgeCodedException(
+                        "QA_TRANSFER_LIMIT_EXCEEDED",
+                        "В QA-сборке максимальная сумма тестового платежа — 1 000 сум",
+                    )
+                }
                 val dueDay = context.optInt("due_day_of_month", 15).coerceIn(1, 28)
                 val bill = withContext(Dispatchers.IO) {
                     val nextDueAt = ctx.core.computeNextDueAt(dueDay, nowSec)
@@ -484,6 +517,9 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         }
 
         val outcome = withContext(Dispatchers.IO) {
+            if (QaRuntimePolicy.isBankHandoffDisabled()) {
+                runCatching { ctx.core.setRailMode(RailMode.DEMO) }
+            }
             ctx.core.confirmTransfer(
                 pendingTxId = pending.id,
                 targetBank = targetBank,
@@ -498,6 +534,12 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
         return when (outcome) {
             is ConfirmTransferOutcome.DemoExecuted -> ConfirmationResult.Demo(outcome.receipt)
             is ConfirmTransferOutcome.SmartHandoff -> {
+                if (QaRuntimePolicy.isBankHandoffDisabled()) {
+                    throw BridgeCodedException(
+                        "QA_BANK_HANDOFF_DISABLED",
+                        "Реальный перевод через банк отключён в QA-сборке",
+                    )
+                }
                 val launchResult = withContext(Dispatchers.Main) {
                     PaymentHandoffLauncher.executeSmartHandoffFromInstruction(
                         ctx.activity,

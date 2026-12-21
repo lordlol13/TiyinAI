@@ -11,17 +11,30 @@ import {
 import {
   drawCanonicalHumoAnchored,
   drawCanonicalMastercardLogo,
+  drawCanonicalUnionPayAnchored,
   drawCanonicalUzcardAnchored,
   drawCanonicalVisaLogo,
 } from './networkLogoVectors';
+import {
+  buildGeneratedCardSpec,
+  type GeneratedCardStyleId,
+} from './bankCardGenerator';
+import {
+  identifyCardProgressively,
+  NETWORK_ACCENTS,
+  NETWORK_LABELS,
+} from './cardBinRegistry';
 
-export type PaymentNetworkId = 'visa' | 'mastercard' | 'uzcard' | 'humo';
-export type ProgressiveBankId = CardBrandId | 'humo' | 'uzcard';
+export type PaymentNetworkId = 'visa' | 'mastercard' | 'unionpay' | 'uzcard' | 'humo';
+export type ProgressiveBankId = CardBrandId | 'humo' | 'uzcard' | GeneratedCardStyleId;
 
 export function getProgressiveCardSpec(id: ProgressiveBankId): Omit<CardBrandSpec, 'id'> {
   if (id === 'humo') return HUMO_CLASSIC_SPEC;
   if (id === 'uzcard') return UZCARD_CLASSIC_SPEC;
-  return getCardSpec(id);
+  if (id === 'uzum' || id === 'tez' || id === 'monix' || id === 'tbc' || id === 'avo') {
+    return getCardSpec(id);
+  }
+  return buildGeneratedCardSpec(id);
 }
 
 export interface ProgressiveDetectionResult {
@@ -47,198 +60,91 @@ export const QUICK_TEST_BINS: readonly QuickTestBinPreset[] = [
   {
     id: 'uzum',
     label: 'Uzum',
-    binDisplay: '4890 10',
-    fullNumber: '4890105528419034',
+    binDisplay: '9860 36',
+    fullNumber: '9860360000000008',
     dotColor: '#681DF3',
     ringColor: '#58D900',
   },
   {
-    id: 'monix',
-    label: 'MONIX',
-    binDisplay: '4278 20',
-    fullNumber: '4278208419205518',
-    dotColor: '#71DCBE',
-    ringColor: '#113748',
+    id: 'kapitalbank',
+    label: 'Kapital',
+    binDisplay: '8600 49',
+    fullNumber: '8600490000000000',
+    dotColor: '#BE123C',
+    ringColor: '#FDA4AF',
   },
   {
-    id: 'tez',
-    label: 'Tez',
-    binDisplay: '4062 30',
-    fullNumber: '4062307194820165',
-    dotColor: '#030506',
-    ringColor: '#0B4A4F',
+    id: 'kapital_duo',
+    label: 'DUO',
+    binDisplay: '5614 6822',
+    fullNumber: '5614682200000007',
+    dotColor: '#9F1239',
+    ringColor: '#FB7185',
   },
   {
     id: 'avo',
     label: 'AVO',
-    binDisplay: '5440 81',
-    fullNumber: '5440816309482714',
+    binDisplay: '5262 09',
+    fullNumber: '5262090000000006',
     dotColor: '#FCF600',
     ringColor: '#3F4452',
   },
   {
     id: 'tbc',
     label: 'TBC',
-    binDisplay: '9860 19',
-    fullNumber: '9860190472816350',
+    binDisplay: '9860 35',
+    fullNumber: '9860350000000009',
     dotColor: '#EBE7DE',
     ringColor: '#14B7BC',
   },
   {
-    id: 'humo',
-    label: 'HUMO',
-    binDisplay: '9860 01',
-    fullNumber: '9860013847291560',
-    dotColor: '#33434E',
-    ringColor: '#D5B043',
+    id: 'anorbank',
+    label: 'ANOR',
+    binDisplay: '9860 60',
+    fullNumber: '9860600000000001',
+    dotColor: '#DC2626',
+    ringColor: '#FECACA',
   },
   {
-    id: 'uzcard',
-    label: 'UZCARD',
+    id: 'hamkorbank',
+    label: 'Hamkor',
     binDisplay: '8600 12',
-    fullNumber: '8600120491837265',
-    dotColor: '#193B78',
-    ringColor: '#EE7C11',
+    fullNumber: '8600120000000003',
+    dotColor: '#007A3D',
+    ringColor: '#6EE7B7',
   },
 ] as const;
 
-interface BankBinEntry {
-  bankId: ProgressiveBankId;
-  bankLabel: string;
-  network: PaymentNetworkId;
-  accentColor: string;
-}
+export function detectCardProgressiveState(
+  rawCardNumber: string,
+  locale: 'ru' | 'uz' = 'ru',
+): ProgressiveDetectionResult {
+  const id = identifyCardProgressively(rawCardNumber);
+  const emptyText = locale === 'uz' ? 'Boʻsh karta' : 'Пустая карта';
+  const noBankText = locale === 'uz' ? 'Bank aniqlanmadi' : 'Банк не определён';
+  const detectedPrefix = locale === 'uz' ? 'Aniqlandi:' : 'Обнаружено:';
 
-const KNOWN_UZBEK_BINS: Record<string, BankBinEntry> = {
-  '489010': {
-    bankId: 'uzum',
-    bankLabel: 'Uzum Bank',
-    network: 'visa',
-    accentColor: '#681DF3',
-  },
-  '427820': {
-    bankId: 'monix',
-    bankLabel: 'MONIX',
-    network: 'visa',
-    accentColor: '#113748',
-  },
-  '406230': {
-    bankId: 'tez',
-    bankLabel: 'Tez',
-    network: 'visa',
-    accentColor: '#0B4A4F',
-  },
-  '544081': {
-    bankId: 'avo',
-    bankLabel: 'AVO Platinum',
-    network: 'mastercard',
-    accentColor: '#3F4452',
-  },
-  '986019': {
-    bankId: 'tbc',
-    bankLabel: 'TBC Bank',
-    network: 'humo',
-    accentColor: '#14B7BC',
-  },
-  '986001': {
-    bankId: 'humo',
-    bankLabel: 'HUMO Classic',
-    network: 'humo',
-    accentColor: '#C99D2B',
-  },
-  '860012': {
-    bankId: 'uzcard',
-    bankLabel: 'UZCARD Classic',
-    network: 'uzcard',
-    accentColor: '#193B78',
-  },
-};
-
-const NETWORK_LABELS: Record<PaymentNetworkId, string> = {
-  visa: 'VISA',
-  mastercard: 'Mastercard',
-  uzcard: 'UZCARD',
-  humo: 'HUMO',
-};
-
-const NETWORK_ACCENTS: Record<PaymentNetworkId, string> = {
-  visa: '#18181B',
-  mastercard: '#EB001B',
-  uzcard: '#193B78',
-  humo: '#C99D2B',
-};
-
-export function detectCardProgressiveState(rawCardNumber: string): ProgressiveDetectionResult {
-  const digits = rawCardNumber.replace(/\D/g, '').slice(0, 16);
-
-  if (digits.length === 0) {
+  if (id.stage === 2 && id.bankId && id.bankLabel && id.network && id.networkLabel) {
     return {
-      stage: 0,
-      network: null,
-      networkLabel: null,
-      bankId: null,
-      bankLabel: null,
-      statusText: 'Пустая карта',
-      accentColor: '#94A3B8',
+      stage: 2,
+      network: id.network,
+      networkLabel: id.networkLabel,
+      bankId: id.bankId,
+      bankLabel: id.bankLabel,
+      statusText: `${id.bankLabel} · ${id.networkLabel}`,
+      accentColor: id.accentColor,
     };
   }
 
-  let network: PaymentNetworkId | null = null;
-  if (digits.startsWith('4')) {
-    network = 'visa';
-  } else if (digits.length >= 2 && /^5[1-5]/.test(digits)) {
-    network = 'mastercard';
-  } else if (digits.length >= 4) {
-    const first4 = Number(digits.slice(0, 4));
-    if (first4 >= 2221 && first4 <= 2720) {
-      network = 'mastercard';
-    } else if (digits.startsWith('8600')) {
-      network = 'uzcard';
-    } else if (digits.startsWith('9860')) {
-      network = 'humo';
-    }
-  }
-
-  if (digits.length >= 6) {
-    const bin6 = digits.slice(0, 6);
-    const matchedBank = KNOWN_UZBEK_BINS[bin6];
-    if (matchedBank) {
-      const netLabel = NETWORK_LABELS[matchedBank.network];
-      return {
-        stage: 2,
-        network: matchedBank.network,
-        networkLabel: netLabel,
-        bankId: matchedBank.bankId,
-        bankLabel: matchedBank.bankLabel,
-        statusText: `${matchedBank.bankLabel} · ${netLabel}`,
-        accentColor: matchedBank.accentColor,
-      };
-    }
-
-    if (network) {
-      const netLabel = NETWORK_LABELS[network];
-      return {
-        stage: 1,
-        network,
-        networkLabel: netLabel,
-        bankId: null,
-        bankLabel: null,
-        statusText: `${netLabel} · Банк не выбран`,
-        accentColor: NETWORK_ACCENTS[network],
-      };
-    }
-  }
-
-  if (network) {
-    const netLabel = NETWORK_LABELS[network];
+  if (id.stage === 1 && id.network && id.networkLabel) {
     return {
       stage: 1,
-      network,
-      networkLabel: netLabel,
+      network: id.network,
+      networkLabel: id.networkLabel,
       bankId: null,
       bankLabel: null,
-      statusText: `Обнаружено: ${netLabel}`,
-      accentColor: NETWORK_ACCENTS[network],
+      statusText: id.digits.length >= 6 ? `${id.networkLabel} · ${noBankText}` : `${detectedPrefix} ${id.networkLabel}`,
+      accentColor: NETWORK_ACCENTS[id.network],
     };
   }
 
@@ -248,10 +154,12 @@ export function detectCardProgressiveState(rawCardNumber: string): ProgressiveDe
     networkLabel: null,
     bankId: null,
     bankLabel: null,
-    statusText: 'Пустая карта',
+    statusText: emptyText,
     accentColor: '#94A3B8',
   };
 }
+
+export { NETWORK_LABELS, NETWORK_ACCENTS };
 
 let cachedBlankStaticMaps: UzumStaticMaps | null = null;
 
@@ -512,6 +420,7 @@ export function getOrBuildNetworkLogoCanvases(): NetworkLogoCanvases {
   cachedNetworkLogos = {
     visa: bakeFullFaceNetworkOverlay((ctx, w, h) => drawCanonicalVisaLogo(ctx, '#18181B', w, h)),
     mastercard: bakeFullFaceNetworkOverlay((ctx, w, h) => drawCanonicalMastercardLogo(ctx, w, h)),
+    unionpay: bakeFullFaceNetworkOverlay((ctx, w, h) => drawCanonicalUnionPayAnchored(ctx, w, h)),
     uzcard: bakeFullFaceNetworkOverlay((ctx, w, h) =>
       drawCanonicalUzcardAnchored(ctx, '#193B78', '#EE7C11', w, h),
     ),

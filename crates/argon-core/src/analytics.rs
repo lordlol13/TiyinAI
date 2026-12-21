@@ -52,6 +52,9 @@ pub fn get_monthly_spend_by_category_with_tz(
         "SELECT category, COALESCE(SUM(amount_tiyin), 0), COUNT(1)
          FROM transactions
          WHERE direction = 'OUTFLOW' AND status = 'COMPLETED'
+           AND UPPER(category) NOT IN ('SELF_TRANSFER', 'INTERNAL_TRANSFER')
+           AND LOWER(merchant_or_recipient) NOT LIKE '%между своими%'
+           AND LOWER(merchant_or_recipient) NOT LIKE '%o''z kartalarim%'
            AND occurred_at >= ?1 AND occurred_at < ?2
          GROUP BY category",
     )?;
@@ -95,6 +98,9 @@ pub fn get_category_spend_for_month_tiyin_with_tz(
             "SELECT COALESCE(SUM(amount_tiyin), 0)
              FROM transactions
              WHERE direction = 'OUTFLOW' AND status = 'COMPLETED'
+               AND UPPER(category) NOT IN ('SELF_TRANSFER', 'INTERNAL_TRANSFER')
+               AND LOWER(merchant_or_recipient) NOT LIKE '%между своими%'
+               AND LOWER(merchant_or_recipient) NOT LIKE '%o''z kartalarim%'
                AND occurred_at >= ?1 AND occurred_at < ?2",
             params![start_ts, end_ts],
             |r| r.get(0),
@@ -104,6 +110,9 @@ pub fn get_category_spend_for_month_tiyin_with_tz(
             "SELECT COALESCE(SUM(amount_tiyin), 0)
              FROM transactions
              WHERE direction = 'OUTFLOW' AND status = 'COMPLETED'
+               AND UPPER(category) NOT IN ('SELF_TRANSFER', 'INTERNAL_TRANSFER')
+               AND LOWER(merchant_or_recipient) NOT LIKE '%между своими%'
+               AND LOWER(merchant_or_recipient) NOT LIKE '%o''z kartalarim%'
                AND occurred_at >= ?1 AND occurred_at < ?2
                AND UPPER(category) = ?3",
             params![start_ts, end_ts, cat_upper],

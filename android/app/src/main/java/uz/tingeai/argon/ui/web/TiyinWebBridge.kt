@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -159,6 +160,7 @@ internal object TiyinWebAssets {
             CardNetwork.HUMO -> "Humo"
             CardNetwork.VISA -> "Visa"
             CardNetwork.MASTERCARD -> "Mastercard"
+            CardNetwork.UNION_PAY -> "UnionPay"
             CardNetwork.UNKNOWN -> "Unknown"
         }
 
@@ -190,7 +192,14 @@ internal object TiyinWebAssets {
         recentTxSummaries: List<String>,
         billSummaries: List<String>,
         llmLoadedModelId: String?,
+        locale: String = "ru",
+        monthlySpendFormatted: String = "",
+        previousMonthSpendFormatted: String = "",
+        mostUsedCardSummary: String = "",
+        largestExpenseSummary: String = "",
+        categorySpendMap: Map<String, String> = emptyMap(),
     ): String {
+        val isUz = locale.lowercase(Locale.ROOT).startsWith("uz")
         val lower = rawCommand.trim().lowercase(Locale.ROOT)
         val normalized = lower.replace('ё', 'е')
         val words = normalized.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
@@ -203,77 +212,126 @@ internal object TiyinWebAssets {
                 wordPhrase.startsWith("добрый день") ||
                 wordPhrase.startsWith("добрый вечер")
         if (isGreeting) {
-            return buildString {
-                append("Привет! Я Тийин — твой приватный финансовый помощник. ")
-                append("Сейчас у тебя ")
-                append(cardSummaries.size)
-                append(" карт на общую сумму ")
-                append(totalBalanceUzsFormatted)
-                append(".\n\nПопробуй, например:\n")
-                append("• «Скинь 50 000 сум папе»\n")
-                append("• «Сколько я потратил за месяц?»\n")
-                append("• «Напомни платить за интернет 15 числа»")
+            return if (isUz) {
+                "Salom! Men Tiyin — shaxsiy moliyaviy yordamchingiz. Hozir sizda ${cardSummaries.size} ta karta bor, umumiy balans: $totalBalanceUzsFormatted.\n\nSavol bering:\n• «Bu oy qancha sarfladim?»\n• «Mening balansim qancha?»\n• «Qaysi kartadan eng ko'p foydalandim?»\n• «Eng katta xarajat qaysi edi?»"
+            } else {
+                "Привет! Я Тийин — твой приватный финансовый помощник. Сейчас у тебя ${cardSummaries.size} карт на общую сумму $totalBalanceUzsFormatted.\n\nПопробуй, например:\n• «Сколько я потратил за месяц?»\n• «Какой у меня баланс?»\n• «Какой картой я пользовался чаще всего?»\n• «Какая была самая крупная трата?»"
             }
         }
 
-        if (listOf("баланс", "сколько денег", "сколько на карт", "мои карты", "какие карты", "остаток", "balans")
+        // Compare spending with last month
+        if (listOf("сравни", "прошлым месяц", "taqqosla", "o'tgan oy", "otgan oy").any { normalized.contains(it) }) {
+            return if (monthlySpendFormatted.isNotEmpty() && previousMonthSpendFormatted.isNotEmpty()) {
+                if (isUz) {
+                    "Xarajatlar taqqoslovi:\n• Shu oy: $monthlySpendFormatted\n• O'tgan oy: $previousMonthSpendFormatted"
+                } else {
+                    "Сравнение расходов:\n• В этом месяце: $monthlySpendFormatted\n• В прошлом месяце: $previousMonthSpendFormatted"
+                }
+            } else {
+                if (isUz) "Taqqoslash uchun yetarli xarajat tarixi hali yo'q." else "Для сравнения с прошлым месяцем пока недостаточно данных о расходах."
+            }
+        }
+
+        // Most-used card
+        if (listOf("чаще всего", "самая популярная карта", "какой картой", "qaysi karta", "eng ko'p foydalan", "eng kop foydalan").any { normalized.contains(it) }) {
+            return if (mostUsedCardSummary.isNotEmpty()) {
+                if (isUz) "Eng ko'p foydalanilgan karta: $mostUsedCardSummary" else "Чаще всего вы пользовались картой: $mostUsedCardSummary"
+            } else {
+                if (isUz) "Kartalar bo'yicha yetarli amallar hali yo'q." else "Пока недостаточно операций, чтобы определить самую используемую карту."
+            }
+        }
+
+        // Largest expense
+        if (listOf("самая крупн", "самый больш", "крупнейш", "максимальн", "eng katta", "eng yirik").any { normalized.contains(it) }) {
+            return if (largestExpenseSummary.isNotEmpty()) {
+                if (isUz) "Eng katta xarajat: $largestExpenseSummary" else "Самая крупная трата: $largestExpenseSummary"
+            } else {
+                if (isUz) "Hozircha xarajatlar qayd etilmagan." else "Расходы пока не зафиксированы."
+            }
+        }
+
+        // Category spend (e.g. groceries)
+        if (listOf("продукт", "супермаркет", "еда", "корзинк", "oziq", "ovqat", "bozor", "korzinka").any { normalized.contains(it) }) {
+            val groceriesVal = categorySpendMap["GROCERIES"] ?: categorySpendMap["FOOD"] ?: categorySpendMap["Продукты"]
+            return if (groceriesVal != null) {
+                if (isUz) "Oziq-ovqatga xarajatlar: $groceriesVal" else "Траты на продукты и еду: $groceriesVal"
+            } else {
+                if (isUz) "Oziq-ovqat toifasida bu oy xarajat yo'q." else "В категории «Продукты» за этот месяц трат пока нет."
+            }
+        }
+
+        // Monthly total spend
+        if (listOf("потратил", "расход", "траты за месяц", "sarfladim", "xarajat", "bu oy").any { normalized.contains(it) } && monthlySpendFormatted.isNotEmpty()) {
+            return if (isUz) {
+                "Bu oydagi umumiy xarajatlar (o'z kartalar orasidagi o'tkazmalarsiz): $monthlySpendFormatted"
+            } else {
+                "Расходы за текущий месяц (без переводов между своими картами): $monthlySpendFormatted"
+            }
+        }
+
+        if (listOf("баланс", "сколько денег", "сколько на карт", "мои карты", "какие карты", "остаток", "balans", "qoldiq")
                 .any { normalized.contains(it) }
         ) {
             val cardsLine = if (cardSummaries.isEmpty()) {
-                "Карт пока нет — добавьте первую на главном экране."
+                if (isUz) "Hozircha kartalar yo'q — birinchisini bosh ekranda qo'shing." else "Карт пока нет — добавьте первую на главном экране."
             } else {
                 cardSummaries.joinToString("\n• ", prefix = "• ")
             }
-            return "Общий баланс: $totalBalanceUzsFormatted\n\nКарты:\n$cardsLine"
+            return if (isUz) {
+                "Umumiy balans (lokal hisob): $totalBalanceUzsFormatted\n\nKartalar:\n$cardsLine"
+            } else {
+                "Общий баланс (локальный учёт): $totalBalanceUzsFormatted\n\nКарты:\n$cardsLine"
+            }
         }
 
-        if (listOf("контакт", "кому перевести", "получател", "кому можно").any { normalized.contains(it) }) {
+        if (listOf("контакт", "кому перевести", "получател", "кому можно", "qabul qiluv", "kontakt").any { normalized.contains(it) }) {
             return if (contactNames.isEmpty()) {
-                "Список получателей пока пуст. Нажмите «Перевести» на главном экране, чтобы добавить контакт."
+                if (isUz) "Qabul qiluvchilar ro'yxati bo'sh. Kontakt qo'shish uchun «O'tkazma» bo'limini oching." else "Список получателей пока пуст. Нажмите «Перевести» на главном экране, чтобы добавить контакт."
             } else {
-                "Сохранённые получатели: ${contactNames.joinToString(", ")}.\nНапример: «Скинь 50 000 сум ${contactNames.first()}»."
+                if (isUz) "Saqlangan qabul qiluvchilar: ${contactNames.joinToString(", ")}." else "Сохранённые получатели: ${contactNames.joinToString(", ")}."
             }
         }
 
-        if (listOf("истор", "последн", "операц", "покупк", "что тратил").any { normalized.contains(it) }) {
+        if (listOf("истор", "последн", "операц", "покупк", "что тратил", "oxirgi", "tarix", "amallar").any { normalized.contains(it) }) {
             return if (recentTxSummaries.isEmpty()) {
-                "Операций пока нет."
+                if (isUz) "Amallar hozircha yo'q." else "Операций пока нет."
             } else {
-                "Последние операции:\n• ${recentTxSummaries.take(5).joinToString("\n• ")}"
+                val hdr = if (isUz) "Oxirgi amallar:\n• " else "Последние операции:\n• "
+                "$hdr${recentTxSummaries.take(5).joinToString("\n• ")}"
             }
         }
 
-        if (listOf("счет", "напоминан", "подписк", "коммунал", "регулярн").any { normalized.contains(it) }) {
+        if (listOf("счет", "напоминан", "подписк", "коммунал", "регулярн", "predst", "предстоя", "to'lov", "tolov", "yaqinlash", "eslatma").any { normalized.contains(it) }) {
             return if (billSummaries.isEmpty()) {
-                "Регулярных счетов пока нет. Напиши, например: «Напомни платить за интернет 150000 сум 15 числа»."
+                if (isUz) "Rejalashtirilgan to'lovlar hozircha yo'q." else "Предстоящих регулярных платежей пока нет."
             } else {
-                "Запланированные счета:\n• ${billSummaries.joinToString("\n• ")}"
+                val hdr = if (isUz) "Yaqinlashayotgan to'lovlar:\n• " else "Запланированные счета:\n• "
+                "$hdr${billSummaries.joinToString("\n• ")}"
             }
         }
 
-        if (listOf("что ты умеешь", "помощ", "help", "команд", "как пользоват", "возможност")
-                .any { normalized.contains(it) }
-        ) {
-            return "Я работаю локально в ArgonCore и сразу понимаю команды:\n" +
-                "• Переводы: «Скинь 50 000 сум папе»\n" +
-                "• Аналитика: «Сколько я потратил за месяц?»\n" +
-                "• Напоминания: «Напомни про интернет 15 числа»\n" +
-                "• Голос: зажми золотую монету 1 тийин внизу экрана.\n" +
-                "Для свободного генеративного чата можно скачать Qwen3.5 или указать API-ключ в Параметрах."
+        if (listOf("что ты умеешь", "помощ", "help", "команд", "как пользоват", "возможност", "yordam", "nima qila").any { normalized.contains(it) }) {
+            return if (isUz) {
+                "Men lokal ArgonCore ma'lumotlari bilan ishlayman:\n• «Bu oy qancha sarfladim?»\n• «Mening balansim qancha?»\n• «Qaysi kartadan eng ko'p foydalandim?»\n• «Eng katta xarajat qaysi edi?»\n• «Xarajatlarni o'tgan oy bilan taqqosla»\n• «Oxirgi amallarni ko'rsat»"
+            } else {
+                "Я работаю локально в ArgonCore и сразу отвечаю по вашим реальным записям:\n• «Сколько я потратил за месяц?»\n• «Какой у меня баланс?»\n• «Какой картой я пользовался чаще всего?»\n• «Какая была самая крупная трата?»\n• «Сравни траты с прошлым месяцем»\n• «Покажи последние операции»"
+            }
         }
 
         if (listOf("спасибо", "рахмат", "rahmat", "thanks", "пока", "до свидан").any { normalized.contains(it) }) {
-            return "Всегда рад помочь! Если понадобится перевод или отчёт по расходам — просто напиши или зажми монету тийин."
+            return if (isUz) "Arzimaydi! Kerak bo'lsa yana yozing." else "Всегда рад помочь! Если понадобится отчёт по расходам — просто напишите."
         }
 
         val engineNote = if (!llmLoadedModelId.isNullOrBlank()) {
-            "Локальная модель ($llmLoadedModelId) настроена на безопасные финансовые команды (переводы, аналитика, счета)."
+            if (isUz) "Lokal model ($llmLoadedModelId) xavfsiz moliyaviy buyruqlarga sozlangan." else "Локальная модель ($llmLoadedModelId) настроена на безопасные финансовые команды."
         } else {
-            "Офлайн-режим сейчас поддерживает финансовые команды (переводы, баланс, аналитика, напоминания)."
+            if (isUz) "Oflayn rejim balans, xarajatlar, kartalar va eslatmalar bo'yicha aniq savollarga javob beradi. Erkin suhbat uchun «Sozlamalar → Bulutli AI» bo'limida kalit qo'shishingiz mumkin." else "Офлайн-режим отвечает по реальному балансу, расходам, картам и напоминаниям. Для свободного диалога можно подключить ключ в «Параметры → Облачный ИИ»."
         }
-        return "$engineNote\n" +
-            "Попробуй: «Скинь 50 000 сум папе», «Какой у меня баланс?» или «Сколько я потратил за месяц?».\n" +
-            "Для свободного общения на любые темы добавь API-ключ в Параметры → Облачный ИИ."
+        return if (isUz) {
+            "$engineNote\nMasalan: «Mening balansim qancha?», «Bu oy qancha sarfladim?» yoki «Eng katta xarajat qaysi edi?»"
+        } else {
+            "$engineNote\nПопробуйте: «Какой у меня баланс?», «Сколько я потратил за месяц?» или «Какая была самая крупная трата?»"
+        }
     }
 }
 
@@ -286,14 +344,50 @@ internal class TiyinWebBridge(
     private val onUiErrorCallback: ((String) -> Unit)? = null,
     private val onRequestPinSetup: (() -> Unit)? = null,
     private val onLaunchNativeScanner: ((mode: String, sourceCardId: String, callback: (NativeScannerOutput) -> Unit) -> Unit)? = null,
+    initialLocked: Boolean = false,
 ) {
     private var eventsJob: Job? = null
 
     @Volatile
-    private var locked: Boolean = false
+    private var locked: Boolean = initialLocked
+
+    private val lockEpoch = AtomicLong(0L)
+    private val lockStateGuard = Any()
 
     fun setLocked(value: Boolean) {
-        locked = value
+        synchronized(lockStateGuard) {
+            if (locked != value) {
+                locked = value
+                lockEpoch.incrementAndGet()
+            }
+        }
+    }
+
+    internal fun currentLockEpoch(): Long = lockEpoch.get()
+
+    internal fun isBridgeLocked(): Boolean = locked
+
+    @JavascriptInterface
+    fun isLocked(): Boolean = locked
+
+    @JavascriptInterface
+    fun getLockEpoch(): Long = lockEpoch.get()
+
+    fun emitLockStateChanged(value: Boolean) {
+        val epoch = synchronized(lockStateGuard) {
+            if (locked != value) {
+                locked = value
+                lockEpoch.incrementAndGet()
+            } else {
+                lockEpoch.get()
+            }
+        }
+        val js =
+            "window.__tiyinLockStateChanged && " +
+                "window.__tiyinLockStateChanged($value, $epoch);"
+        webView.post {
+            webView.evaluateJavascript(js, null)
+        }
     }
 
     private val cloudPrefs by lazy {
@@ -341,12 +435,16 @@ internal class TiyinWebBridge(
             }
             launch {
                 EngineHolder.vaultEvents.collect { ts ->
-                    emitVaultUpdatedEvent(ts, null)
+                    if (!locked) {
+                        emitVaultUpdatedEvent(ts, null)
+                    }
                 }
             }
             launch {
                 EngineHolder.reconcileEvents.collect { ev ->
-                    emitVaultUpdatedEvent(System.currentTimeMillis(), "${ev.bank}: ${Money.formatWithSpaces(ev.amountUzs)} сум")
+                    if (!locked) {
+                        emitVaultUpdatedEvent(System.currentTimeMillis(), "${ev.bank}: ${Money.formatWithSpaces(ev.amountUzs)} сум")
+                    }
                 }
             }
         }
@@ -354,14 +452,35 @@ internal class TiyinWebBridge(
 
     @JavascriptInterface
     fun request(reqId: String, method: String, path: String, bodyJson: String) {
-        TiyinWebAssets.lockGateStatus(locked)?.let { status ->
-            deliverResponse(reqId, status, errorJson("Приложение заблокировано. Введите PIN-код."))
-            return
+        val reqEpoch = synchronized(lockStateGuard) {
+            TiyinWebAssets.lockGateStatus(locked)?.let { status ->
+                deliverResponse(
+                    reqId,
+                    status,
+                    errorJson("Приложение заблокировано. Введите PIN-код.", "APP_LOCKED"),
+                )
+                return
+            }
+            lockEpoch.get()
         }
         scope.launch(BridgeRequestIdElement(reqId)) {
-            val (status, responseJson) = TiyinWebAssets.lockGateStatus(locked)
-                ?.let { it to errorJson("Приложение заблокировано. Введите PIN-код.") }
-                ?: dispatchSafely(method, path, bodyJson)
+            if (locked || lockEpoch.get() != reqEpoch) {
+                deliverResponse(
+                    reqId,
+                    TiyinWebAssets.HTTP_LOCKED,
+                    errorJson("Приложение заблокировано. Введите PIN-код.", "APP_LOCKED"),
+                )
+                return@launch
+            }
+            val (status, responseJson) = dispatchSafely(method, path, bodyJson)
+            if (locked || lockEpoch.get() != reqEpoch) {
+                deliverResponse(
+                    reqId,
+                    TiyinWebAssets.HTTP_LOCKED,
+                    errorJson("Приложение заблокировано. Введите PIN-код.", "APP_LOCKED"),
+                )
+                return@launch
+            }
             deliverResponse(reqId, status, responseJson)
         }
     }
@@ -467,13 +586,23 @@ internal class TiyinWebBridge(
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpMethodException) {
-            405 to errorJson(e.message ?: "Method not allowed")
+            405 to errorJson(e.message ?: "Method not allowed", "METHOD_NOT_ALLOWED")
         } catch (e: HttpNotFoundException) {
-            404 to errorJson(e.message ?: "Unknown endpoint: $path")
+            404 to errorJson(e.message ?: "Unknown endpoint: $path", "UNKNOWN_ENDPOINT")
+        } catch (e: BridgeCodedException) {
+            e.httpStatus to errorJson(e.message ?: e.errorCode, e.errorCode)
         } catch (e: CoreException) {
-            400 to errorJson(formatCoreException(e))
+            val (status, code) = when (e) {
+                is CoreException.BiometricRequired -> 400 to "BIOMETRIC_REQUIRED"
+                is CoreException.DuplicateCard -> 409 to "DUPLICATE_CARD"
+                else -> 400 to "CORE_ERROR"
+            }
+            status to errorJson(formatCoreException(e), code)
         } catch (e: Exception) {
-            400 to errorJson(e.message?.takeIf { it.isNotBlank() } ?: "Ошибка обработки запроса")
+            400 to errorJson(
+                e.message?.takeIf { it.isNotBlank() } ?: "Ошибка обработки запроса",
+                "INTERNAL_ERROR",
+            )
         }
     }
 
@@ -502,6 +631,11 @@ internal class TiyinWebBridge(
         return if (msg.isNotEmpty()) msg else e.javaClass.simpleName
     }
 
-    private fun errorJson(message: String): String =
-        JSONObject().put("error", message).toString()
+    private fun errorJson(message: String, errorCode: String? = null): String {
+        val obj = JSONObject().put("error", message)
+        if (!errorCode.isNullOrBlank()) {
+            obj.put("error_code", errorCode)
+        }
+        return obj.toString()
+    }
 }

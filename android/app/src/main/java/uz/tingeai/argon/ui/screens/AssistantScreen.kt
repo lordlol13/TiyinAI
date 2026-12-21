@@ -76,6 +76,7 @@ import uniffi.argon_core.SpeakerProfileInfo
 import uniffi.argon_core.TxOrigin
 import uniffi.argon_core.VoiceConfirmationDecision
 import uz.tingeai.argon.R
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.llm.LocalModelManager
 import uz.tingeai.argon.llm.ModelDownloadState
 import uz.tingeai.argon.ui.a2ui.A2UiProposalMapper
@@ -773,7 +774,9 @@ internal fun AssistantScreen(
                             val currentTier = (proposal as? CommandProposal.Disambiguation)?.tier
                                 ?: uniffi.argon_core.ParseTier.Tier0
                             if (cardId != null && !contactId.isNullOrEmpty() && amountTiyin != null) {
-                                scope.launch {
+                                if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
+                                    errorMessage = "В QA-сборке максимальная сумма тестового перевода — 1 000 сум"
+                                } else scope.launch {
                                     try {
                                         val nowTs = System.currentTimeMillis() / 1000L
                                         val pending = withContext(Dispatchers.IO) {
@@ -803,7 +806,9 @@ internal fun AssistantScreen(
                         "confirm_bill_schedule" -> {
                             val p = proposal as? CommandProposal.BillScheduleProposed
                             if (p != null) {
-                                scope.launch {
+                                if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(p.amountTiyin)) {
+                                    errorMessage = "В QA-сборке максимальная сумма тестового платежа — 1 000 сум"
+                                } else scope.launch {
                                     try {
                                         val nowTs = System.currentTimeMillis() / 1000L
                                         withContext(Dispatchers.IO) {

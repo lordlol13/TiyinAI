@@ -249,6 +249,30 @@ fn contains_phrase_on_word_boundary(haystack_lower: &str, phrases: &[&str]) -> b
     })
 }
 
+pub fn format_spend_summary_ru(category: &str, total_amount_tiyin: i64) -> String {
+    let trimmed = category.trim();
+    let upper = trimmed.to_uppercase();
+    let formatted = crate::chat_templates::format_tiyin_ru(total_amount_tiyin);
+    if upper.is_empty() || upper == "ALL" {
+        return format!("Все расходы за этот месяц: {formatted}");
+    }
+    let label = match upper.as_str() {
+        "GROCERIES" => "Продукты",
+        "FOOD" | "DINING" => "Кафе и еда",
+        "TRANSPORT" => "Транспорт",
+        "TELECOM" | "INTERNET" => "Связь и дом",
+        "TRANSFERS" | "TRANSFER" => "Переводы",
+        "BILLS" | "UTILITIES" => "Счета и ЖКХ",
+        "EDUCATION" => "Образование",
+        "HEALTH" => "Здоровье",
+        "SHOPPING" => "Покупки",
+        "ENTERTAINMENT" => "Развлечения",
+        "OTHER" => "Прочее",
+        _ => trimmed,
+    };
+    format!("Расходы в категории «{label}» за этот месяц: {formatted}")
+}
+
 pub fn check_blocked_payment_request_ru(raw_command_ru: &str) -> Option<(ClarificationReason, String)> {
     if has_prompt_injection_ru(raw_command_ru) {
         return Some((
@@ -944,10 +968,7 @@ pub fn propose_from_command_ru(
                 now_ts,
                 configs.limits.tz_offset_secs,
             )?;
-            let summary_ru = format!(
-                "Расходы в категории «{category}» за этот месяц: {} сум",
-                total_amount_tiyin / 100
-            );
+            let summary_ru = format_spend_summary_ru(&category, total_amount_tiyin);
             Ok(CommandExecutionOutcome::SpendSummaryReport {
                 category,
                 total_amount_tiyin,
@@ -1382,10 +1403,7 @@ pub fn resolve_intent_to_proposal_ru(
                 now_ts,
                 configs.limits.tz_offset_secs,
             )?;
-            let summary_ru = format!(
-                "Расходы в категории «{category}» за этот месяц: {}",
-                format_tiyin_ru(total_amount_tiyin)
-            );
+            let summary_ru = format_spend_summary_ru(&category, total_amount_tiyin);
             Ok(CommandProposal::SpendSummary {
                 category,
                 total_amount_tiyin,

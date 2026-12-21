@@ -12,7 +12,7 @@ export interface VoiceAudioFrame {
 }
 
 export interface VoiceMonitorSession {
-  mode: 'mic' | 'simulated';
+  mode: 'mic' | 'unavailable';
   stop: () => void;
 }
 
@@ -75,7 +75,7 @@ export async function startVoiceMonitor(
   let analyser: AnalyserNode | null = null;
   let freqData: Uint8Array<ArrayBuffer> | null = null;
   let timeDomainData: Uint8Array<ArrayBuffer> | null = null;
-  let mode: 'mic' | 'simulated' = 'simulated';
+  let mode: 'mic' | 'unavailable' = 'unavailable';
 
   const frame: VoiceAudioFrame = {
     amplitude: 0,
@@ -87,8 +87,6 @@ export async function startVoiceMonitor(
   };
 
   const startMs = performance.now();
-  let lastRealSpeechMs = startMs;
-  let hasDetectedRealMicEnergy = false;
   let smoothedLevel = 0;
   let prevAmplitude = 0;
   let lastPeakMs = startMs - 500;
@@ -108,7 +106,7 @@ export async function startVoiceMonitor(
       });
       if (stopped) {
         stream.getTracks().forEach((t) => t.stop());
-        return { mode: 'simulated', stop: () => {} };
+        return { mode: 'unavailable', stop: () => {} };
       }
 
       const AudioCtx =
@@ -129,18 +127,16 @@ export async function startVoiceMonitor(
         mode = 'mic';
       }
     } catch {
-      mode = 'simulated';
+      mode = 'unavailable';
     }
   }
 
   const tick = () => {
     if (stopped) return;
     const now = performance.now();
-    const elapsedSec = (now - startMs) / 1000;
     const levelMode: VoiceTestLevelMode = getLevelMode ? getLevelMode() : 'auto';
 
-    let useRealMic = false;
-    if (levelMode === 'auto' && mode === 'mic' && analyser && freqData && timeDomainData) {
+    if (mode === 'mic' && analyser && freqData && timeDomainData) {
       analyser.getByteTimeDomainData(timeDomainData);
       let sumSq = 0;
       for (let i = 0; i < timeDomainData.length; i++) {
@@ -148,55 +144,45 @@ export async function startVoiceMonitor(
         sumSq += centered * centered;
       }
       const rms = Math.sqrt(sumSq / timeDomainData.length);
-      if (rms >= 0.012) {
-        hasDetectedRealMicEnergy = true;
-        lastRealSpeechMs = now;
-      }
+      analyser.getByteFrequencyData(freqData);
 
-      if (hasDetectedRealMicEnergy && now - lastRealSpeechMs < 900) {
-        useRealMic = true;
-        analyser.getByteFrequencyData(freqData);
+      let lowSum = 0;
+      for (let i = 1; i <= 8; i++) lowSum += freqData[i];
+      let midSum = 0;
+      for (let i = 9; i <= 28; i++) midSum += freqData[i];
+      let highSum = 0;
+      for (let i = 29; i <= 64; i++) highSum += freqData[i];
 
-        let lowSum = 0;
-        for (let i = 1; i <= 8; i++) lowSum += freqData[i];
-        let midSum = 0;
-        for (let i = 9; i <= 28; i++) midSum += freqData[i];
-        let highSum = 0;
-        for (let i = 29; i <= 64; i++) highSum += freqData[i];
+      const low = Math.min(1, (lowSum / (8 * 255)) * 1.45);
+      const mid = Math.min(1, (midSum / (20 * 255)) * 1.65);
+      const high = Math.min(1, (highSum / (36 * 255)) * 2.0);
+      const rmsLevel = rms >= 0.01 ? Math.min(1, (rms - 0.008) * 5.6) : 0;
+      const rawAmp = rms >= 0.01 ? Math.min(1, Math.max(rmsLevel, low * 0.46 + mid * 0.38 + high * 0.16)) : 0;
 
-        const low = Math.min(1, (lowSum / (8 * 255)) * 1.45);
-        const mid = Math.min(1, (midSum / (20 * 255)) * 1.65);
-        const high = Math.min(1, (highSum / (36 * 255)) * 2.0);
-        const rmsLevel = Math.min(1, Math.max(0.06, (rms - 0.008) * 5.6));
-        const rawAmp = Math.min(1, Math.max(rmsLevel, low * 0.46 + mid * 0.38 + high * 0.16));
+      const alpha = rawAmp > smoothedLevel ? 0.34 : 0.18;
+      smoothedLevel += (rawAmp - smoothedLevel) * alpha;
+      if (smoothedLevel < 0.005) smoothedLevel = 0;
 
-        const alpha = rawAmp > smoothedLevel ? 0.34 : 0.18;
-        smoothedLevel += (rawAmp - smoothedLevel) * alpha;
-
-        frame.amplitude = smoothedLevel;
-        frame.low = low;
-        frame.mid = mid;
-        frame.high = high;
-        frame.bins.fill(smoothedLevel);
-      } else if (!hasDetectedRealMicEnergy && elapsedSec <= 0.28) {
-        sampleSimulatedSpeechFrame(elapsedSec, 'quiet', frame);
-      } else {
-        sampleSimulatedSpeechFrame(elapsedSec, 'auto', frame);
-      }
-    } else {
-      sampleSimulatedSpeechFrame(elapsedSec, levelMode, frame);
-      const alpha = frame.amplitude > smoothedLevel ? 0.32 : 0.2;
-      smoothedLevel += (frame.amplitude - smoothedLevel) * alpha;
       frame.amplitude = smoothedLevel;
+      frame.low = rawAmp > 0 ? low : low * 0.2;
+      frame.mid = rawAmp > 0 ? mid : mid * 0.2;
+      frame.high = rawAmp > 0 ? high : high * 0.2;
+      frame.bins.fill(smoothedLevel);
+    } else {
+      frame.amplitude = 0;
+      frame.low = 0;
+      frame.mid = 0;
+      frame.high = 0;
+      frame.bins.fill(0);
     }
 
     const delta = frame.amplitude - prevAmplitude;
-    const minCooldown = useRealMic ? 240 : 280;
     const isPeak =
+      mode === 'mic' &&
       levelMode !== 'quiet' &&
       frame.amplitude >= 0.55 &&
       delta > 0.014 &&
-      now - lastPeakMs >= minCooldown;
+      now - lastPeakMs >= 240;
     if (isPeak) {
       lastPeakMs = now;
     }

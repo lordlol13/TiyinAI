@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import uz.tingeai.argon.EngineHolder
+import uz.tingeai.argon.config.QaRuntimePolicy
 import java.util.UUID
 
 internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
@@ -14,6 +15,8 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         "/api/select-card" to ::handleSelectCard,
         "/api/cards" to ::handleCards,
         "/api/cards/delete" to ::handleCardsDelete,
+        "/api/cards/rename" to ::handleCardsRename,
+        "/api/cards/refresh" to ::handleCardsRefresh,
         "/api/topup" to ::handleTopup,
         "/api/contacts" to ::handleContacts,
         "/api/bills" to ::handleBills,
@@ -40,7 +43,7 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     ): Pair<Int, String> {
         BridgeJson.requireMethod(method, "POST")
         val cardId = body.optString("card_id", "").trim()
-        if (cardId.isEmpty()) throw IllegalArgumentException("card_id обязателен")
+        if (cardId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "card_id обязателен")
         val result = withContext(Dispatchers.IO) {
             val active = ctx.core.setDefaultCard(cardId)
             EngineHolder.notifyVaultUpdated()
@@ -59,14 +62,70 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     ): Pair<Int, String> {
         BridgeJson.requireMethod(method, "POST")
         val rawPan = body.optString("raw_pan", "").trim()
-        if (rawPan.isEmpty()) throw IllegalArgumentException("Номер карты обязателен")
+        if (rawPan.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "Номер карты обязателен")
         val initialBalance = body.optLong("initial_balance_tiyin", 0L).coerceAtLeast(0L)
         val isDefault = body.optBoolean("is_default", false)
+        val expiryYm = body.optString("expiry_ym", "").trim().ifEmpty { null }
+        val customLabel = body.optString("custom_label", "").trim().ifEmpty { null }
+        val balanceSource = when {
+            QaRuntimePolicy.isQaBuild() -> "QA_SIMULATED"
+            initialBalance > 0L -> "LOCAL_MANUAL"
+            else -> "UNAVAILABLE"
+        }
         val result = withContext(Dispatchers.IO) {
             val created = ctx.core.addUserCard(rawPan, initialBalance, isDefault, nowSec)
+            runCatching {
+                ctx.core.setCardMetadata(created.id, customLabel, expiryYm, balanceSource)
+            }
             EngineHolder.notifyVaultUpdated()
             JSONObject()
-                .put("card", BridgeJson.cardToJson(created))
+                .put("card", BridgeJson.cardToJson(created, ctx.core))
+                .put("state", BridgeJson.buildWalletStateJson(ctx.core))
+        }
+        return 200 to result.toString()
+    }
+
+    private suspend fun handleCardsRename(
+        method: String,
+        @Suppress("UNUSED_PARAMETER") path: String,
+        body: JSONObject,
+        @Suppress("UNUSED_PARAMETER") nowSec: Long,
+    ): Pair<Int, String> {
+        BridgeJson.requireMethod(method, "POST")
+        val cardId = body.optString("card_id", "").trim()
+        val customLabel = body.optString("custom_label", "").trim()
+        if (cardId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "card_id обязателен")
+        val result = withContext(Dispatchers.IO) {
+            val renamed = ctx.core.renameUserCard(cardId, customLabel)
+            EngineHolder.notifyVaultUpdated()
+            JSONObject()
+                .put("ok", true)
+                .put("card", BridgeJson.cardToJson(renamed, ctx.core))
+                .put("state", BridgeJson.buildWalletStateJson(ctx.core))
+        }
+        return 200 to result.toString()
+    }
+
+    private suspend fun handleCardsRefresh(
+        method: String,
+        @Suppress("UNUSED_PARAMETER") path: String,
+        body: JSONObject,
+        @Suppress("UNUSED_PARAMETER") nowSec: Long,
+    ): Pair<Int, String> {
+        BridgeJson.requireMethod(method, "POST")
+        val cardId = body.optString("card_id", "").trim()
+        if (cardId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "card_id обязателен")
+        val result = withContext(Dispatchers.IO) {
+            val card = ctx.core.listUserCards().firstOrNull { it.id == cardId }
+                ?: throw BridgeCodedException("CARD_NOT_FOUND", "Карта не найдена", 404)
+            val meta = runCatching { JSONObject(ctx.core.getCardMetadataJson(cardId)) }.getOrNull()
+            val source = meta?.optString("balance_source", "").takeUnless { it.isNullOrBlank() || it == "null" }
+                ?: if (QaRuntimePolicy.isQaBuild()) "QA_SIMULATED" else if (card.balanceTiyin > 0L) "LOCAL_MANUAL" else "UNAVAILABLE"
+            JSONObject()
+                .put("ok", true)
+                .put("card", BridgeJson.cardToJson(card, ctx.core))
+                .put("balance_source", source)
+                .put("live_bank_sync_available", false)
                 .put("state", BridgeJson.buildWalletStateJson(ctx.core))
         }
         return 200 to result.toString()
@@ -80,7 +139,7 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     ): Pair<Int, String> {
         BridgeJson.requireMethod(method, "POST")
         val cardId = body.optString("card_id", "").trim()
-        if (cardId.isEmpty()) throw IllegalArgumentException("card_id обязателен")
+        if (cardId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "card_id обязателен")
         val result = withContext(Dispatchers.IO) {
             ctx.core.deleteUserCard(cardId)
             EngineHolder.notifyVaultUpdated()
@@ -102,8 +161,8 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         val amountTiyin = body.optLong("amount_tiyin", 0L)
         val senderDisplay = body.optString("sender_display", "Пополнение карты").trim()
             .ifEmpty { "Пополнение карты" }
-        if (cardId.isEmpty()) throw IllegalArgumentException("card_id обязателен")
-        if (amountTiyin <= 0L) throw IllegalArgumentException("Сумма пополнения должна быть > 0")
+        if (cardId.isEmpty()) throw BridgeCodedException("REQUIRED_FIELD_MISSING", "card_id обязателен")
+        if (amountTiyin <= 0L) throw BridgeCodedException("INVALID_AMOUNT", "Сумма пополнения должна быть > 0")
         val result = withContext(Dispatchers.IO) {
             val receipt = ctx.core.recordIncomingTransfer(cardId, senderDisplay, amountTiyin, nowSec)
             EngineHolder.notifyVaultUpdated()
@@ -126,7 +185,7 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         val cardToken = body.optString("card_token", "").trim()
             .ifEmpty { "tok_contact_${UUID.randomUUID().toString().take(8)}" }
         if (displayName.isEmpty() || rawCardPan.isEmpty()) {
-            throw IllegalArgumentException("Имя и номер карты контакта обязательны")
+            throw BridgeCodedException("REQUIRED_FIELD_MISSING", "Имя и номер карты контакта обязательны")
         }
         val aliasesArr = body.optJSONArray("aliases_ru")
         val aliases = buildList {
@@ -169,7 +228,13 @@ internal class WalletRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         val amountTiyin = body.optLong("amount_tiyin", 0L)
         val dueDay = body.optInt("due_day_of_month", 15).coerceIn(1, 28)
         if (title.isEmpty() || amountTiyin <= 0L) {
-            throw IllegalArgumentException("Название счёта и сумма (> 0) обязательны")
+            throw BridgeCodedException("INVALID_AMOUNT", "Название счёта и сумма (> 0) обязательны")
+        }
+        if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
+            throw BridgeCodedException(
+                "QA_TRANSFER_LIMIT_EXCEEDED",
+                "В QA-сборке максимальная сумма тестового платежа — 1 000 сум",
+            )
         }
         val result = withContext(Dispatchers.IO) {
             val nextDueAt = ctx.core.computeNextDueAt(dueDay, nowSec)

@@ -371,4 +371,64 @@ describe('MainTiyinChatScreen flows', () => {
     expect(screen.getByText('Платёж отменён')).toBeTruthy();
     expect(screen.queryByTestId('chat-transfer-handoff')).toBeNull();
   });
+
+  it('asks for bill details on autopay configure trigger without sending a preset command', async () => {
+    fetchChatFeedMock.mockResolvedValue({ items: [] });
+    const onConsumeTrigger = vi.fn();
+
+    render(
+      <MainTiyinChatScreen
+        platform="android"
+        isNativeAndroid={true}
+        cards={CARDS}
+        activeCardIndex={0}
+        initialTrigger="goals"
+        onConsumeTrigger={onConsumeTrigger}
+        onWalletStateSync={() => {}}
+        onBack={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onConsumeTrigger).toHaveBeenCalledTimes(1);
+    });
+    expect(sendCommandMock).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('150000');
+    expect(document.body.textContent).toContain('Напишите, за какой счёт нужно напоминать');
+  });
+
+  it('formats ALL monthly spending report cleanly in Russian and Uzbek without internal ALL code', async () => {
+    fetchChatFeedMock.mockResolvedValue({ items: [] });
+    sendCommandMock.mockResolvedValue({
+      kind: 'SPEND_REPORT',
+      category: 'ALL',
+      total_amount_tiyin: 2_509_000,
+      summary_ru: 'Расходы в категории «ALL» за этот месяц: 25 090 сум',
+    });
+
+    setLocale('uz');
+    render(
+      <MainTiyinChatScreen
+        platform="android"
+        isNativeAndroid={true}
+        cards={CARDS}
+        activeCardIndex={0}
+        initialTrigger={null}
+        onConsumeTrigger={() => {}}
+        onWalletStateSync={() => {}}
+        onBack={() => {}}
+      />,
+    );
+
+    const input = screen.getByTestId('chat-composer-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'Сколько я потратил за месяц?' } });
+    await act(async () => {
+      fireEvent.submit(input.closest('form')!);
+    });
+
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('Shu oydagi barcha xarajatlar:');
+    });
+    expect(document.body.textContent).not.toContain('«ALL»');
+  });
 });

@@ -382,9 +382,15 @@ class TiyinWebBridgeCharacterizationTest {
         assertEquals(200, call("POST", "/api/system/capture-all-apps", """{"enabled":false}""").first)
         assertEquals(405, call("GET", "/api/system/capture-all-apps").first)
 
+        val txCountBefore = call("GET", "/api/state").second.getJSONArray("transactions").length()
         val (s36, j36) = call("POST", "/api/notifications/test-ingest", """{"package_name":"uz.dida.payme","title":"Payme","text":"Оплата 50 000 сум, карта *4911, Korzinka"}""")
         assertEquals("test-ingest failed: $j36", 200, s36)
-        assertTrue(j36.has("ok") && j36.has("summary_ru") && j36.has("state"))
+        assertTrue(j36.getBoolean("ok"))
+        assertTrue(j36.getBoolean("dry_run"))
+        assertEquals(false, j36.getBoolean("persisted"))
+        assertTrue(j36.has("summary_ru") && j36.has("state"))
+        val txCountAfter = j36.getJSONObject("state").getJSONArray("transactions").length()
+        assertEquals("Dry-run parser test must not persist transactions", txCountBefore, txCountAfter)
         assertEquals(405, call("GET", "/api/notifications/test-ingest").first)
 
         assertEquals(200, call("GET", "/api/voice/speaker-status").first)
@@ -532,6 +538,11 @@ class TiyinWebBridgeCharacterizationTest {
             "/api/a2ui/action",
             """{"userAction":{"name":"confirm_payment","context":{"pending_tx_id":"ptx_handoff_1"}}}""",
         )
+        if (BuildConfig.IS_QA_BUILD) {
+            assertEquals(400, confStatus)
+            assertEquals("QA_TRANSFER_LIMIT_EXCEEDED", confJson.getString("error_code"))
+            return
+        }
         assertEquals(200, confStatus)
         assertEquals("TRANSFER_HANDOFF", confJson.getString("kind"))
         assertEquals("PENDING_CONFIRMATION", confJson.getString("transfer_state"))
@@ -640,6 +651,11 @@ class TiyinWebBridgeCharacterizationTest {
         for (st in listOf("IN_FLIGHT", "CONFIRMED")) {
             currentStatus = st
             val (tc, tj) = call("/api/transfer", """{"source_card_id":"c1","contact_id":"ct1","amount_tiyin":5000000,"client_request_id":"req-1"}""")
+            if (BuildConfig.IS_QA_BUILD) {
+                assertEquals(400, tc)
+                assertEquals("QA_TRANSFER_LIMIT_EXCEEDED", tj.getString("error_code"))
+                return
+            }
             assertEquals(200, tc)
             assertEquals("TRANSFER_PROCESSING", tj.getString("kind"))
             assertEquals("PROCESSING", tj.getString("transfer_state"))
@@ -671,5 +687,30 @@ class TiyinWebBridgeCharacterizationTest {
         assertEquals("tx_demo_orig", ej.getJSONObject("receipt").getString("transaction_id"))
 
         assertEquals(0, confirmCalls)
+    }
+
+    @Test
+    fun syntheticParserTestReturnsExact2473700TiyinWithoutMutatingWallet() {
+        val beforeState = call("GET", "/api/state").second
+        val beforeAnalytics = call("GET", "/api/analytics").second
+        val beforeBalance = beforeState.getLong("total_balance_tiyin")
+        val beforeTxCount = beforeState.getJSONArray("transactions").length()
+        val beforeSpend = beforeAnalytics.getLong("total_spend_tiyin")
+
+        val body = """{"package_name":"com.miui.mms","title":"HUMOCARD","text":"Pokupka: Karta *4242, 24 737.00 UZS, KORZINKA TEST, ostatok 1 500 000 UZS"}"""
+        val (status, json) = call("POST", "/api/notifications/test-ingest", body)
+        assertEquals("test-ingest failed: $json", 200, status)
+        assertTrue(json.getBoolean("ok"))
+        assertTrue(json.getBoolean("dry_run"))
+        assertFalse(json.getBoolean("persisted"))
+        assertEquals("OUTFLOW", json.getString("direction"))
+        assertEquals("PARSER_TEST_OUTFLOW", json.getString("outcome_code"))
+        assertEquals(2_473_700L, json.getLong("parsed_amount_tiyin"))
+
+        val afterState = call("GET", "/api/state").second
+        val afterAnalytics = call("GET", "/api/analytics").second
+        assertEquals(beforeBalance, afterState.getLong("total_balance_tiyin"))
+        assertEquals(beforeTxCount, afterState.getJSONArray("transactions").length())
+        assertEquals(beforeSpend, afterAnalytics.getLong("total_spend_tiyin"))
     }
 }

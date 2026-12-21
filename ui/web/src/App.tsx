@@ -1,6 +1,5 @@
 import { Component, type ErrorInfo, lazy, type ReactNode, Suspense, useCallback, useState } from 'react';
 import { isNativeAndroidBridge } from './api/argonClient';
-import { RealTiyinCoinImg } from './components/main/BankCardArtwork';
 import { TiyinMainApp } from './components/main/TiyinMainApp';
 import { detectDevicePlatform, DeviceShell } from './components/DeviceShell';
 import { t } from './i18n/index.ts';
@@ -102,16 +101,7 @@ export default function App() {
             />
           </DeviceShell>
         ) : (
-          <Suspense
-            fallback={
-              <DeviceShell platform={platform} backgroundClassName="bg-[#FFFFFF]">
-                <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
-                  <RealTiyinCoinImg size={52} spinning />
-                  <p className="text-[13px] font-medium text-[#71717A]">{t('app.loading.scene3d')}</p>
-                </div>
-              </DeviceShell>
-            }
-          >
+          <Suspense fallback={null}>
             <LazyWelcomePart1View
               key={`${viewMode}-${flowNonce}`}
               initialMode={viewMode === 'add-card' ? 'add-card' : 'onboarding'}

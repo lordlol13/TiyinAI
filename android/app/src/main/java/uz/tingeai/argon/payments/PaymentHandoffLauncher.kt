@@ -22,6 +22,7 @@ import uniffi.argon_core.ExternalPaymentHandoffPayload
 import uniffi.argon_core.HandoffInstruction
 import uniffi.argon_core.PaymentRailKind
 import uniffi.argon_core.PendingTransaction
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.util.Money
 
 enum class UzbekBankId {
@@ -445,6 +446,11 @@ object PaymentHandoffLauncher {
         request: SmartHandoffRequest,
         showToast: Boolean = true
     ): SmartHandoffResult {
+        if (QaRuntimePolicy.isBankHandoffDisabled()) {
+            return SmartHandoffResult.Failed(
+                reason = "Real bank handoffs are disabled in QA builds"
+            )
+        }
         val copied = copySensitiveRecipientToClipboard(context, request.recipientCardOrPhone)
         val targetBank = VerifiedBankRegistry.findByNameOrPackage(request.packageName)
             ?: VerifiedBankRegistry.findByNameOrPackage(request.targetBank)
@@ -499,6 +505,11 @@ object PaymentHandoffLauncher {
         request: SmartHandoffRequest? = null,
         showToast: Boolean = true
     ): SmartHandoffResult {
+        if (QaRuntimePolicy.isBankHandoffDisabled()) {
+            return SmartHandoffResult.Failed(
+                reason = "Real bank handoffs are disabled in QA builds"
+            )
+        }
         val copied = if (request != null) {
             copySensitiveRecipientToClipboard(context, request.recipientCardOrPhone)
         } else {
@@ -723,6 +734,12 @@ object PaymentHandoffLauncher {
         authProof: AuthProof,
         nowTs: Long = System.currentTimeMillis() / 1000L
     ): PaymentHandoffLaunchResult {
+        if (QaRuntimePolicy.isBankHandoffDisabled()) {
+            return PaymentHandoffLaunchResult.Failed(
+                rail = rail,
+                reason = "Real bank handoffs are disabled in QA builds"
+            )
+        }
         val payload = prepareSignedHandoffPayload(core, pendingTxId, rail, authProof, nowTs).getOrElse { err ->
             return PaymentHandoffLaunchResult.Failed(
                 rail = rail,
@@ -738,6 +755,12 @@ object PaymentHandoffLauncher {
         rail: PaymentRailKind,
         confirmedTx: PendingTransaction
     ): PaymentHandoffLaunchResult {
+        if (QaRuntimePolicy.isBankHandoffDisabled()) {
+            return PaymentHandoffLaunchResult.Failed(
+                rail = rail,
+                reason = "Real bank handoffs are disabled in QA builds"
+            )
+        }
         val payload = prepareAndBuildPayload(core, rail, confirmedTx).getOrElse { err ->
             return PaymentHandoffLaunchResult.Failed(
                 rail = rail,

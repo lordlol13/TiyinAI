@@ -3,7 +3,13 @@ package uz.tingeai.argon.ui.screens
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,7 +28,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -112,6 +116,7 @@ internal fun PinLockScreen(
 
     val mismatchErrorStr = stringResource(R.string.pin_mismatch_error)
     val wrongPinErrorStr = stringResource(R.string.pin_wrong_error)
+    val invalidFormatErrorStr = stringResource(R.string.pin_invalid_format)
     val bioTitle = stringResource(R.string.pin_biometric_prompt_title)
     val bioSubtitle = stringResource(R.string.pin_biometric_prompt_subtitle)
 
@@ -164,8 +169,7 @@ internal fun PinLockScreen(
                             AppLockManager.verifyPin(context, pin)
                         }
                         when (result) {
-                            is PinVerifyResult.Success,
-                            is PinVerifyResult.NotConfigured -> {
+                            is PinVerifyResult.Success -> {
                                 enteredDigits = ""
                                 onUnlocked()
                             }
@@ -182,9 +186,10 @@ internal fun PinLockScreen(
                                 enteredDigits = ""
                                 lockoutRemainingMs = result.lockoutRemainingMs
                             }
+                            is PinVerifyResult.NotConfigured,
                             is PinVerifyResult.InvalidFormat -> {
                                 enteredDigits = ""
-                                errorMessage = result.reason
+                                errorMessage = invalidFormatErrorStr
                             }
                         }
                     } catch (e: CancellationException) {
@@ -236,245 +241,190 @@ internal fun PinLockScreen(
     val isLockedOut = mode == PinLockMode.UNLOCK && lockoutRemainingMs > 0L
     val lockoutSecs = ((lockoutRemainingMs + 999L) / 1000L).toInt().coerceAtLeast(1)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF7000FF), Color(0xFF4B00B5), Color(0xFF1D1036))
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center
+    val length = remember(mode) {
+        if (mode == PinLockMode.UNLOCK) AppLockManager.configuredPinLength(context)
+        else AppLockManager.PIN_LENGTH
+    }
+    val ink = Color(0xFF111114)
+    val progress by animateFloatAsState(
+        enteredDigits.length.toFloat() / length, tween(220), label = "coinReveal"
+    )
+    val flip by animateFloatAsState(
+        if (firstSetupPin == null) 0f else 360f, tween(500), label = "confirmCoin"
+    )
+    Column(
+        modifier = Modifier.fillMaxSize().background(Color.White)
+            .statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        Text(
+            text = stringResource(when {
+                mode == PinLockMode.UNLOCK -> R.string.pin_unlock_title
+                firstSetupPin != null -> R.string.pin_confirm_subtitle
+                else -> R.string.pin_setup_title
+            }),
+            color = ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.4).sp, textAlign = TextAlign.Center
+        )
+        if (mode == PinLockMode.SETUP) {
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(2) { step ->
+                    val color = when {
+                        step == 0 && firstSetupPin != null -> Color(0xFFD4AF37)
+                        step == 0 || firstSetupPin != null -> ink
+                        else -> Color(0xFFE4E4E7)
+                    }
+                    Box(Modifier.size(24.dp, 3.dp).clip(CircleShape).background(color))
+                }
+            }
+        }
+        Box(Modifier.padding(vertical = 18.dp).size(148.dp).graphicsLayer {
+            rotationY = flip
+            cameraDistance = 12f * density
+        }) {
+            val coin = painterResource(R.drawable.tiyin_coin)
+            Image(coin, null, Modifier.fillMaxSize(), alpha = 0.28f)
+            Image(coin, null, Modifier.fillMaxSize().drawWithContent {
+                clipRect(right = size.width * progress) { this@drawWithContent.drawContent() }
+            })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            repeat(length) { index ->
+                Box(Modifier.size(11.dp).clip(CircleShape).background(when {
+                    errorMessage != null || isLockedOut -> Color(0xFFDC2626)
+                    index < enteredDigits.length -> ink
+                    else -> Color(0xFFE4E4E7)
+                }))
+            }
+        }
+        Box(
             modifier = Modifier
-                .widthIn(max = 360.dp)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .height(36.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            val activeError = when {
+                isLockedOut -> stringResource(R.string.pin_locked_out, lockoutSecs)
+                errorMessage != null -> errorMessage
+                else -> null
+            }
+            if (activeError != null) {
                 Text(
-                    text = stringResource(R.string.app_name),
-                    color = Color.White,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-1).sp
+                    text = activeError,
+                    color = Color(0xFFB91C1C),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
                 )
-                if (mode == PinLockMode.SETUP) {
-                    Text(
-                        text = stringResource(R.string.demo_mode_badge),
-                        color = Color(0xFFFFF7ED),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFD97706))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
             }
+        }
 
-            Text(
-                text = if (mode == PinLockMode.UNLOCK) {
-                    stringResource(R.string.pin_unlock_title)
-                } else {
-                    stringResource(R.string.pin_setup_title)
-                },
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center
-            )
+        val backspaceCd = stringResource(R.string.cd_backspace)
+        val biometricCd = stringResource(R.string.cd_pin_biometric)
+        val resetLabel = stringResource(R.string.pin_reset_input)
 
-            Text(
-                text = when {
-                    mode == PinLockMode.UNLOCK -> stringResource(R.string.pin_unlock_subtitle)
-                    firstSetupPin == null -> stringResource(R.string.pin_setup_subtitle)
-                    else -> stringResource(R.string.pin_confirm_subtitle)
-                },
-                color = Color.White.copy(alpha = 0.82f),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center
-            )
+        val rows = listOf(
+            listOf("1", "2", "3"),
+            listOf("4", "5", "6"),
+            listOf("7", "8", "9"),
+            listOf(if (canUseBiometrics) "BIO" else "CLR", "0", "⌫")
+        )
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(AppLockManager.PIN_LENGTH) { idx ->
-                    val filled = idx < enteredDigits.length
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    errorMessage != null || isLockedOut -> Color(0xFFFCA5A5).copy(alpha = 0.45f)
-                                    filled -> Color.White
-                                    else -> Color.White.copy(alpha = 0.22f)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            rows.forEach { rowKeys ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    rowKeys.forEach { key ->
+                        val isSpecial = key == "BIO" || key == "CLR" || key == "⌫"
+                        val keyCd = when (key) {
+                            "BIO" -> biometricCd
+                            "CLR" -> resetLabel
+                            "⌫" -> backspaceCd
+                            else -> stringResource(R.string.cd_pin_digit, key)
+                        }
+                        val keyEnabled = !isProcessing && (key == "BIO" || !isLockedOut)
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSpecial) Color.Transparent
+                                    else Color(0xFFF4F4F6)
+                                )
+                                .semantics {
+                                    contentDescription = keyCd
+                                    role = Role.Button
                                 }
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = Color.White.copy(alpha = 0.7f),
-                                shape = CircleShape
-                            )
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val activeError = when {
-                    isLockedOut -> stringResource(R.string.pin_locked_out, lockoutSecs)
-                    errorMessage != null -> errorMessage
-                    else -> null
-                }
-                if (activeError != null) {
-                    Text(
-                        text = activeError,
-                        color = Color(0xFFFFD6D6),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            val backspaceCd = stringResource(R.string.cd_backspace)
-            val biometricCd = stringResource(R.string.cd_pin_biometric)
-            val resetLabel = stringResource(R.string.pin_reset_input)
-
-            val rows = listOf(
-                listOf("1", "2", "3"),
-                listOf("4", "5", "6"),
-                listOf("7", "8", "9"),
-                listOf(if (canUseBiometrics) "BIO" else "CLR", "0", "⌫")
-            )
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                rows.forEach { rowKeys ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        rowKeys.forEach { key ->
-                            val isSpecial = key == "BIO" || key == "CLR" || key == "⌫"
-                            val keyCd = when (key) {
-                                "BIO" -> biometricCd
-                                "CLR" -> resetLabel
-                                "⌫" -> backspaceCd
-                                else -> stringResource(R.string.cd_pin_digit, key)
-                            }
-                            val keyEnabled = !isProcessing && (key == "BIO" || !isLockedOut)
-                            Box(
-                                modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSpecial) Color.White.copy(alpha = 0.10f)
-                                        else Color.White.copy(alpha = 0.18f)
-                                    )
-                                    .semantics {
-                                        contentDescription = keyCd
-                                        role = Role.Button
-                                    }
-                                    .clickable(enabled = keyEnabled) {
-                                        when (key) {
-                                            "BIO" -> launchBiometricUnlock()
-                                            "CLR" -> {
-                                                enteredDigits = ""
-                                                firstSetupPin = null
+                                .clickable(enabled = keyEnabled) {
+                                    when (key) {
+                                        "BIO" -> launchBiometricUnlock()
+                                        "CLR" -> {
+                                            enteredDigits = ""
+                                            firstSetupPin = null
+                                            errorMessage = null
+                                        }
+                                        "⌫" -> {
+                                            if (enteredDigits.isNotEmpty()) {
+                                                enteredDigits = enteredDigits.dropLast(1)
+                                            }
+                                        }
+                                        else -> {
+                                            if (enteredDigits.length < length) {
                                                 errorMessage = null
-                                            }
-                                            "⌫" -> {
-                                                if (enteredDigits.isNotEmpty()) {
-                                                    enteredDigits = enteredDigits.dropLast(1)
-                                                }
-                                            }
-                                            else -> {
-                                                if (enteredDigits.length < AppLockManager.PIN_LENGTH) {
-                                                    errorMessage = null
-                                                    val next = enteredDigits + key
-                                                    enteredDigits = next
-                                                    if (next.length == AppLockManager.PIN_LENGTH) {
-                                                        handleCompletePin(next)
-                                                    }
+                                                val next = enteredDigits + key
+                                                enteredDigits = next
+                                                if (next.length == length) {
+                                                    handleCompletePin(next)
                                                 }
                                             }
                                         }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = when (key) {
-                                        "BIO" -> "🔒"
-                                        "CLR" -> "C"
-                                        else -> key
-                                    },
-                                    color = if (keyEnabled) Color.White else Color.White.copy(alpha = 0.35f),
-                                    fontSize = if (key == "CLR") 18.sp else 26.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (key) {
+                                    "BIO" -> "🔒"
+                                    "CLR" -> "C"
+                                    else -> key
+                                },
+                                color = if (keyEnabled) ink else Color(0xFFA1A1AA),
+                                fontSize = if (key == "CLR") 18.sp else 26.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-            if (mode == PinLockMode.UNLOCK && canUseBiometrics) {
-                OutlinedButton(
-                    onClick = { launchBiometricUnlock() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = stringResource(R.string.pin_biometric_btn),
-                        color = Color.White,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            if (mode == PinLockMode.SETUP) {
-                TextButton(
-                    enabled = !isProcessing,
-                    onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                AppLockManager.setDemoModeSkipped(context, true)
-                            }
-                            onSkipDemoMode()
+        if (mode == PinLockMode.SETUP) {
+            TextButton(
+                enabled = !isProcessing,
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            AppLockManager.setDemoModeSkipped(context, true)
                         }
+                        onSkipDemoMode()
                     }
-                ) {
-                    Text(
-                        text = stringResource(R.string.pin_skip_demo),
-                        color = Color(0xFFE9D5FF),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
                 }
+            ) {
+                Text(
+                    text = stringResource(R.string.pin_skip_demo),
+                    color = Color(0xFF52525B),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }

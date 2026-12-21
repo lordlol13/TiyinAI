@@ -34,7 +34,7 @@ fn test_card_luhn_and_masking() {
     let cfg = load_mvp_configs();
     let res = inspect_card_input("8600 4900 0000 0000", &cfg.bins);
     assert_eq!(res.network, CardNetwork::Uzcard);
-    assert_eq!(res.issuer_name.as_deref(), Some("Uzum Bank (TEST_DATA)"));
+    assert_eq!(res.issuer_name.as_deref(), Some("Kapitalbank"));
     assert!(res.is_luhn_valid);
     assert!(validate_luhn("8600490000000000"));
     assert!(validate_luhn("9860350000000009"));
@@ -566,17 +566,11 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
         )
         .unwrap();
 
-    assert_eq!(
-        c_uzum.issuer_name.as_deref(),
-        Some("Uzum Bank (TEST_DATA)")
-    );
-    assert_eq!(
-        c_kapital.issuer_name.as_deref(),
-        Some("Kapitalbank (TEST_DATA)")
-    );
-    assert_eq!(c_monix.issuer_name.as_deref(), Some("Monix (TEST_DATA)"));
-    assert_eq!(c_tbc.issuer_name.as_deref(), Some("TBC Bank (TEST_DATA)"));
-    assert_eq!(c_tez.issuer_name.as_deref(), Some("Tez Bank (TEST_DATA)"));
+    assert_eq!(c_uzum.issuer_name, None);
+    assert_eq!(c_kapital.issuer_name, None);
+    assert_eq!(c_monix.issuer_name, None);
+    assert_eq!(c_tbc.issuer_name, None);
+    assert_eq!(c_tez.issuer_name, None);
 
     assert_eq!(core.get_total_balance_tiyin().unwrap(), 2_035_000_000);
 

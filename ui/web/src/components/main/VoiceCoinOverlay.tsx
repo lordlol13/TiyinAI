@@ -5,7 +5,7 @@ import {
   stopNativeVoiceApi,
 } from '../../api/argonClient';
 import { RealTiyinCoinImg } from './BankCardArtwork';
-import { t } from '../../i18n/index.ts';
+import { getLocale, t } from '../../i18n/index.ts';
 
 export interface VoiceCoinOverlayProps {
   open: boolean;
@@ -94,7 +94,7 @@ export function VoiceCoinOverlay({
         }
       };
 
-      void startNativeVoiceApi()
+      void startNativeVoiceApi(getLocale())
         .then((res) => {
           if (!cancelled && !res.ok && res.error) {
             setVoiceErrorHint(res.error);
@@ -117,7 +117,7 @@ export function VoiceCoinOverlay({
     if (Ctor) {
       try {
         const rec = new Ctor();
-        rec.lang = 'ru-RU';
+        rec.lang = getLocale() === 'uz' ? 'uz-UZ' : 'ru-RU';
         rec.interimResults = true;
         rec.continuous = false;
         rec.onresult = (ev) => {

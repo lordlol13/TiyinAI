@@ -321,7 +321,7 @@ export function MainTransferScreen({
               data-testid="transfer-demo-badge"
               className="mt-0.5 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[9.5px] font-semibold tracking-[0.02em] text-[#92400E]"
             >
-              DEMO
+              {t('transfer.demoBadge')}
             </span>
           )}
 

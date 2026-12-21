@@ -238,6 +238,33 @@ impl ArgonCore {
         card::delete_user_card(guard.conn(), &card_id)
     }
 
+    pub fn rename_user_card(&self, card_id: String, nickname: String) -> Result<Card, CoreError> {
+        let guard = self.db()?;
+        card::rename_user_card(guard.conn(), &card_id, &nickname)
+    }
+
+    pub fn set_card_metadata(
+        &self,
+        card_id: String,
+        custom_label: Option<String>,
+        expiry_ym: Option<String>,
+        balance_source: Option<String>,
+    ) -> Result<(), CoreError> {
+        let guard = self.db()?;
+        card::set_card_metadata(
+            guard.conn(),
+            &card_id,
+            custom_label.as_deref(),
+            expiry_ym.as_deref(),
+            balance_source.as_deref(),
+        )
+    }
+
+    pub fn get_card_metadata_json(&self, card_id: String) -> Result<String, CoreError> {
+        let guard = self.db()?;
+        card::get_card_metadata_json(guard.conn(), &card_id)
+    }
+
     pub fn get_total_balance_tiyin(&self) -> Result<i64, CoreError> {
         let guard = self.db()?;
         card::get_total_balance_tiyin(guard.conn())

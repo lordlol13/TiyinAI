@@ -26,7 +26,15 @@ sealed class PinVerifyResult {
 }
 
 object AppLockManager {
-    const val PIN_LENGTH: Int = 6
+    const val PIN_LENGTH: Int = 4
+    private const val LEGACY_PIN_LENGTH = 6
+    private const val KEY_PIN_LENGTH = "pin_length"
+
+    // Older vaults have no length field and always used six digits.
+    fun configuredPinLength(context: Context): Int {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return if (prefs.contains(KEY_PIN_HASH_HEX)) prefs.getInt(KEY_PIN_LENGTH, LEGACY_PIN_LENGTH) else PIN_LENGTH
+    }
     const val PBKDF2_ALGORITHM: String = "PBKDF2WithHmacSHA256"
     const val PBKDF2_ITERATIONS: Int = 120_000
     const val PBKDF2_KEY_BITS: Int = 256
@@ -48,7 +56,7 @@ object AppLockManager {
     private val lock = Any()
 
     fun validatePinFormat(pin: String): Boolean {
-        return pin.length == PIN_LENGTH && pin.all { it in '0'..'9' }
+        return (pin.length == PIN_LENGTH || pin.length == LEGACY_PIN_LENGTH) && pin.all { it in '0'..'9' }
     }
 
     fun generateSalt(random: SecureRandom = SecureRandom()): ByteArray {
@@ -108,6 +116,7 @@ object AppLockManager {
             try {
                 val committed = clearLockoutFields(
                     prefs.edit()
+                        .putInt(KEY_PIN_LENGTH, pin.length)
                         .putString(KEY_PIN_SALT_HEX, bytesToHex(salt))
                         .putString(KEY_PIN_HASH_HEX, bytesToHex(hash))
                         .putBoolean(KEY_DEMO_SKIPPED, false)
@@ -122,6 +131,7 @@ object AppLockManager {
     }
 
     fun setPin(context: Context, pin: String) {
+        require(pin.length == PIN_LENGTH) { "Expected a four-digit PIN" }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         setPinWithPrefs(prefs, pin)
     }
@@ -177,7 +187,7 @@ object AppLockManager {
                 )
             }
 
-            if (!validatePinFormat(pin)) {
+            if (!validatePinFormat(pin) || pin.length != prefs.getInt(KEY_PIN_LENGTH, LEGACY_PIN_LENGTH)) {
                 return PinVerifyResult.InvalidFormat("PIN должен состоять ровно из $PIN_LENGTH цифр")
             }
 
@@ -273,7 +283,7 @@ object AppLockManager {
             val committed = clearLockoutFields(
                 prefs.edit()
                     .remove(KEY_PIN_SALT_HEX)
-                    .remove(KEY_PIN_HASH_HEX)
+                    .remove(KEY_PIN_LENGTH).remove(KEY_PIN_HASH_HEX)
             ).commit()
             if (!committed) {
                 throw IllegalStateException("Не удалось синхронно удалить PIN-код")

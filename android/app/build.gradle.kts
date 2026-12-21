@@ -144,6 +144,16 @@ val ensureSherpaOnnxAar = tasks.register<EnsureVerifiedSherpaOnnxAarTask>("ensur
     stampFile.set(File(sherpaOnnxCacheDir, "sherpa-onnx-static-link-onnxruntime-$sherpaOnnxVersion.sha256"))
 }
 
+val forbiddenQaOverrides = listOf("applicationId", "applicationIdSuffix", "qaSuffix")
+forbiddenQaOverrides.forEach { prop ->
+    if (providers.gradleProperty(prop).isPresent) {
+        throw GradleException(
+            "Custom '$prop' overrides are disallowed to prevent duplicate QA packages. " +
+                "Use the single canonical ':app:assembleQa' variant (uz.tingeai.argon.qa)."
+        )
+    }
+}
+
 android {
     namespace = "uz.tingeai.argon"
     compileSdk = 35
@@ -154,6 +164,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        manifestPlaceholders["appLabel"] = "Tiyin Wallet"
+        buildConfigField("boolean", "IS_QA_BUILD", "false")
+        buildConfigField("boolean", "QA_DISABLE_BANK_HANDOFF", "false")
+        buildConfigField("long", "QA_MAX_TRANSFER_TIYIN", "0L")
         if (providers.gradleProperty("speechSmoke").isPresent) {
             testInstrumentationRunner = "uz.tingeai.argon.SpeechSmoke"
         }
@@ -165,6 +179,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -173,6 +188,16 @@ android {
     }
 
     buildTypes {
+        create("qa") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".qa"
+            versionNameSuffix = "-qa"
+            manifestPlaceholders["appLabel"] = "Tiyin QA"
+            buildConfigField("boolean", "IS_QA_BUILD", "true")
+            buildConfigField("boolean", "QA_DISABLE_BANK_HANDOFF", "true")
+            buildConfigField("long", "QA_MAX_TRANSFER_TIYIN", "100000L")
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

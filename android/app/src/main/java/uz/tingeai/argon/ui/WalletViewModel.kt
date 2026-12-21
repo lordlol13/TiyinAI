@@ -29,6 +29,7 @@ import uniffi.argon_core.TransactionRecord
 import uniffi.argon_core.TxOrigin
 import uz.tingeai.argon.ActiveScreen
 import uz.tingeai.argon.EngineHolder
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
 import uz.tingeai.argon.payments.SmartHandoffResult
 import uz.tingeai.argon.payments.VerifiedBankApp
@@ -136,11 +137,10 @@ class WalletViewModel : ViewModel() {
                     readFullWalletSnapshotSync(engine)
                 }
                 val pinSet = AppLockManager.isPinSet(appContext)
-                val demoSkipped = AppLockManager.isDemoModeSkipped(appContext)
                 val resolvedLockState = when {
                     pinSet -> AppLockState.PIN_REQUIRED
-                    demoSkipped -> AppLockState.UNLOCKED_DEMO
-                    else -> AppLockState.PIN_SETUP_PROMPT
+                    // New wallets choose their PIN at the onboarding security step.
+                    else -> AppLockState.UNLOCKED_DEMO
                 }
                 core = engine
                 val defaultIdx = snapshot.cards.indexOfFirst { it.isDefault }.coerceAtLeast(0)
@@ -200,6 +200,7 @@ class WalletViewModel : ViewModel() {
 
     fun onPinSetupCompleted() {
         _uiState.update { it.copy(lockState = AppLockState.UNLOCKED_PIN, isPinSet = true) }
+        EngineHolder.notifyVaultUpdated()
     }
 
     fun requestPinSetup() {
@@ -328,6 +329,10 @@ class WalletViewModel : ViewModel() {
     }
 
     fun setRailMode(mode: RailMode) {
+        if (mode == RailMode.SMART_HANDOFF && QaRuntimePolicy.isBankHandoffDisabled()) {
+            showError("В QA-сборке реальные переводы через банк отключены")
+            return
+        }
         val engine = core ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -479,6 +484,10 @@ class WalletViewModel : ViewModel() {
         description: String,
         targetBank: String? = null
     ) {
+        if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
+            showError("В QA-сборке максимальная сумма тестового перевода — 1 000 сум")
+            return
+        }
         val engine = core ?: return
         viewModelScope.launch(Dispatchers.IO) {
             try {

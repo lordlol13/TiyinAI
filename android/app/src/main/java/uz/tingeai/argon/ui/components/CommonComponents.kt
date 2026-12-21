@@ -55,6 +55,7 @@ import uniffi.argon_core.SpeakerProfileInfo
 import uniffi.argon_core.TransactionRecord
 import uz.tingeai.argon.payments.PaymentHandoffLauncher
 import uz.tingeai.argon.payments.SmartHandoffResult
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.security.ConfirmationSigner
 import uz.tingeai.argon.security.UserAuthPrompt
 import uz.tingeai.argon.util.Money
@@ -206,6 +207,10 @@ internal fun launchBiometricConfirmAndExecute(
     onSuccess: (String) -> Unit,
     onError: (String) -> Unit
 ) {
+    if (QaRuntimePolicy.isQaBuild() && !QaRuntimePolicy.isSimulatedTransferAmountAllowed(pending.amountTiyin)) {
+        onError("Tiyin QA · max 1 000 UZS")
+        return
+    }
     val runImmediate = {
         scope.launch {
             try {

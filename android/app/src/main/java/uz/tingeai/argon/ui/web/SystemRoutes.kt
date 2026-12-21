@@ -7,8 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import uz.tingeai.argon.EngineHolder
 import uz.tingeai.argon.notifications.ArgonNotificationListenerService
+import uz.tingeai.argon.notifications.CapturedNotificationRecord
 import uz.tingeai.argon.notifications.NotificationCaptureStore
 import uz.tingeai.argon.notifications.OemBackgroundHelper
 import uz.tingeai.argon.security.AppLockManager
@@ -119,25 +119,67 @@ internal class SystemRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             "Pokupka: Karta *$defaultLast4, 24 ${uniqueMin}.00 UZS, KORZINKA TEST, ostatok 1 500 000 UZS",
         ).trim()
         val captureAll = NotificationCaptureStore.isCaptureAllAppsEnabled(ctx.activity)
-        val service = ArgonNotificationListenerService()
-        val accepted = service.processNotificationFields(
+        val allowlisted = ArgonNotificationListenerService.isAllowedSourcePackageCandidate(
             sourcePackage = pkg,
             title = title,
-            bigText = null,
-            text = rawText,
-            textLines = null,
-            postedEpochSec = nowSec,
-            coreProvider = { ctx.core },
-            onVaultUpdated = { EngineHolder.notifyVaultUpdated() },
-            captureAllApps = captureAll,
+            bodyTexts = listOf(rawText),
+        )
+        val passesPackageGate = allowlisted || captureAll
+        val hasFinancialText = ArgonNotificationListenerService.hasCandidateFinancialText(rawText)
+        val outgoingDebit = if (passesPackageGate && hasFinancialText) {
+            ArgonNotificationListenerService.extractOutgoingDebit(
+                sourcePackage = pkg,
+                title = title,
+                rawText = rawText,
+                timestampMs = nowSec * 1000L,
+            )
+        } else {
+            null
+        }
+        val incomingCreditTiyin = if (passesPackageGate && hasFinancialText && outgoingDebit == null) {
+            ArgonNotificationListenerService.extractIncomingCreditAmountTiyin(rawText)
+        } else {
+            null
+        }
+        val direction: String? = when {
+            outgoingDebit != null -> "OUTFLOW"
+            incomingCreditTiyin != null -> "INFLOW"
+            else -> null
+        }
+        val parsedAmountTiyin: Long? = outgoingDebit?.amountTiyin ?: incomingCreditTiyin
+        val accepted = parsedAmountTiyin != null && parsedAmountTiyin > 0L
+        val outcomeCode = when {
+            accepted && direction == "OUTFLOW" -> "PARSER_TEST_OUTFLOW"
+            accepted && direction == "INFLOW" -> "PARSER_TEST_INFLOW"
+            else -> "PARSER_TEST_FILTERED"
+        }
+        val maskedText = ArgonNotificationListenerService.maskSensitiveNotificationText(rawText)
+        NotificationCaptureStore.recordEvent(
+            CapturedNotificationRecord(
+                id = "dry_${nowSec}_${rawText.hashCode().toUInt()}",
+                sourcePackage = pkg,
+                title = title,
+                maskedText = maskedText,
+                outcome = if (accepted) "PARSER_TEST_DRY_RUN" else "PARSER_TEST_FILTERED",
+                amountTiyin = if (accepted) parsedAmountTiyin else null,
+                timestampSec = nowSec,
+            ),
         )
         val result = withContext(Dispatchers.IO) {
             JSONObject()
                 .put("ok", accepted)
+                .put("dry_run", true)
+                .put("persisted", false)
+                .put("direction", direction ?: JSONObject.NULL)
+                .put("outcome_code", outcomeCode)
+                .put("title", title)
+                .put("source_package", pkg)
+                .put("parsed_amount_tiyin", if (accepted) parsedAmountTiyin else JSONObject.NULL)
+                .put("masked_text", maskedText)
                 .put(
                     "summary_ru",
                     if (accepted) {
-                        "Уведомление от $title ($pkg) успешно распознано и сохранено!"
+                        "Проверка парсера от $title ($pkg) выполнена в изоляции — история и аналитика не изменены."
                     } else {
                         "Сообщение отфильтровано (проверьте сумму UZS и формат)"
                     },
@@ -179,6 +221,7 @@ internal class SystemRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("oem_vendor", OemBackgroundHelper.detectOemVendor().name)
             .put("capture_all_apps", NotificationCaptureStore.isCaptureAllAppsEnabled(ctx.activity))
             .put("pin_set", AppLockManager.isPinSet(ctx.activity))
+            .put("demo_skipped", AppLockManager.isDemoModeSkipped(ctx.activity))
             .put("recent_notifications", recentArr)
     }
 }

@@ -73,6 +73,20 @@ const CARD_SAFE_ZONES: Record<ProgressiveBankId, CardOverlaySafeZone> = {
     textColor: 'rgba(255, 255, 255, 0.96)',
     textShadow: '0 1px 3px rgba(10, 24, 58, 0.5)',
   },
+  visa: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(15,23,42,0.55)' },
+  mastercard: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(0,0,0,0.6)' },
+  unionpay: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(0,30,60,0.55)' },
+  kapitalbank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(76,5,25,0.55)' },
+  hamkorbank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(2,44,34,0.55)' },
+  nbu: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(12,35,64,0.55)' },
+  ipakyuli: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(4,62,65,0.55)' },
+  agrobank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(5,46,22,0.55)' },
+  asakabank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(69,10,10,0.55)' },
+  aloqabank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(8,47,73,0.55)' },
+  ipoteka: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(15,23,42,0.55)' },
+  infinbank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(19,78,74,0.55)' },
+  ofb: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(30,58,138,0.55)' },
+  anorbank: { leftPct: '8.2%', bottomPct: '11.5%', textColor: 'rgba(255,255,255,0.96)', textShadow: '0 1px 3px rgba(69,10,10,0.55)' },
 };
 
 export interface RealBankCardProps {

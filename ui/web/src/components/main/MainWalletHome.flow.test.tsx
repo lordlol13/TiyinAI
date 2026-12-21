@@ -139,7 +139,7 @@ describe('MainWalletHome flows', () => {
     await waitFor(() => {
       expect(screen.getByTestId('settings-set-pin-btn')).toBeTruthy();
     });
-    expect(screen.getByTestId('settings-set-pin-btn').textContent).toContain('Установить PIN');
+    expect(screen.getByTestId('settings-set-pin-btn').textContent).toContain('Установить код-пароль');
   });
 
   it('keeps cloud consent off by default and surfaces interrupted model download error offline', async () => {
@@ -215,5 +215,73 @@ describe('MainWalletHome flows', () => {
     const consentBox = screen.getByTestId('cloud-ai-consent-checkbox') as HTMLInputElement;
     expect(consentBox.checked).toBe(false);
     expect(screen.getByTestId('wallet-demo-badge')).toBeTruthy();
+  });
+
+  it('localizes settings title, SMS parser control, and voice section in Uzbek and runs SMS test in dry-run mode', async () => {
+    setLocale('uz');
+    const client = await import('../../api/argonClient');
+    const testIngestSpy = vi.spyOn(client, 'testNotificationIngestApi').mockResolvedValueOnce({
+      ok: true,
+      dry_run: true,
+      persisted: false,
+      parsed_amount_tiyin: 2_499_000,
+      summary_ru: 'dry run',
+      permissions: mockPermissions,
+      state: {
+        cards: [],
+        contacts: [],
+        transactions: [],
+        recurring_bills: [],
+        total_balance_tiyin: 0,
+        privacy_context_shared: false,
+        demo_mode: true,
+      },
+    });
+    const onWalletStateSync = vi.fn();
+
+    render(
+      <MainWalletHome
+        platform="android"
+        isNativeAndroid={true}
+        cards={CARDS}
+        activeCardIndex={0}
+        onSelectCardIndex={() => {}}
+        totalBalanceUzs={1_250_000}
+        transactions={TRANSACTIONS}
+        recurringBills={[]}
+        privacyContextShared={false}
+        railMode="DEMO"
+        onChangeRailMode={async () => {}}
+        onTopUpCard={async () => {}}
+        onWalletStateSync={onWalletStateSync}
+        onOpenTransactions={() => {}}
+        onOpenTransfer={() => {}}
+        onOpenChatWithPrompt={() => {}}
+        onOpenAddCard={() => {}}
+        onReplayOnboarding={() => {}}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('wallet-settings-btn'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('settings-screen-title').textContent).toBe('Tiyin sozlamalari');
+    });
+    expect(screen.getByTestId('settings-voice-title').textContent).toBe('Egasi ovozi (CAM++)');
+    expect(screen.getByTestId('notif-test-ingest-btn').textContent).toBe('SMS parser testi');
+    expect(screen.getByTestId('settings-pin-status-badge').textContent).toBe('Demo · PIN siz');
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('notif-test-ingest-btn'));
+    });
+
+    await waitFor(() => {
+      expect(testIngestSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(onWalletStateSync).not.toHaveBeenCalled();
+    expect(screen.getByTestId('notif-test-notice').textContent).toContain('tarix va tahlilga qo‘shilmadi');
+    testIngestSpy.mockRestore();
   });
 });

@@ -10,6 +10,9 @@ import {
   executeTransferApi,
   fetchAnalyticsApi,
   fetchWalletState,
+  getNativeLockEpoch,
+  isAppLockedError,
+  isNativeAppLocked,
   mapArgonCardToWalletCard,
   mapArgonContactToRecipient,
   mapArgonTxToWalletTx,
@@ -69,6 +72,15 @@ export function TiyinMainApp({
 
   const [walletLoading, setWalletLoading] = useState(true);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [nativeLocked, setNativeLocked] = useState<boolean>(() => isNativeAppLocked());
+  const [unlockNonce, setUnlockNonce] = useState(0);
+  const nativeLockedRef = useRef<boolean>(isNativeAppLocked());
+  const authEpochRef = useRef<number>(0);
+  const lastNativeEpochRef = useRef<number | null>(getNativeLockEpoch() ?? null);
+  const inFlightEpochRef = useRef<number | null>(null);
+  const stale423RetriedEpochRef = useRef<number | null>(null);
+  const loadSeqRef = useRef(0);
+  const wasActiveRef = useRef(false);
   const [cards, setCards] = useState<WalletCardAccount[]>([]);
   const [activeCardIndex, setActiveCardIndex] = useState(0);
   const [totalBalanceUzs, setTotalBalanceUzs] = useState(0);
@@ -80,6 +92,8 @@ export function TiyinMainApp({
   const [analytics, setAnalytics] = useState<ArgonAnalyticsResponse | null>(null);
 
   const [openHistoryWithSearch, setOpenHistoryWithSearch] = useState(false);
+  const [historyCardFilter, setHistoryCardFilter] = useState<'all' | string>('all');
+  const [analyticsCardFilter, setAnalyticsCardFilter] = useState<'all' | string>('all');
   const [chatTrigger, setChatTrigger] = useState<ChatQuickTrigger>(null);
   const [voiceCommandDraft, setVoiceCommandDraft] = useState<string | null>(null);
   const [transferPrefill, setTransferPrefill] = useState<{
@@ -139,14 +153,31 @@ export function TiyinMainApp({
   }, []);
 
   const refreshAnalytics = useCallback(async () => {
+    if (isNativeAppLocked()) return;
+    const epoch = authEpochRef.current;
     try {
       const next = await fetchAnalyticsApi();
+      if (epoch !== authEpochRef.current || isNativeAppLocked()) return;
       setAnalytics(next);
     } catch {
     }
   }, []);
 
   const loadWalletData = useCallback(async () => {
+    if (isNativeAppLocked()) {
+      nativeLockedRef.current = true;
+      inFlightEpochRef.current = null;
+      setNativeLocked(true);
+      setWalletError(null);
+      setWalletLoading(true);
+      return;
+    }
+    const epoch = authEpochRef.current;
+    if (inFlightEpochRef.current === epoch) {
+      return;
+    }
+    inFlightEpochRef.current = epoch;
+    const seq = ++loadSeqRef.current;
     setWalletLoading(true);
     setWalletError(null);
     try {
@@ -154,14 +185,42 @@ export function TiyinMainApp({
         fetchWalletState(),
         fetchAnalyticsApi().catch(() => null),
       ]);
+      if (seq !== loadSeqRef.current || epoch !== authEpochRef.current || isNativeAppLocked()) {
+        return;
+      }
+      nativeLockedRef.current = false;
+      setNativeLocked(false);
+      setWalletError(null);
       applyArgonState(state);
       if (analyticsRes) {
         setAnalytics(analyticsRes);
       }
     } catch (err) {
+      if (seq !== loadSeqRef.current || epoch !== authEpochRef.current) {
+        return;
+      }
+      if (isAppLockedError(err)) {
+        inFlightEpochRef.current = null;
+        if (isNativeAppLocked()) {
+          nativeLockedRef.current = true;
+          setNativeLocked(true);
+          setWalletError(null);
+          setWalletLoading(true);
+          return;
+        }
+        // Authoritative native bridge reports unlocked: retry once for this epoch only.
+        if (stale423RetriedEpochRef.current !== epoch) {
+          stale423RetriedEpochRef.current = epoch;
+          void loadWalletData();
+        }
+        return;
+      }
       setWalletError(err instanceof Error ? err.message : t('main.error.connect'));
     } finally {
-      setWalletLoading(false);
+      if (seq === loadSeqRef.current && epoch === authEpochRef.current && !nativeLockedRef.current) {
+        inFlightEpochRef.current = null;
+        setWalletLoading(false);
+      }
     }
   }, [applyArgonState]);
 
@@ -171,23 +230,85 @@ export function TiyinMainApp({
   }, []);
 
   useEffect(() => {
-    if (active) {
+    if (typeof window === 'undefined') return;
+    const initialLocked = isNativeAppLocked();
+    nativeLockedRef.current = initialLocked;
+    setNativeLocked(initialLocked);
+    const initialEpoch = getNativeLockEpoch();
+    if (typeof initialEpoch === 'number') {
+      lastNativeEpochRef.current = initialEpoch;
+    }
+
+    window.__tiyinLockStateChanged = (locked: boolean, nativeEpoch?: number) => {
+      const isLocked = Boolean(locked);
+      if (typeof nativeEpoch === 'number' && Number.isFinite(nativeEpoch)) {
+        if (lastNativeEpochRef.current !== null && nativeEpoch < lastNativeEpochRef.current) {
+          return;
+        }
+        if (
+          lastNativeEpochRef.current === nativeEpoch &&
+          nativeLockedRef.current === isLocked
+        ) {
+          return;
+        }
+        lastNativeEpochRef.current = nativeEpoch;
+      }
+
+      nativeLockedRef.current = isLocked;
+      authEpochRef.current += 1;
+      loadSeqRef.current += 1;
+      inFlightEpochRef.current = null;
+      stale423RetriedEpochRef.current = null;
+      setNativeLocked(isLocked);
+      setWalletError(null);
+      if (isLocked) {
+        setWalletLoading(true);
+      } else {
+        setUnlockNonce((n) => n + 1);
+      }
+    };
+    return () => {
+      window.__tiyinLockStateChanged = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (active && !wasActiveRef.current) {
       navigateTo('wallet');
       setWalletSubViewOpen(false);
       setVoiceOverlayOpen(false);
+    }
+    wasActiveRef.current = active;
+    if (active && !nativeLocked) {
       void loadWalletData();
     }
-  }, [active, loadWalletData, navigateTo]);
+  }, [active, nativeLocked, unlockNonce, loadWalletData, navigateTo]);
 
   useEffect(() => {
     if (!active || typeof window === 'undefined') return;
     window.__tiyinVaultUpdated = () => {
+      if (isNativeAppLocked()) return;
+      const epoch = authEpochRef.current;
       void fetchWalletState()
         .then((next) => {
+          if (epoch !== authEpochRef.current || isNativeAppLocked()) return;
+          nativeLockedRef.current = false;
+          setNativeLocked(false);
+          setWalletError(null);
+          setWalletLoading(false);
           applyArgonState(next);
           void refreshAnalytics();
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (epoch !== authEpochRef.current) return;
+          if (isAppLockedError(err) && isNativeAppLocked()) {
+            nativeLockedRef.current = true;
+            inFlightEpochRef.current = null;
+            setNativeLocked(true);
+            setWalletError(null);
+            setWalletLoading(true);
+          }
+        });
     };
     window.__tiyinSharedText = (payloadJson: string) => {
       try {
@@ -363,9 +484,18 @@ export function TiyinMainApp({
   );
 
   const handleOpenTransactions = useCallback(
-    (focusSearch = false) => {
+    (focusSearch = false, cardFilter: 'all' | string = 'all') => {
       setOpenHistoryWithSearch(focusSearch);
+      setHistoryCardFilter(cardFilter);
       navigateTo('transactions');
+    },
+    [navigateTo],
+  );
+
+  const handleOpenAnalytics = useCallback(
+    (cardFilter: 'all' | string = 'all') => {
+      setAnalyticsCardFilter(cardFilter);
+      navigateTo('analytics');
     },
     [navigateTo],
   );
@@ -479,10 +609,9 @@ export function TiyinMainApp({
         active ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
-      {active && walletLoading && cards.length === 0 ? (
+      {active && (nativeLocked || (walletLoading && cards.length === 0)) ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
-          <RealTiyinCoinImg size={52} spinning />
-          <p className="text-[13.5px] font-medium text-[#71717A]">{t('main.loading.core')}</p>
+          <span className="sr-only" role="status">{t('main.loading.core')}</span>
         </div>
       ) : active && walletError && cards.length === 0 ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
@@ -550,6 +679,7 @@ export function TiyinMainApp({
                 isActiveScreen={screen === 'wallet'}
                 onSelectCardIndex={handleSelectCardIndex}
                 onOpenTransactions={handleOpenTransactions}
+                onOpenAnalytics={handleOpenAnalytics}
                 onOpenTransfer={handleOpenTransfer}
                 onOpenChatWithPrompt={handleOpenChatWithPrompt}
                 onOpenChatWithCommand={(cmd) => {
@@ -581,6 +711,7 @@ export function TiyinMainApp({
                 activeCardIndex={activeCardIndex}
                 transactions={transactions}
                 initialSearchOpen={openHistoryWithSearch}
+                initialCardFilter={historyCardFilter}
                 visitKey={screenVisitKeys.transactions}
                 onBack={() => navigateTo('wallet')}
               />
@@ -633,9 +764,10 @@ export function TiyinMainApp({
                     activeCardIndex={activeCardIndex}
                     transactions={transactions}
                     analytics={analytics}
+                    initialCardFilter={analyticsCardFilter}
                     visitKey={screenVisitKeys.analytics}
                     onBack={() => navigateTo('wallet')}
-                    onOpenTransactions={() => handleOpenTransactions(false)}
+                    onOpenTransactions={() => handleOpenTransactions(false, analyticsCardFilter)}
                     onAskTiyinSpending={() => handleOpenChatWithPrompt('spending')}
                   />
                 </Suspense>

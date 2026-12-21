@@ -32,6 +32,11 @@ internal interface BridgeRouteGroup {
 
 internal class HttpMethodException(message: String) : IllegalStateException(message)
 internal class HttpNotFoundException(message: String) : IllegalStateException(message)
+internal class BridgeCodedException(
+    val errorCode: String,
+    message: String,
+    val httpStatus: Int = 400,
+) : IllegalStateException(message)
 
 internal class BridgeRequestIdElement(val reqId: String) :
     kotlin.coroutines.AbstractCoroutineContextElement(Key) {
@@ -67,7 +72,7 @@ internal object BridgeJson {
         val demoMode = railMode == RailMode.DEMO
 
         val cardsArr = JSONArray()
-        snap.cards.forEach { cardsArr.put(cardToJson(it)) }
+        snap.cards.forEach { cardsArr.put(cardToJson(it, core)) }
 
         val contactsArr = JSONArray()
         snap.contacts.forEach { contactsArr.put(contactToJson(it)) }
@@ -193,8 +198,8 @@ internal object BridgeJson {
                 .put("summary_ru", proposal.questionRu)
         }
 
-    fun cardToJson(card: Card): JSONObject =
-        JSONObject()
+    fun cardToJson(card: Card, core: ArgonCoreInterface? = null): JSONObject {
+        val obj = JSONObject()
             .put("id", card.id)
             .put("pan_masked", card.panMasked)
             .put("card_last4", card.cardLast4)
@@ -202,6 +207,16 @@ internal object BridgeJson {
             .put("issuer_name", card.issuerName ?: JSONObject.NULL)
             .put("balance_tiyin", card.balanceTiyin)
             .put("is_default", card.isDefault)
+        if (core != null) {
+            val meta = runCatching { JSONObject(core.getCardMetadataJson(card.id)) }.getOrNull()
+            if (meta != null) {
+                obj.put("custom_label", if (meta.isNull("custom_label")) JSONObject.NULL else meta.optString("custom_label"))
+                obj.put("expiry_ym", if (meta.isNull("expiry_ym")) JSONObject.NULL else meta.optString("expiry_ym"))
+                obj.put("balance_source", if (meta.isNull("balance_source")) JSONObject.NULL else meta.optString("balance_source"))
+            }
+        }
+        return obj
+    }
 
     fun contactToJson(contact: ContactRecord): JSONObject =
         JSONObject()

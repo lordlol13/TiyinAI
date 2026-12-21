@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import uniffi.argon_core.ArgonCore
 import uniffi.argon_core.ArgonCoreInterface
 import uniffi.argon_core.RailMode
+import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.security.ConfirmationSigner
 import uz.tingeai.argon.security.DbKeyManager
 import uz.tingeai.argon.vision.BillOcrEngine
@@ -211,9 +212,11 @@ object EngineHolder {
         openCore = { openCore(context) },
         onFullBootstrap = { core ->
             ConfirmationSigner.ensureRegisteredWithCore(core)
-            seedFigmaDemoDataIfEmpty(core)
+            if (QaRuntimePolicy.isQaBuild()) seedFigmaDemoDataIfEmpty(core)
             val mvpPrefs = context.applicationContext.getSharedPreferences("argon_mvp_prefs", Context.MODE_PRIVATE)
-            if (!mvpPrefs.getBoolean("default_demo_rail_v1", false)) {
+            if (QaRuntimePolicy.isQaBuild()) {
+                runCatching { core.setRailMode(RailMode.DEMO) }
+            } else if (!mvpPrefs.getBoolean("default_demo_rail_v1", false)) {
                 runCatching { core.setRailMode(RailMode.DEMO) }
                 mvpPrefs.edit().putBoolean("default_demo_rail_v1", true).apply()
             }
@@ -222,7 +225,7 @@ object EngineHolder {
 
     private fun openCore(context: Context): ArgonCore {
         val appCtx = context.applicationContext
-        val dbFile = File(appCtx.filesDir, "argon_vault.db")
+        val dbFile = File(appCtx.filesDir, QaRuntimePolicy.vaultDbFileName())
         val binsJson = readAssetText(appCtx, "config/card_bins.json")
         val notifJson = readAssetText(appCtx, "config/notification_rules.json")
         val limitsJson = readAssetText(appCtx, "config/engine_limits.json")

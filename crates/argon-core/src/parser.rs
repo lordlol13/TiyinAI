@@ -25,11 +25,174 @@ pub fn verify_amount_in_text(amount_tiyin: i64, raw_text: &str) -> Result<(), Co
     }
 }
 
+const MAX_SAFE_AMOUNT_TIYIN: i64 = 100_000_000_000_000;
+
+fn parse_exact_amount_tiyin_with_mult(raw_num: &str, mult_uzs: i64) -> Option<i64> {
+    let trimmed = raw_num.trim();
+    if trimmed.is_empty()
+        || trimmed.contains(", ")
+        || trimmed.contains(". ")
+        || trimmed.contains(" ,")
+        || trimmed.contains(" .")
+    {
+        return None;
+    }
+
+    let has_space = trimmed
+        .chars()
+        .any(|c| c == ' ' || c == '\u{00a0}' || c == '\u{202f}');
+    let has_comma = trimmed.contains(',');
+    let has_dot = trimmed.contains('.');
+
+    let is_plain_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let is_grouped = |s: &str, is_sep: fn(char) -> bool| -> bool {
+        let mut groups = Vec::new();
+        let mut cur = String::new();
+        let mut saw_sep = false;
+        for ch in s.chars() {
+            if is_sep(ch) {
+                if cur.is_empty() {
+                    return false;
+                }
+                saw_sep = true;
+                groups.push(std::mem::take(&mut cur));
+            } else if ch.is_ascii_digit() {
+                cur.push(ch);
+            } else {
+                return false;
+            }
+        }
+        if cur.is_empty() || !saw_sep {
+            return false;
+        }
+        groups.push(cur);
+        groups[0].len() <= 3 && groups[1..].iter().all(|g| g.len() == 3)
+    };
+    let is_space_char = |c: char| c == ' ' || c == '\u{00a0}' || c == '\u{202f}';
+    let is_space_grouped = |s: &str| -> bool {
+        let parts: Vec<&str> = s.split(is_space_char).filter(|p| !p.is_empty()).collect();
+        parts.len() >= 2
+            && is_plain_digits(parts[0])
+            && parts[0].len() <= 3
+            && parts[1..].iter().all(|g| g.len() == 3 && is_plain_digits(g))
+    };
+
+    let (int_raw, frac_raw): (&str, &str) = if has_space {
+        if has_comma && has_dot {
+            return None;
+        }
+        let sep = if has_comma {
+            Some(',')
+        } else if has_dot {
+            Some('.')
+        } else {
+            None
+        };
+        let (int_part, frac_part) = if let Some(s) = sep {
+            let mut it = trimmed.split(s);
+            let a = it.next()?;
+            let b = it.next()?;
+            if it.next().is_some() {
+                return None;
+            }
+            if !(1..=2).contains(&b.len()) || !is_plain_digits(b) {
+                return None;
+            }
+            (a, b)
+        } else {
+            (trimmed, "")
+        };
+        if !is_space_grouped(int_part) {
+            return None;
+        }
+        (int_part, frac_part)
+    } else if has_comma && has_dot {
+        let last_comma = trimmed.rfind(',')?;
+        let last_dot = trimmed.rfind('.')?;
+        let (int_part, frac_part, ok) = if last_dot > last_comma {
+            let ip = &trimmed[..last_dot];
+            let fp = &trimmed[last_dot + 1..];
+            (ip, fp, is_grouped(ip, |c| c == ','))
+        } else {
+            let ip = &trimmed[..last_comma];
+            let fp = &trimmed[last_comma + 1..];
+            (ip, fp, is_grouped(ip, |c| c == '.'))
+        };
+        if !ok || !(1..=2).contains(&frac_part.len()) || !is_plain_digits(frac_part) {
+            return None;
+        }
+        (int_part, frac_part)
+    } else if has_comma {
+        if trimmed.matches(',').count() > 1 {
+            if !is_grouped(trimmed, |c| c == ',') {
+                return None;
+            }
+            (trimmed, "")
+        } else {
+            let (left, right) = trimmed.split_once(',')?;
+            if !is_plain_digits(left) || !is_plain_digits(right) {
+                return None;
+            }
+            if (1..=2).contains(&right.len()) {
+                (left, right)
+            } else if right.len() == 3 && left.len() <= 3 {
+                (trimmed, "")
+            } else {
+                return None;
+            }
+        }
+    } else if has_dot {
+        if trimmed.matches('.').count() > 1 {
+            if !is_grouped(trimmed, |c| c == '.') {
+                return None;
+            }
+            (trimmed, "")
+        } else {
+            let (left, right) = trimmed.split_once('.')?;
+            if !is_plain_digits(left) || !is_plain_digits(right) {
+                return None;
+            }
+            if (1..=2).contains(&right.len()) {
+                (left, right)
+            } else if right.len() == 3 && left.len() <= 3 {
+                (trimmed, "")
+            } else {
+                return None;
+            }
+        }
+    } else {
+        if !is_plain_digits(trimmed) {
+            return None;
+        }
+        (trimmed, "")
+    };
+
+    let int_digits: String = int_raw
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    let whole_uzs: i64 = int_digits.parse().ok()?;
+    let mult_tiyin = mult_uzs.checked_mul(100)?;
+    let whole_tiyin = whole_uzs.checked_mul(mult_tiyin)?;
+    let frac_tiyin: i64 = match frac_raw.len() {
+        0 => 0,
+        1 => (frac_raw.as_bytes()[0] - b'0') as i64 * mult_uzs.checked_mul(10)?,
+        2 => frac_raw.parse::<i64>().ok()?.checked_mul(mult_uzs)?,
+        _ => return None,
+    };
+    let total = whole_tiyin.checked_add(frac_tiyin)?;
+    if total > 0 && total <= MAX_SAFE_AMOUNT_TIYIN {
+        Some(total)
+    } else {
+        None
+    }
+}
+
 pub fn extract_all_uzs_amounts_as_tiyin(raw_text: &str) -> Vec<i64> {
     static NUM_RE: OnceLock<Regex> = OnceLock::new();
     let num_re = NUM_RE.get_or_init(|| {
         Regex::new(
-            r"(?i)(\d+(?:[ \u{00a0}]\d{3})*(?:[.,]\d+)?)\s*(тыс(?:яч[аиу]?)?|тыщ[аиу]?|ming\b|минг\b|[кk]\b|млн|миллион(?:а|ов)?|million\b|mln\b|лям(?:а|ов)?|[мm]\b)?",
+            r"(?i)(\d+(?:(?:[ \u{00a0}\u{202f}]+\d+)|(?:[.,]\d+))*)\s*(тыс(?:яч[аиу]?)?|тыщ[аиу]?|ming\b|минг\b|[кk]\b|млн|миллион(?:а|ов)?|million\b|mln\b|лям(?:а|ов)?|[мm]\b)?",
         )
         .expect("valid numeric amount regex")
     });
@@ -41,36 +204,33 @@ pub fn extract_all_uzs_amounts_as_tiyin(raw_text: &str) -> Vec<i64> {
     }
 
     for cap in num_re.captures_iter(&lower) {
-        let raw_num = cap[1].replace([' ', '\u{00a0}'], "").replace(',', ".");
-        if let Ok(val) = raw_num.parse::<f64>() {
-            let mult = match cap.get(2).map(|m| m.as_str()) {
-                Some(m)
-                    if m.starts_with("тыс")
-                        || m.starts_with("тыщ")
-                        || m == "к"
-                        || m == "k"
-                        || m == "ming"
-                        || m == "минг" =>
-                {
-                    1_000.0
-                }
-                Some(m)
-                    if m.starts_with("млн")
-                        || m.starts_with("миллион")
-                        || m.starts_with("лям")
-                        || m == "м"
-                        || m == "m"
-                        || m == "mln"
-                        || m == "million" =>
-                {
-                    1_000_000.0
-                }
-                _ => 1.0,
-            };
-            let tiyin_f = (val * mult * 100.0).round();
-            if tiyin_f.is_finite() && tiyin_f > 0.0 && tiyin_f <= 1_000_000_000_000_000.0 {
-                results.push(tiyin_f as i64);
+        let raw_num = &cap[1];
+        let mult_uzs: i64 = match cap.get(2).map(|m| m.as_str()) {
+            Some(m)
+                if m.starts_with("тыс")
+                    || m.starts_with("тыщ")
+                    || m == "к"
+                    || m == "k"
+                    || m == "ming"
+                    || m == "минг" =>
+            {
+                1_000
             }
+            Some(m)
+                if m.starts_with("млн")
+                    || m.starts_with("миллион")
+                    || m.starts_with("лям")
+                    || m == "м"
+                    || m == "m"
+                    || m == "mln"
+                    || m == "million" =>
+            {
+                1_000_000
+            }
+            _ => 1,
+        };
+        if let Some(tiyin) = parse_exact_amount_tiyin_with_mult(raw_num, mult_uzs) {
+            results.push(tiyin);
         }
     }
 
@@ -678,5 +838,71 @@ mod tests {
             )
             .unwrap();
         assert!(!stored_body.contains("4912 3456"));
+    }
+
+    #[test]
+    fn reproduction_card_suffix_and_decimal_tiyin_parsing_and_dedup() {
+        let cfg = AppConfigs::from_json_strs(
+            include_str!("../../../config/card_bins.json"),
+            include_str!("../../../config/notification_rules.json"),
+            include_str!("../../../config/engine_limits.json"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            extract_all_uzs_amounts_as_tiyin("24 737.00"),
+            vec![2_473_700]
+        );
+        assert_eq!(
+            extract_all_uzs_amounts_as_tiyin("24 737.50"),
+            vec![2_473_750]
+        );
+        assert_eq!(
+            extract_all_uzs_amounts_as_tiyin("24,737.25"),
+            vec![2_473_725]
+        );
+        assert_eq!(
+            extract_all_uzs_amounts_as_tiyin("1\u{00a0}250\u{00a0}000,50"),
+            vec![125_000_050]
+        );
+        assert!(extract_all_uzs_amounts_as_tiyin("99999999999999999999").is_empty());
+        assert!(extract_all_uzs_amounts_as_tiyin("12,34.56.78").is_empty());
+        assert!(extract_all_uzs_amounts_as_tiyin("0.00").is_empty());
+
+        let db =
+            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        let text = "Pokupka: Karta *4242, 24 737.00 UZS, KORZINKA TEST, ostatok 1 500 000 UZS";
+        let first = ingest_notification(
+            db.conn(),
+            &cfg.notifications,
+            cfg.limits.dedup_window_secs,
+            "com.miui.mms",
+            text,
+            1_735_000_000,
+        )
+        .unwrap();
+        match first {
+            IngestOutcome::RecordedExpense { amount_tiyin, .. } => {
+                assert_eq!(amount_tiyin, 2_473_700);
+            }
+            other => panic!("Expected RecordedExpense(2_473_700), got {other:?}"),
+        }
+
+        let dup = ingest_notification(
+            db.conn(),
+            &cfg.notifications,
+            cfg.limits.dedup_window_secs,
+            "com.miui.mms",
+            text,
+            1_735_000_000,
+        )
+        .unwrap();
+        assert!(matches!(dup, IngestOutcome::DuplicateIgnored));
+
+        let tx_count: i64 = db
+            .conn()
+            .query_row("SELECT count(*) FROM transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(tx_count, 1);
     }
 }

@@ -31,7 +31,7 @@ import {
 } from '../../types/mainApp';
 import { RealBankCardThumb, RealTiyinCoinImg } from './BankCardArtwork';
 import { HoldToConfirmButton } from './HoldToConfirmButton';
-import { t } from '../../i18n/index.ts';
+import { getLocale, t } from '../../i18n/index.ts';
 
 export type ChatQuickTrigger = 'daycare' | 'goals' | 'spending' | 'voice_papa' | null;
 
@@ -115,13 +115,11 @@ type ChatMessage =
     };
 
 const QUICK_PROMPTS = [
-  { id: 'send_papa', labelKey: 'chat.quick.sendPapa' as const, raw: 'Скинь 50000 сум папе' },
-  { id: 'spend_month', labelKey: 'chat.quick.spendMonth' as const, raw: 'Сколько я потратил за месяц?' },
-  {
-    id: 'schedule_bill',
-    labelKey: 'chat.quick.scheduleBill' as const,
-    raw: 'Напомни платить за интернет 150000 сум 15 числа',
-  },
+  { id: 'spend_month', labelKey: 'chat.quick.spendMonth' as const, rawRu: 'Сколько я потратил за месяц?', rawUz: 'Bu oy qancha sarfladim?' },
+  { id: 'most_used_card', labelKey: 'chat.quick.mostUsedCard' as const, rawRu: 'Какой картой я пользовался чаще всего?', rawUz: "Qaysi kartadan eng ko'p foydalandim?" },
+  { id: 'largest_expense', labelKey: 'chat.quick.largestExpense' as const, rawRu: 'Какая была самая крупная трата?', rawUz: 'Eng katta xarajat qaysi edi?' },
+  { id: 'compare_month', labelKey: 'chat.quick.compareMonth' as const, rawRu: 'Сравни траты с прошлым месяцем', rawUz: "Xarajatlarni o'tgan oy bilan taqqosla" },
+  { id: 'upcoming_bills', labelKey: 'chat.quick.upcomingBills' as const, rawRu: 'Какие платежи предстоят?', rawUz: "Yaqinlashayotgan to'lovlar qaysilar?" },
 ] as const;
 
 interface SpeechRecInstance {
@@ -246,7 +244,10 @@ export function MainTiyinChatScreen({
 
   const seqRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
   const speechRecRef = useRef<SpeechRecInstance | null>(null);
+  const messagesRef = useRef<ChatMessage[]>(messages);
+  messagesRef.current = messages;
 
   const nextId = () => `msg-${++seqRef.current}`;
 
@@ -289,9 +290,19 @@ export function MainTiyinChatScreen({
       setIsThinking(true);
 
       try {
+        const activeLocale = getLocale();
+        const history = messagesRef.current
+          .filter((m): m is Extract<typeof m, { text: string }> => 'text' in m && typeof m.text === 'string' && !('isError' in m && m.isError))
+          .slice(-6)
+          .map((m) => ({
+            role: (m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+            content: m.text,
+          }));
         const res = await sendCommandApi({
           source_card_id: activeCard.id,
           command_ru: trimmed,
+          locale: activeLocale,
+          history,
         });
         setIsThinking(false);
 
@@ -303,7 +314,10 @@ export function MainTiyinChatScreen({
               id: nextId(),
               role: 'assistant',
               kind: 'pending_payment',
-              introText: res.summary_ru,
+              introText: t('chat.pendingPayment.intro', {
+                amount: formatUzs(tiyinToUzs(pendingTx.amount_tiyin)),
+                recipient: pendingTx.recipient_display,
+              }),
               pendingTx,
               status: 'pending',
             },
@@ -318,7 +332,9 @@ export function MainTiyinChatScreen({
               id: nextId(),
               role: 'assistant',
               kind: 'disambiguation',
-              introText: res.summary_ru,
+              introText: res.alias
+                ? t('chat.disambiguation.prompt', { alias: res.alias })
+                : res.summary_ru,
               amountTiyin: res.amount_tiyin ?? 0,
               candidates: res.candidates ?? [],
               sourceCardId: activeCard.id,
@@ -350,7 +366,10 @@ export function MainTiyinChatScreen({
               id: nextId(),
               role: 'assistant',
               kind: 'bill_schedule',
-              introText: res.summary_ru,
+              introText: t('chat.billSchedule.intro', {
+                title: billCtx.title,
+                day: billCtx.due_day_of_month,
+              }),
               billCtx,
               status: 'pending',
             },
@@ -358,10 +377,58 @@ export function MainTiyinChatScreen({
           return;
         }
 
-        const badge =
-          res.kind === 'SPEND_REPORT' && typeof res.total_amount_tiyin === 'number'
-            ? formatUzs(tiyinToUzs(res.total_amount_tiyin))
-            : undefined;
+        const isSpendReport = res.kind === 'SPEND_REPORT' && typeof res.total_amount_tiyin === 'number';
+        const formattedAmount = isSpendReport
+          ? formatUzs(tiyinToUzs(res.total_amount_tiyin!))
+          : undefined;
+        const localizedSpendText = isSpendReport
+          ? (() => {
+              const rawCat = (res.category ?? '').trim();
+              const upper = rawCat.toUpperCase();
+              if (upper === 'BALANCE') {
+                return t('chat.spend.balance', { amount: formattedAmount! });
+              }
+              if (!upper || upper === 'ALL') {
+                return t('chat.spend.allMonth', { amount: formattedAmount! });
+              }
+              const catMap: Record<string, Parameters<typeof t>[0]> = {
+                GROCERIES: 'spend.cat.groceries',
+                FOOD: 'spend.cat.dining',
+                DINING: 'spend.cat.dining',
+                TRANSPORT: 'spend.cat.transport',
+                TAXI: 'spend.cat.transport',
+                TELECOM: 'spend.cat.telecom',
+                INTERNET: 'spend.cat.telecom',
+                TRANSFERS: 'spend.cat.transfers',
+                TRANSFER: 'spend.cat.transfers',
+                BILLS: 'chat.spend.cat.bills',
+                UTILITIES: 'chat.spend.cat.bills',
+                RENT: 'chat.spend.cat.bills',
+                EDUCATION: 'chat.spend.cat.education',
+                HEALTH: 'chat.spend.cat.health',
+                SHOPPING: 'chat.spend.cat.shopping',
+                ENTERTAINMENT: 'chat.spend.cat.entertainment',
+                OTHER: 'chat.spend.cat.other',
+              };
+              const catKey = catMap[upper];
+              const categoryLabel = catKey ? t(catKey) : rawCat;
+              return t('chat.spend.categoryMonth', {
+                category: categoryLabel,
+                amount: formattedAmount!,
+              });
+            })()
+          : res.kind === 'NEEDS_CLARIFICATION' && res.reason
+            ? (() => {
+                const reasonMap: Record<string, Parameters<typeof t>[0]> = {
+                  MISSING_PARAMETER: 'chat.clarify.missingParameter',
+                  AMBIGUOUS: 'chat.clarify.ambiguous',
+                  POLICY_BLOCKED: 'chat.clarify.policyBlocked',
+                  UNCLEAR_INTENT: 'chat.clarify.unclear',
+                };
+                const key = reasonMap[res.reason.toUpperCase()];
+                return key ? t(key) : res.summary_ru;
+              })()
+            : res.summary_ru;
 
         setMessages((prev) => [
           ...prev,
@@ -369,8 +436,8 @@ export function MainTiyinChatScreen({
             id: nextId(),
             role: 'assistant',
             kind: 'text',
-            text: res.summary_ru,
-            badge,
+            text: localizedSpendText,
+            badge: formattedAmount,
           },
         ]);
       } catch (err) {
@@ -397,9 +464,25 @@ export function MainTiyinChatScreen({
       setUsedChips((prev) => (prev.includes('send_papa') ? prev : [...prev, 'send_papa']));
       void dispatchCommand('Скинь 50000 сум папе');
     } else if (initialTrigger === 'daycare') {
-      void dispatchCommand('Оплати детский сад 1200000 сум');
+      void dispatchCommand(
+        getLocale() === 'uz'
+          ? "Yaqinlashayotgan to'lovlar qaysilar?"
+          : 'Какие платежи предстоят?',
+      );
     } else if (initialTrigger === 'goals') {
-      void dispatchCommand('Напомни платить за интернет 150000 сум 15 числа');
+      setShowClearPill(false);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: nextId(),
+          role: 'assistant',
+          kind: 'text',
+          text: t('chat.autopay.prompt'),
+        },
+      ]);
+      window.requestAnimationFrame(() => {
+        composerInputRef.current?.focus();
+      });
     } else if (initialTrigger === 'spending') {
       void dispatchCommand('Сколько я потратил за месяц?');
     }
@@ -569,7 +652,7 @@ export function MainTiyinChatScreen({
 
     try {
       const rec = new Ctor();
-      rec.lang = 'ru-RU';
+      rec.lang = getLocale() === 'uz' ? 'uz-UZ' : 'ru-RU';
       rec.interimResults = false;
       rec.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript?.trim();
@@ -1383,7 +1466,7 @@ export function MainTiyinChatScreen({
               tabIndex={isUsed ? -1 : 0}
               onClick={() => {
                 setUsedChips((prev) => (prev.includes(chip.id) ? prev : [...prev, chip.id]));
-                void dispatchCommand(chip.raw);
+                void dispatchCommand(getLocale() === 'uz' ? chip.rawUz : chip.rawRu);
               }}
               className={`shrink-0 overflow-hidden whitespace-nowrap rounded-full text-[11.5px] font-medium transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isUsed
@@ -1421,6 +1504,7 @@ export function MainTiyinChatScreen({
           )}
 
           <input
+            ref={composerInputRef}
             type="text"
             data-testid="chat-composer-input"
             value={inputText}

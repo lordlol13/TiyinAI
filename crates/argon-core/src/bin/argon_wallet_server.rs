@@ -514,10 +514,25 @@ struct AddCardRequest {
     raw_pan: String,
     initial_balance_tiyin: Option<i64>,
     is_default: Option<bool>,
+    #[serde(default)]
+    expiry_ym: Option<String>,
+    #[serde(default)]
+    custom_label: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct DeleteCardRequest {
+    card_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RenameCardRequest {
+    card_id: String,
+    custom_label: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RefreshCardRequest {
     card_id: String,
 }
 
@@ -781,6 +796,8 @@ fn is_known_api_route(path: &str) -> bool {
             | "/api/select-card"
             | "/api/cards"
             | "/api/cards/delete"
+            | "/api/cards/rename"
+            | "/api/cards/refresh"
             | "/api/topup"
             | "/api/contacts"
             | "/api/analytics"
@@ -962,20 +979,42 @@ fn handle_request(
                         req.is_default.unwrap_or(false),
                         now_ts,
                     ) {
-                        Ok(card) => match build_wallet_state(core) {
-                            Ok(state) => respond_json(
-                                request,
-                                200,
-                                allowed_origin,
-                                &json!({
-                                    "card": card,
-                                    "state": state
-                                }),
-                            ),
-                            Err(e) => {
-                                respond_json(request, 500, allowed_origin, &json!({ "error": e }))
+                        Ok(card) => {
+                            let balance_source = if initial_balance_tiyin > 0 {
+                                "LOCAL_MANUAL"
+                            } else {
+                                "UNAVAILABLE"
+                            };
+                            let _ = core.set_card_metadata(
+                                card.id.clone(),
+                                req.custom_label,
+                                req.expiry_ym,
+                                Some(balance_source.to_string()),
+                            );
+                            match build_wallet_state(core) {
+                                Ok(state) => respond_json(
+                                    request,
+                                    200,
+                                    allowed_origin,
+                                    &json!({
+                                        "card": card,
+                                        "state": state
+                                    }),
+                                ),
+                                Err(e) => {
+                                    respond_json(request, 500, allowed_origin, &json!({ "error": e }))
+                                }
                             }
-                        },
+                        }
+                        Err(argon_core::error::CoreError::DuplicateCard) => respond_json(
+                            request,
+                            409,
+                            allowed_origin,
+                            &json!({
+                                "error_code": "DUPLICATE_CARD",
+                                "error": argon_core::error::CoreError::DuplicateCard.to_string()
+                            }),
+                        ),
                         Err(e) => respond_json(
                             request,
                             400,
@@ -1023,6 +1062,67 @@ fn handle_request(
                     allowed_origin,
                     &json!({ "error": e.to_string() }),
                 ),
+            }
+        }
+        ("POST", "/api/cards/rename") => {
+            let parsed: Result<RenameCardRequest, _> = serde_json::from_str(body_str);
+            match parsed {
+                Ok(req) => match core.rename_user_card(req.card_id, req.custom_label) {
+                    Ok(card) => match build_wallet_state(core) {
+                        Ok(state) => respond_json(
+                            request,
+                            200,
+                            allowed_origin,
+                            &json!({ "ok": true, "card": card, "state": state }),
+                        ),
+                        Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
+                    },
+                    Err(e) => respond_json(request, 400, allowed_origin, &json!({ "error": e.to_string() })),
+                },
+                Err(e) => respond_json(request, 400, allowed_origin, &json!({ "error": e.to_string() })),
+            }
+        }
+        ("POST", "/api/cards/refresh") => {
+            let parsed: Result<RefreshCardRequest, _> = serde_json::from_str(body_str);
+            match parsed {
+                Ok(req) => {
+                    let cards = core.list_user_cards().unwrap_or_default();
+                    match cards.into_iter().find(|c| c.id == req.card_id) {
+                        Some(card) => {
+                            let meta: serde_json::Value = core
+                                .get_card_metadata_json(card.id.clone())
+                                .ok()
+                                .and_then(|s| serde_json::from_str(&s).ok())
+                                .unwrap_or_else(|| json!({}));
+                            let balance_source = meta
+                                .get("balance_source")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(if card.balance_tiyin > 0 { "LOCAL_MANUAL" } else { "UNAVAILABLE" });
+                            match build_wallet_state(core) {
+                                Ok(state) => respond_json(
+                                    request,
+                                    200,
+                                    allowed_origin,
+                                    &json!({
+                                        "ok": true,
+                                        "card": card,
+                                        "balance_source": balance_source,
+                                        "live_bank_sync_available": false,
+                                        "state": state
+                                    }),
+                                ),
+                                Err(e) => respond_json(request, 500, allowed_origin, &json!({ "error": e })),
+                            }
+                        }
+                        None => respond_json(
+                            request,
+                            404,
+                            allowed_origin,
+                            &json!({ "error_code": "CARD_NOT_FOUND", "error": "Карта не найдена" }),
+                        ),
+                    }
+                }
+                Err(e) => respond_json(request, 400, allowed_origin, &json!({ "error": e.to_string() })),
             }
         }
         ("POST", "/api/topup") => {
@@ -2318,7 +2418,31 @@ fn handle_request(
                 .ok()
                 .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_string))
                 .unwrap_or_else(|| "Pokupka: Karta *4911, 24 500.00 UZS, KORZINKA TEST".to_string());
-            let accepted = core.ingest_shared_text(raw_text, now_ts).is_ok();
+            let dry_run_outcome = ArgonCore::new(
+                ":memory:".to_string(),
+                b"0123456789abcdef0123456789abcdef".to_vec(),
+                include_str!("../../../../config/card_bins.json").to_string(),
+                include_str!("../../../../config/notification_rules.json").to_string(),
+                include_str!("../../../../config/engine_limits.json").to_string(),
+            )
+            .and_then(|sandbox| sandbox.ingest_shared_text(raw_text, now_ts));
+            let (accepted, direction, outcome_code, parsed_amount_tiyin) = match dry_run_outcome {
+                Ok(argon_core::types::IngestOutcome::RecordedExpense { amount_tiyin, .. }) => (
+                    true,
+                    serde_json::Value::from("OUTFLOW"),
+                    "PARSER_TEST_OUTFLOW",
+                    serde_json::Value::from(amount_tiyin),
+                ),
+                Ok(argon_core::types::IngestOutcome::DetectedIncomingBill {
+                    amount_tiyin, ..
+                }) => (
+                    true,
+                    serde_json::Value::from("OUTFLOW"),
+                    "PARSER_TEST_OUTFLOW",
+                    serde_json::Value::from(amount_tiyin),
+                ),
+                _ => (false, serde_json::Value::Null, "PARSER_TEST_FILTERED", serde_json::Value::Null),
+            };
             let state = build_wallet_state(core)
                 .ok()
                 .and_then(|s| serde_json::to_value(s).ok())
@@ -2329,7 +2453,16 @@ fn handle_request(
                 allowed_origin,
                 &json!({
                     "ok": accepted,
-                    "summary_ru": "Тестовое уведомление обработано на десктопе",
+                    "dry_run": true,
+                    "persisted": false,
+                    "direction": direction,
+                    "outcome_code": outcome_code,
+                    "parsed_amount_tiyin": parsed_amount_tiyin,
+                    "summary_ru": if accepted {
+                        "Проверка парсера выполнена в изоляции — история и аналитика не изменены"
+                    } else {
+                        "Сообщение отфильтровано (проверьте сумму UZS и формат)"
+                    },
                     "permissions": {
                         "is_native_android": false,
                         "notification_access_granted": false,

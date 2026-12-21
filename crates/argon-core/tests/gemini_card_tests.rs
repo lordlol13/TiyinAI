@@ -1,6 +1,7 @@
 use argon_core::card::{
-    add_user_card, delete_user_card, get_total_balance_tiyin, inspect_card_input, list_user_cards,
-    mask_balance_in_text, mask_pan_in_text, set_default_card, validate_luhn,
+    add_user_card, delete_user_card, get_card_metadata_json, get_total_balance_tiyin,
+    inspect_card_input, list_user_cards, mask_balance_in_text, mask_pan_in_text,
+    rename_user_card, set_card_metadata, set_default_card, validate_luhn,
 };
 use argon_core::config::AppConfigs;
 use argon_core::error::CoreError;
@@ -55,22 +56,63 @@ fn inspect_card_input_detects_all_uzbek_and_global_networks() {
 
     let mc = inspect_card_input("5440 8163 0948 2714", &cfg.bins);
     assert_eq!(mc.network, CardNetwork::Mastercard);
+    assert_eq!(mc.issuer_name.as_deref(), Some("Asakabank"));
+
+    let mc_2_series = inspect_card_input("2221 0000 0000 0009", &cfg.bins);
+    assert_eq!(mc_2_series.network, CardNetwork::Mastercard);
+    assert_eq!(mc_2_series.issuer_name, None);
+
+    let unionpay = inspect_card_input("6221 2600 0000 0000", &cfg.bins);
+    assert_eq!(unionpay.network, CardNetwork::UnionPay);
+
+    let unionpay_overlap = inspect_card_input("6262 0000 0000 0000", &cfg.bins);
+    assert_eq!(unionpay_overlap.network, CardNetwork::Uzcard);
 }
 
 #[test]
 fn inspect_card_input_maps_all_bins_from_card_bins_json() {
     let cfg = load_test_configs();
     let cases = [
-        ("8600490000000001", "Uzum Bank (TEST_DATA)"),
-        ("9860350000000001", "Uzum Bank (TEST_DATA)"),
-        ("4187800000004911", "Uzum Bank (TEST_DATA)"),
-        ("8600120000000001", "Kapitalbank (TEST_DATA)"),
-        ("4062280000000001", "Kapitalbank (TEST_DATA)"),
-        ("4242424242424242", "Monix (TEST_DATA)"),
-        ("4790120000000001", "TBC Bank (TEST_DATA)"),
-        ("9860180000000001", "TBC Bank (TEST_DATA)"),
-        ("4400770000000001", "Tez Bank (TEST_DATA)"),
-        ("9860010000000001", "Ipak Yo'li Bank (TEST_DATA)"),
+        ("8600490000000001", "Kapitalbank"),
+        ("5614682200000001", "Kapitalbank"),
+        ("9860100000000001", "Kapitalbank"),
+        ("8600120000000001", "Hamkorbank"),
+        ("5614681800000001", "Hamkorbank"),
+        ("9860160000000001", "Hamkorbank"),
+        ("8600020000000001", "NBU"),
+        ("5614681400000001", "NBU"),
+        ("9860120000000001", "NBU"),
+        ("8600140000000001", "Ipak Yo'li Banki"),
+        ("5614682100000001", "Ipak Yo'li Banki"),
+        ("9860170000000001", "Ipak Yo'li Banki"),
+        ("8600040000000001", "Agrobank"),
+        ("5614680100000001", "Agrobank"),
+        ("9860030000000001", "Agrobank"),
+        ("8600130000000001", "Asakabank"),
+        ("5614683000000001", "Asakabank"),
+        ("9860040000000001", "Asakabank"),
+        ("5440810000000001", "Asakabank"),
+        ("8600310000000001", "Aloqabank"),
+        ("5614688700000001", "Aloqabank"),
+        ("9860190000000001", "Aloqabank"),
+        ("8600330000000001", "Ipoteka-bank"),
+        ("5614681200000001", "Ipoteka-bank"),
+        ("9860010000000001", "Ipoteka-bank"),
+        ("8600530000000001", "InfinBANK"),
+        ("5614683100000001", "InfinBANK"),
+        ("9860260000000001", "InfinBANK"),
+        ("8600570000000001", "Orient Finans Bank"),
+        ("5614682900000001", "Orient Finans Bank"),
+        ("9860270000000001", "Orient Finans Bank"),
+        ("9860350000000001", "TBC Bank Uzbekistan"),
+        ("8600620000000001", "TBC Bank Uzbekistan"),
+        ("5614683400000001", "TBC Bank Uzbekistan"),
+        ("9860600000000001", "ANORBANK"),
+        ("8600630000000001", "ANORBANK"),
+        ("5614683500000001", "ANORBANK"),
+        ("9860360000000001", "Uzum Bank"),
+        ("5614683600000001", "Uzum Bank"),
+        ("5262090000000001", "AVO Bank"),
     ];
     for (pan, expected_issuer) in cases {
         let res = inspect_card_input(pan, &cfg.bins);
@@ -136,9 +178,35 @@ fn add_user_card_stores_masked_pan_and_sets_first_card_default() {
     assert_eq!(card.card_last4, "4911");
     assert_eq!(card.pan_masked, "4187 **** **** 4911");
     assert_eq!(card.network, CardNetwork::Visa);
-    assert_eq!(card.issuer_name.as_deref(), Some("Uzum Bank (TEST_DATA)"));
+    assert_eq!(card.issuer_name, None);
     assert_eq!(card.balance_tiyin, 50_000_000);
     assert!(card.is_default);
+
+    let dup = add_user_card(
+        storage.conn(),
+        &cfg.bins,
+        "4187-8000-0000-4911",
+        10_000_000,
+        false,
+        1_735_000_001,
+    );
+    assert!(matches!(dup, Err(CoreError::DuplicateCard)));
+
+    rename_user_card(storage.conn(), &card.id, "Основная Visa").expect("rename");
+    set_card_metadata(
+        storage.conn(),
+        &card.id,
+        None,
+        Some("12/28"),
+        Some("LOCAL_MANUAL"),
+    )
+    .expect("meta");
+    let meta: serde_json::Value =
+        serde_json::from_str(&get_card_metadata_json(storage.conn(), &card.id).expect("get meta"))
+            .expect("json");
+    assert_eq!(meta["custom_label"], "Основная Visa");
+    assert_eq!(meta["expiry_ym"], "12/28");
+    assert_eq!(meta["balance_source"], "LOCAL_MANUAL");
 }
 
 #[test]

@@ -711,3 +711,43 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
 
     cleanup_db(&db_path);
 }
+
+#[test]
+fn monthly_spend_summary_localizes_internal_all_and_category_codes() {
+    let core = open_core(":memory:");
+    let now_ts = 1_735_000_000i64;
+    let card = core
+        .add_user_card("4187 8000 0000 4911".to_string(), 50_000_000, true, now_ts)
+        .unwrap();
+
+    let proposal = core
+        .propose_command_ru(
+            card.id,
+            "Сколько я потратил за месяц?".to_string(),
+            TxOrigin::Text,
+            now_ts + 1,
+        )
+        .unwrap();
+    match proposal {
+        CommandProposal::SpendSummary {
+            category,
+            summary_ru,
+            ..
+        } => {
+            assert_eq!(category, "ALL");
+            assert!(
+                !summary_ru.contains("ALL"),
+                "Spend summary leaked internal ALL code: {summary_ru}"
+            );
+            assert!(
+                summary_ru.starts_with("Все расходы за этот месяц:"),
+                "Unexpected summary text: {summary_ru}"
+            );
+        }
+        other => panic!("Expected SpendSummary, got {other:?}"),
+    }
+
+    let groceries = argon_core::ai_engine::format_spend_summary_ru("GROCERIES", 2_500_000);
+    assert!(groceries.contains("Продукты"));
+    assert!(!groceries.contains("GROCERIES"));
+}

@@ -131,6 +131,11 @@ class SmartHandoffRobolectricTests {
         )
 
         val result = PaymentHandoffLauncher.executeSmartHandoff(app, request, showToast = false)
+        if (BuildConfig.QA_DISABLE_BANK_HANDOFF) {
+            assertTrue("QA build must block real bank handoffs, got $result", result is SmartHandoffResult.Failed)
+            assertEquals(null, shadowOf(app).nextStartedActivity)
+            return
+        }
         assertTrue("Expected LaunchedBankApp, got $result", result is SmartHandoffResult.LaunchedBankApp)
         val launched = result as SmartHandoffResult.LaunchedBankApp
         assertEquals("Карта скопирована · 500 000 UZS · Открываю Payme", launched.confirmationMessage)
@@ -170,6 +175,11 @@ class SmartHandoffRobolectricTests {
             packageName = "uz.avo.app"
         )
         val avoRes = PaymentHandoffLauncher.executeSmartHandoff(app, avoReq, showToast = false)
+        if (BuildConfig.QA_DISABLE_BANK_HANDOFF) {
+            assertTrue("QA build must block real bank handoffs, got $avoRes", avoRes is SmartHandoffResult.Failed)
+            assertEquals(null, shadowOf(app).nextStartedActivity)
+            return
+        }
         assertTrue(avoRes is SmartHandoffResult.LaunchedBankApp)
         val avoLaunched = avoRes as SmartHandoffResult.LaunchedBankApp
         assertFalse(avoLaunched.usedDeepLink)

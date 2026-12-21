@@ -1,5 +1,6 @@
 import type { PaymentNetworkId, ProgressiveBankId } from '../utils/blankCardTextures.ts';
 import type { MerchantBrandId } from '../components/main/BrandIcons.tsx';
+import { t, type TranslationKey } from '../i18n/index.ts';
 import {
   MAIN_BANK_THEMES,
   type TransferRecipient,
@@ -7,7 +8,7 @@ import {
   type WalletTransaction,
 } from '../types/mainApp.ts';
 
-export type ArgonCardNetwork = 'Uzcard' | 'Humo' | 'Visa' | 'Mastercard' | 'Unknown';
+export type ArgonCardNetwork = 'Uzcard' | 'Humo' | 'Visa' | 'Mastercard' | 'UnionPay' | 'Unknown';
 
 export interface ArgonCard {
   id: string;
@@ -17,6 +18,9 @@ export interface ArgonCard {
   issuer_name: string | null;
   balance_tiyin: number;
   is_default: boolean;
+  custom_label?: string | null;
+  expiry_ym?: string | null;
+  balance_source?: 'LOCAL_MANUAL' | 'NOTIFICATION_DERIVED' | 'QA_SIMULATED' | 'UNAVAILABLE' | string | null;
 }
 
 export interface ArgonContact {
@@ -126,6 +130,8 @@ export interface ArgonNativeScanResult {
   raw_qr?: string | null;
   merchant?: string | null;
   amount_tiyin?: number | null;
+  currency?: string | null;
+  receipt_date?: string | null;
   card_pan?: string | null;
   provider_hint?: string | null;
   raw_text?: string | null;
@@ -154,6 +160,7 @@ export interface ArgonSystemPermissions {
   oem_vendor: string;
   capture_all_apps: boolean;
   pin_set?: boolean;
+  demo_skipped?: boolean;
   recent_notifications: ArgonCapturedNotification[];
 }
 
@@ -214,6 +221,7 @@ export interface ArgonCommandResponse {
     | 'BILL_SCHEDULE'
     | 'AI_REPLY'
     | 'NEEDS_CLARIFICATION';
+  reason?: string;
   summary_ru: string;
   pending_tx?: ArgonPendingTx;
   category?: string;
@@ -299,6 +307,8 @@ export function mapArgonNetwork(network: ArgonCardNetwork): PaymentNetworkId {
       return 'visa';
     case 'Mastercard':
       return 'mastercard';
+    case 'UnionPay':
+      return 'unionpay';
     case 'Humo':
       return 'humo';
     case 'Uzcard':
@@ -315,7 +325,18 @@ export function mapArgonBankId(
   const lower = (issuerName ?? '').toLowerCase();
   if (lower.includes('uzum')) return 'uzum';
   if (lower.includes('monix')) return 'monix';
-  if (lower.includes('avo') || lower.includes('kapital')) return 'avo';
+  if (lower.includes('avo')) return 'avo';
+  if (lower.includes('kapital')) return 'kapitalbank';
+  if (lower.includes('hamkor')) return 'hamkorbank';
+  if (lower.includes('nbu') || lower.includes('milliy')) return 'nbu';
+  if (lower.includes('ipak')) return 'ipakyuli';
+  if (lower.includes('agro')) return 'agrobank';
+  if (lower.includes('asaka')) return 'asakabank';
+  if (lower.includes('aloqa')) return 'aloqabank';
+  if (lower.includes('ipoteka')) return 'ipoteka';
+  if (lower.includes('infin')) return 'infinbank';
+  if (lower.includes('orient') || lower.includes('ofb')) return 'ofb';
+  if (lower.includes('anor')) return 'anorbank';
   if (lower.includes('tez')) return 'tez';
   if (lower.includes('tbc')) return 'tbc';
   if (lower.includes('humo')) return 'humo';
@@ -323,8 +344,9 @@ export function mapArgonBankId(
 
   if (network === 'Humo') return 'humo';
   if (network === 'Uzcard') return 'uzcard';
-  if (network === 'Mastercard') return 'avo';
-  return 'uzum';
+  if (network === 'Mastercard') return 'mastercard';
+  if (network === 'UnionPay') return 'unionpay';
+  return 'visa';
 }
 
 export function cleanIssuerLabel(
@@ -346,16 +368,33 @@ export function getInitials(name: string): string {
 export function mapArgonCardToWalletCard(card: ArgonCard): WalletCardAccount {
   const bankId = mapArgonBankId(card.issuer_name, card.network);
   const network = mapArgonNetwork(card.network);
-  const label = cleanIssuerLabel(card.issuer_name, bankId);
+  const baseLabel = cleanIssuerLabel(card.issuer_name, bankId);
+  const customLabel = typeof card.custom_label === 'string' && card.custom_label.trim().length > 0
+    ? card.custom_label.trim()
+    : undefined;
+  const label = customLabel ?? baseLabel;
+  const rawSrc = (card.balance_source ?? '').toUpperCase();
+  const balanceSource =
+    rawSrc === 'LOCAL_MANUAL' ||
+    rawSrc === 'NOTIFICATION_DERIVED' ||
+    rawSrc === 'QA_SIMULATED' ||
+    rawSrc === 'UNAVAILABLE'
+      ? rawSrc
+      : card.balance_tiyin > 0
+        ? 'LOCAL_MANUAL'
+        : 'UNAVAILABLE';
   return {
     id: card.id,
     bankId,
     network,
     label,
+    customLabel,
+    expiryYm: card.expiry_ym ?? undefined,
+    balanceSource,
     last4: card.card_last4,
     cardNumber: card.pan_masked,
     balanceUzs: tiyinToUzs(card.balance_tiyin),
-    monthlyDeltaText: `${label} · •••• ${card.card_last4}`,
+    monthlyDeltaText: `${baseLabel} · •••• ${card.card_last4}`,
     isDefault: card.is_default,
   };
 }
@@ -431,6 +470,8 @@ export function mapArgonTxToWalletTx(
 
 interface NativeAndroidBridge {
   request(reqId: string, method: string, path: string, bodyJson: string): void;
+  isLocked?: () => boolean;
+  getLockEpoch?: () => number;
   onUiReady?: () => void;
   reportUiError?: (message: string) => void;
 }
@@ -448,9 +489,84 @@ declare global {
     __tiyinNativeVoiceEvent?: (eventType: 'partial' | 'final' | 'error', text: string) => void;
     __tiyinNativeAiEvent?: (statusJson: string) => void;
     __tiyinVaultUpdated?: (payloadJson: string) => void;
+    __tiyinLockStateChanged?: (locked: boolean, epoch?: number) => void;
     __tiyinSharedText?: (payloadJson: string) => void;
     __tiyinHandleBack?: () => 'handled' | 'exit';
     __TIYIN_NATIVE_EVENT__?: (event: { type?: string; req_id?: string }) => void;
+  }
+}
+
+export class ArgonApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ArgonApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const BRIDGE_ERROR_CODE_KEYS: Record<string, TranslationKey> = {
+  APP_LOCKED: 'err.appLocked',
+  BIOMETRIC_REQUIRED: 'err.biometricRequired',
+  MIC_PERMISSION_REQUIRED: 'err.micPermissionRequired',
+  INVALID_CLOUD_URL: 'err.invalidCloudUrl',
+  INVALID_RAIL_MODE: 'err.invalidRailMode',
+  REQUIRED_FIELD_MISSING: 'err.requiredFieldMissing',
+  INVALID_AMOUNT: 'err.invalidAmount',
+  TRANSFER_ALREADY_EXECUTED: 'err.transferAlreadyExecuted',
+  TRANSFER_CLOSED: 'err.transferClosed',
+  MODEL_LOAD_FAILED: 'err.modelLoadFailed',
+  UNKNOWN_MODEL_KIND: 'err.unknownModelKind',
+  METHOD_NOT_ALLOWED: 'err.methodNotAllowed',
+  UNKNOWN_ENDPOINT: 'err.unknownEndpoint',
+  QA_BANK_HANDOFF_DISABLED: 'err.qaBankHandoffDisabled',
+  QA_TRANSFER_LIMIT_EXCEEDED: 'err.qaTransferLimitExceeded',
+};
+
+export function localizeBridgeError(
+  code: string | undefined,
+  fallbackMessage: string | undefined,
+  status: number,
+  isNative = true,
+): string {
+  if (code && BRIDGE_ERROR_CODE_KEYS[code]) {
+    return t(BRIDGE_ERROR_CODE_KEYS[code]);
+  }
+  if (status === 423) {
+    return t('err.appLocked');
+  }
+  if (fallbackMessage && fallbackMessage.trim().length > 0) {
+    return fallbackMessage;
+  }
+  return t(isNative ? 'err.coreStatus' : 'err.serverStatus', { status });
+}
+
+export function isAppLockedError(err: unknown): boolean {
+  if (err instanceof ArgonApiError) {
+    return err.code === 'APP_LOCKED' || err.status === 423;
+  }
+  return false;
+}
+
+export function isNativeAppLocked(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.__TIYIN_NATIVE__?.isLocked?.());
+  } catch {
+    return false;
+  }
+}
+
+export function getNativeLockEpoch(): number | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const val = window.__TIYIN_NATIVE__?.getLockEpoch?.();
+    return typeof val === 'number' && Number.isFinite(val) ? val : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -495,11 +611,17 @@ if (typeof window !== 'undefined') {
     }
 
     if (status < 200 || status >= 300) {
-      const errMsg =
+      const errCode =
+        parsed && typeof parsed.error_code === 'string' && parsed.error_code.trim().length > 0
+          ? parsed.error_code.trim()
+          : undefined;
+      const rawErr =
         parsed && typeof parsed.error === 'string' && parsed.error.trim().length > 0
           ? parsed.error
-          : `Ошибка ядра (${status})`;
-      entry.reject(new Error(errMsg));
+          : undefined;
+      entry.reject(
+        new ArgonApiError(localizeBridgeError(errCode, rawErr, status, true), status, errCode),
+      );
       return;
     }
     entry.resolve(parsed);
@@ -515,7 +637,7 @@ export function isNativeAndroidBridge(): boolean {
 
 export class NativeTimeoutError extends Error {
   constructor() {
-    super('Превышено время ожидания ответа ArgonCore');
+    super(t('err.coreTimeout'));
     this.name = 'NativeTimeoutError';
   }
 }
@@ -578,11 +700,19 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     body = null;
   }
   if (!resp.ok) {
-    const errMsg =
+    const errCode =
+      body && typeof body.error_code === 'string' && body.error_code.trim().length > 0
+        ? body.error_code.trim()
+        : undefined;
+    const rawErr =
       body && typeof body.error === 'string' && body.error.trim().length > 0
         ? body.error
-        : `Ошибка сервера (${resp.status})`;
-    throw new Error(errMsg);
+        : undefined;
+    throw new ArgonApiError(
+      localizeBridgeError(errCode, rawErr, resp.status, false),
+      resp.status,
+      errCode,
+    );
   }
   return body as T;
 }
@@ -605,10 +735,37 @@ export function addUserCardApi(payload: {
   raw_pan: string;
   initial_balance_tiyin?: number;
   is_default?: boolean;
+  expiry_ym?: string;
+  custom_label?: string;
 }): Promise<{ card: ArgonCard; state: ArgonWalletState }> {
   return apiRequest('/api/cards', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export function renameUserCardApi(
+  cardId: string,
+  customLabel: string,
+): Promise<{ ok: boolean; card: ArgonCard; state: ArgonWalletState }> {
+  return apiRequest('/api/cards/rename', {
+    method: 'POST',
+    body: JSON.stringify({ card_id: cardId, custom_label: customLabel }),
+  });
+}
+
+export function refreshUserCardApi(
+  cardId: string,
+): Promise<{
+  ok: boolean;
+  card: ArgonCard;
+  balance_source: string;
+  live_bank_sync_available: boolean;
+  state: ArgonWalletState;
+}> {
+  return apiRequest('/api/cards/refresh', {
+    method: 'POST',
+    body: JSON.stringify({ card_id: cardId }),
   });
 }
 
@@ -708,6 +865,8 @@ export function fetchAnalyticsApi(): Promise<ArgonAnalyticsResponse> {
 export function sendCommandApi(payload: {
   source_card_id: string;
   command_ru: string;
+  locale?: 'ru' | 'uz';
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
 }): Promise<ArgonCommandResponse> {
   return apiRequest<ArgonCommandResponse>('/api/command', {
     method: 'POST',
@@ -735,10 +894,10 @@ export function sendA2UiActionApi(payload: {
   });
 }
 
-export function startNativeVoiceApi(): Promise<{ ok: boolean; mode: string; error?: string }> {
+export function startNativeVoiceApi(locale?: 'ru' | 'uz'): Promise<{ ok: boolean; mode: string; error?: string }> {
   return apiRequest<{ ok: boolean; mode: string; error?: string }>('/api/voice/start', {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify({ locale: locale ?? 'ru' }),
   });
 }
 
@@ -878,6 +1037,14 @@ export function testNotificationIngestApi(payload?: {
   text?: string;
 }): Promise<{
   ok: boolean;
+  dry_run?: boolean;
+  persisted?: boolean;
+  direction?: 'OUTFLOW' | 'INFLOW' | null;
+  outcome_code?: string;
+  title?: string;
+  source_package?: string;
+  parsed_amount_tiyin?: number | null;
+  masked_text?: string;
   summary_ru: string;
   permissions: ArgonSystemPermissions;
   state: ArgonWalletState;

@@ -277,38 +277,42 @@ fun StartupSplashLoadingScreen(
     if (resetConfirmStep == 1) {
         AlertDialog(
             onDismissRequest = { resetConfirmStep = 0 },
-            title = { Text("Сбросить локальные данные?") },
-            text = { Text("Ключ шифрования недоступен. Сброс удалит локальную базу, карты, контакты и историю операций.") },
+            title = { Text(stringResource(R.string.reset_dialog_title)) },
+            text = { Text(stringResource(R.string.reset_dialog_desc)) },
             confirmButton = {
                 TextButton(onClick = { resetConfirmStep = 2 }) {
-                    Text("Продолжить")
+                    Text(stringResource(R.string.reset_dialog_continue))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { resetConfirmStep = 0 }) {
-                    Text("Отмена")
+                    Text(stringResource(R.string.btn_cancel))
                 }
             }
         )
     } else if (resetConfirmStep == 2) {
         AlertDialog(
             onDismissRequest = { resetConfirmStep = 0 },
-            title = { Text("Подтвердите удаление") },
-            text = { Text("Это действие необратимо. Все локальные данные будут удалены.") },
+            title = { Text(stringResource(R.string.reset_dialog_confirm_title)) },
+            text = { Text(stringResource(R.string.reset_dialog_confirm_desc)) },
             confirmButton = {
                 TextButton(onClick = {
                     resetConfirmStep = 0
                     onResetLocalData?.invoke()
                 }) {
-                    Text("Сбросить навсегда", color = Color(0xFFD32F2F))
+                    Text(stringResource(R.string.reset_dialog_confirm_btn), color = Color(0xFFD32F2F))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { resetConfirmStep = 0 }) {
-                    Text("Отмена")
+                    Text(stringResource(R.string.btn_cancel))
                 }
             }
         )
+    }
+    if (errorMessage == null) {
+        Box(Modifier.fillMaxSize().background(Color.White))
+        return
     }
     Box(
         modifier = Modifier
@@ -340,46 +344,38 @@ fun StartupSplashLoadingScreen(
                 fontWeight = FontWeight.Normal
             )
             Spacer(modifier = Modifier.height(32.dp))
-            if (errorMessage != null) {
-                Text(
-                    text = errorMessage,
-                    color = Color(0xFFFFD6D6),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-                if (onRetry != null) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = onRetry,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.btn_retry),
-                            color = Color(0xFF5D00D6),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+            Text(
+                text = errorMessage,
+                color = Color(0xFFFFD6D6),
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
+            )
+            if (onRetry != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White)
+                ) {
+                    Text(
+                        text = stringResource(R.string.btn_retry),
+                        color = Color(0xFF5D00D6),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-                if (canResetLocalData && onResetLocalData != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = { resetConfirmStep = 1 },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFD6D6))
-                    ) {
-                        Text(
-                            text = "Сбросить локальные данные",
-                            color = Color(0xFFFFD6D6),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+            }
+            if (canResetLocalData && onResetLocalData != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { resetConfirmStep = 1 },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFD6D6))
+                ) {
+                    Text(
+                        text = stringResource(R.string.reset_local_data_btn),
+                        color = Color(0xFFFFD6D6),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-            } else {
-                CircularProgressIndicator(
-                    color = Color(0xFFBC83F0),
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(36.dp)
-                )
             }
         }
     }

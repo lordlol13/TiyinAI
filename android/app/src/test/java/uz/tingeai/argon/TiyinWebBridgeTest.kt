@@ -61,6 +61,7 @@ class TiyinWebBridgeTest {
         assertEquals("Humo", TiyinWebAssets.cardNetworkToWire(CardNetwork.HUMO))
         assertEquals("Visa", TiyinWebAssets.cardNetworkToWire(CardNetwork.VISA))
         assertEquals("Mastercard", TiyinWebAssets.cardNetworkToWire(CardNetwork.MASTERCARD))
+        assertEquals("UnionPay", TiyinWebAssets.cardNetworkToWire(CardNetwork.UNION_PAY))
         assertEquals("Unknown", TiyinWebAssets.cardNetworkToWire(CardNetwork.UNKNOWN))
     }
 
@@ -305,5 +306,93 @@ class TiyinWebBridgeTest {
         assertEquals("Перевод 50000 сум", TiyinWebAssets.manualTransferSourceText(5_000_000L, ""))
         assertEquals("Перевод 50000 сум (за обед)", TiyinWebAssets.manualTransferSourceText(5_000_000L, "  за обед "))
         assertEquals("Перевод 1234.05 сум", TiyinWebAssets.manualTransferSourceText(123_405L, ""))
+    }
+
+    @Test
+    fun offlineChatReply_answersAllEightDeterministicQueriesInRuAndUz() {
+        val ruArgs = mapOf(
+            "Сколько я потратил за месяц?" to "1 250 000 сум",
+            "Какой у меня баланс?" to "8 450 000 сум",
+            "Какой картой я пользовался чаще всего?" to "Uzum ••4911 (14 ops)",
+            "Сколько я потратил на продукты?" to "420 000 сум",
+            "Покажи последние операции" to "Korzinka: −120 000 сум",
+            "Какие предстоящие платежи?" to "Интернет: 150 000 сум",
+            "Какая была самая крупная трата?" to "Macro: 380 000 сум",
+            "Сравни расходы с прошлым месяцем" to "980 000 сум",
+        )
+        for ((query, expected) in ruArgs) {
+            val reply = TiyinWebAssets.buildOfflineChatReply(
+                rawCommand = query,
+                totalBalanceUzsFormatted = "8 450 000 сум",
+                cardSummaries = listOf("Uzum ••4911: 8 450 000 сум"),
+                contactNames = listOf("Папа"),
+                recentTxSummaries = listOf("Korzinka: −120 000 сум"),
+                billSummaries = listOf("Интернет: 150 000 сум"),
+                llmLoadedModelId = null,
+                locale = "ru",
+                monthlySpendFormatted = "1 250 000 сум",
+                previousMonthSpendFormatted = "980 000 сум",
+                mostUsedCardSummary = "Uzum ••4911 (14 ops)",
+                largestExpenseSummary = "Macro: 380 000 сум",
+                categorySpendMap = mapOf("GROCERIES" to "420 000 сум"),
+            )
+            assertTrue("RU query '$query' expected '$expected' in '$reply'", reply.contains(expected))
+        }
+
+        val uzArgs = mapOf(
+            "Bu oy qancha sarfladim?" to "1 250 000 so'm",
+            "Mening balansim qancha?" to "8 450 000 so'm",
+            "Qaysi kartadan eng ko'p foydalandim?" to "Uzum ••4911 (14 ops)",
+            "Oziq-ovqatga qancha sarfladim?" to "420 000 so'm",
+            "Oxirgi amallarni ko'rsat" to "Korzinka: −120 000 so'm",
+            "Yaqinlashayotgan to'lovlar qaysilar?" to "Internet: 150 000 so'm",
+            "Eng katta xarajat qaysi edi?" to "Macro: 380 000 so'm",
+            "Xarajatlarni o'tgan oy bilan taqqosla" to "980 000 so'm",
+        )
+        for ((query, expected) in uzArgs) {
+            val reply = TiyinWebAssets.buildOfflineChatReply(
+                rawCommand = query,
+                totalBalanceUzsFormatted = "8 450 000 so'm",
+                cardSummaries = listOf("Uzum ••4911: 8 450 000 so'm"),
+                contactNames = listOf("Dada"),
+                recentTxSummaries = listOf("Korzinka: −120 000 so'm"),
+                billSummaries = listOf("Internet: 150 000 so'm"),
+                llmLoadedModelId = null,
+                locale = "uz",
+                monthlySpendFormatted = "1 250 000 so'm",
+                previousMonthSpendFormatted = "980 000 so'm",
+                mostUsedCardSummary = "Uzum ••4911 (14 ops)",
+                largestExpenseSummary = "Macro: 380 000 so'm",
+                categorySpendMap = mapOf("GROCERIES" to "420 000 so'm"),
+            )
+            assertTrue("UZ query '$query' expected '$expected' in '$reply'", reply.contains(expected))
+        }
+
+        val emptyCompare = TiyinWebAssets.buildOfflineChatReply(
+            rawCommand = "Сравни с прошлым месяцем",
+            totalBalanceUzsFormatted = "0 сум",
+            cardSummaries = emptyList(),
+            contactNames = emptyList(),
+            recentTxSummaries = emptyList(),
+            billSummaries = emptyList(),
+            llmLoadedModelId = null,
+            locale = "ru",
+        )
+        assertTrue(emptyCompare.contains("недостаточно данных"))
+    }
+
+    @Test
+    fun billOcrEngine_extractsReceiptDateAndCurrency() {
+        assertEquals("2026-04-12", BillOcrEngine.extractReceiptDate("Дата: 12.04.2026 14:35"))
+        assertEquals("2026-04-12", BillOcrEngine.extractReceiptDate("CHECK 2026-04-12"))
+        assertNull(BillOcrEngine.extractReceiptDate("Без даты ИТОГО 50000"))
+
+        assertEquals("USD", BillOcrEngine.extractReceiptCurrency("Total: $12.50"))
+        assertEquals("USD", BillOcrEngine.extractReceiptCurrency("Amount 15 USD"))
+        assertEquals("EUR", BillOcrEngine.extractReceiptCurrency("Summe 9.99 €"))
+        assertEquals("RUB", BillOcrEngine.extractReceiptCurrency("Итого 1 200 ₽"))
+        assertEquals("RUB", BillOcrEngine.extractReceiptCurrency("Оплата 500 руб"))
+        assertEquals("UZS", BillOcrEngine.extractReceiptCurrency("ИТОГО 24 737.00 сум"))
+        assertEquals("UZS", BillOcrEngine.extractReceiptCurrency("Total 15000"))
     }
 }

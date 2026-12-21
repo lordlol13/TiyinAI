@@ -1,7 +1,7 @@
 export const CARD_CANVAS_W = 2048;
 export const CARD_CANVAS_H = 1292;
 
-export type PaymentNetworkLogoId = 'visa' | 'mastercard' | 'uzcard' | 'humo';
+export type PaymentNetworkLogoId = 'visa' | 'mastercard' | 'unionpay' | 'uzcard' | 'humo';
 
 export const NETWORK_LOGO_LAYOUT = {
   visa: {
@@ -18,6 +18,14 @@ export const NETWORK_LOGO_LAYOUT = {
     rNorm: 126 / CARD_CANVAS_W,
     pivotXNorm: 0.844,
     pivotYNorm: 0.822,
+  },
+  unionpay: {
+    xNorm: 0.69,
+    yNorm: 0.75,
+    wNorm: 0.25,
+    hNorm: 0.16,
+    pivotXNorm: 0.815,
+    pivotYNorm: 0.83,
   },
   uzcard: {
     xNorm: 0.77,
@@ -466,4 +474,38 @@ export function drawCanonicalHumoAnchored(
     w: W * wNorm,
     h: H * hNorm,
   });
+}
+
+export function drawCanonicalUnionPayAnchored(
+  ctx: CanvasRenderingContext2D,
+  W = CARD_CANVAS_W,
+  H = CARD_CANVAS_H,
+) {
+  const { xNorm, yNorm, wNorm, hNorm } = NETWORK_LOGO_LAYOUT.unionpay;
+  const x = W * xNorm;
+  const y = H * yNorm;
+  const w = W * wNorm;
+  const h = H * hNorm;
+  const skew = h * 0.22;
+  const bandW = w / 3;
+  const colors = ['#E21836', '#00447C', '#007B84'];
+
+  ctx.save();
+  for (let i = 0; i < 3; i += 1) {
+    const bx = x + i * bandW;
+    ctx.beginPath();
+    ctx.moveTo(bx + skew, y);
+    ctx.lineTo(bx + bandW + skew + (i === 2 ? 0 : 2), y);
+    ctx.lineTo(bx + bandW + (i === 2 ? 0 : 2), y + h);
+    ctx.lineTo(bx, y + h);
+    ctx.closePath();
+    ctx.fillStyle = colors[i];
+    ctx.fill();
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `italic 800 ${Math.round(h * 0.34)}px "Space Grotesk", "Plus Jakarta Sans", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('UnionPay', x + w * 0.5 + skew * 0.48, y + h * 0.52);
+  ctx.restore();
 }

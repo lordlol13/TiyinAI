@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  CreditCard,
   Download,
   FlaskConical,
   HardDrive,
@@ -15,6 +16,7 @@ import {
   Mic,
   Plus,
   QrCode,
+  RefreshCw,
   RotateCcw,
   ScanText,
   Search,
@@ -24,6 +26,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  X,
 } from 'lucide-react';
 import type { DevicePlatform } from '../DockedCardScene3D';
 import {
@@ -37,6 +40,7 @@ import {
   cancelAiModelDownloadApi,
   deleteModelApi,
   deleteSpeakerProfileApi,
+  deleteUserCardApi,
   enrollSpeakerSampleApi,
   fetchAiStatusApi,
   fetchSpeakerStatusApi,
@@ -47,8 +51,11 @@ import {
   openBatterySettingsApi,
   openNotificationAccessApi,
   recordScannedReceiptApi,
+  refreshUserCardApi,
+  renameUserCardApi,
   requestPinSetupApi,
   saveCloudAiConfigApi,
+  selectActiveCard,
   setCaptureAllAppsApi,
   startAiModelDownloadApi,
   startModelBundleDownloadApi,
@@ -84,7 +91,8 @@ export interface MainWalletHomeProps {
   recurringBills: ArgonRecurringBill[];
   isActiveScreen?: boolean;
   onSelectCardIndex: (idx: number) => void;
-  onOpenTransactions: (focusSearch?: boolean) => void;
+  onOpenTransactions: (focusSearch?: boolean, cardFilter?: 'all' | string) => void;
+  onOpenAnalytics?: (cardFilter?: 'all' | string) => void;
   onOpenTransfer: (prefill?: { amountDigits: string; note: string }) => void;
   onOpenChatWithPrompt: (promptKey: 'daycare' | 'goals' | 'spending') => void;
   onOpenChatWithCommand?: (command: string) => void;
@@ -112,6 +120,7 @@ export function MainWalletHome({
   isActiveScreen = true,
   onSelectCardIndex,
   onOpenTransactions,
+  onOpenAnalytics,
   onOpenTransfer,
   onOpenChatWithPrompt,
   onOpenChatWithCommand,
@@ -147,6 +156,131 @@ export function MainWalletHome({
   const [qrScanError, setQrScanError] = useState<string | null>(null);
   const [qrScanResult, setQrScanResult] = useState<ArgonNativeScanResult | null>(null);
   const [qrRecordNotice, setQrRecordNotice] = useState<string | null>(null);
+  const [qrEditMerchant, setQrEditMerchant] = useState('');
+  const [qrEditAmountUzs, setQrEditAmountUzs] = useState('');
+  const [qrEditDate, setQrEditDate] = useState('');
+  const [qrEditCurrency, setQrEditCurrency] = useState('UZS');
+
+  // Card Details Sheet + Rename + Refresh + Undo Delete
+  const [cardDetailsOpen, setCardDetailsOpen] = useState(false);
+  const [cardDetailsFlipped, setCardDetailsFlipped] = useState(false);
+  const [cardRenameInput, setCardRenameInput] = useState('');
+  const [cardDetailsBusy, setCardDetailsBusy] = useState(false);
+  const [cardDetailsNotice, setCardDetailsNotice] = useState<string | null>(null);
+  const [cardDetailsError, setCardDetailsError] = useState<string | null>(null);
+  const [pendingDeleteCardId, setPendingDeleteCardId] = useState<string | null>(null);
+  const [undoDeleteCard, setUndoDeleteCard] = useState<{ id: string; last4: string } | null>(null);
+  const undoDeleteTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoDeleteTimerRef.current !== null) {
+        window.clearTimeout(undoDeleteTimerRef.current);
+      }
+    };
+  }, []);
+
+  const openCardDetails = () => {
+    setCardRenameInput(activeCard.customLabel ?? activeCard.label);
+    setCardDetailsFlipped(false);
+    setCardDetailsNotice(null);
+    setCardDetailsError(null);
+    setCardDetailsOpen(true);
+  };
+
+  const handleRenameCard = async () => {
+    if (cardDetailsBusy) return;
+    setCardDetailsBusy(true);
+    setCardDetailsError(null);
+    setCardDetailsNotice(null);
+    try {
+      const res = await renameUserCardApi(activeCard.id, cardRenameInput.trim());
+      onWalletStateSync?.(res.state);
+      setCardDetailsNotice(t('card.details.saveName') + ' ✓');
+    } catch (err) {
+      setCardDetailsError(err instanceof Error ? err.message : t('err.coreStatus', { status: 400 }));
+    } finally {
+      setCardDetailsBusy(false);
+    }
+  };
+
+  const handleSetDefaultCard = async () => {
+    if (cardDetailsBusy) return;
+    setCardDetailsBusy(true);
+    setCardDetailsError(null);
+    try {
+      const res = await selectActiveCard(activeCard.id);
+      onWalletStateSync?.(res.state);
+      setCardDetailsNotice(t('card.details.isDefault'));
+    } catch (err) {
+      setCardDetailsError(err instanceof Error ? err.message : t('err.coreStatus', { status: 400 }));
+    } finally {
+      setCardDetailsBusy(false);
+    }
+  };
+
+  const handleRefreshCardInfo = async () => {
+    if (cardDetailsBusy) return;
+    setCardDetailsBusy(true);
+    setCardDetailsError(null);
+    try {
+      const res = await refreshUserCardApi(activeCard.id);
+      onWalletStateSync?.(res.state);
+      setCardDetailsNotice(t('card.details.refreshLocalNote'));
+    } catch (err) {
+      setCardDetailsError(err instanceof Error ? err.message : t('err.coreStatus', { status: 400 }));
+    } finally {
+      setCardDetailsBusy(false);
+    }
+  };
+
+  const handleDeleteCardWithUndo = () => {
+    const targetId = activeCard.id;
+    const targetLast4 = activeCard.last4;
+    if (undoDeleteTimerRef.current !== null) {
+      window.clearTimeout(undoDeleteTimerRef.current);
+      undoDeleteTimerRef.current = null;
+    }
+    setCardDetailsOpen(false);
+    setPendingDeleteCardId(targetId);
+    setUndoDeleteCard({ id: targetId, last4: targetLast4 });
+    undoDeleteTimerRef.current = window.setTimeout(() => {
+      undoDeleteTimerRef.current = null;
+      void deleteUserCardApi(targetId)
+        .then((res) => {
+          setPendingDeleteCardId(null);
+          setUndoDeleteCard(null);
+          onWalletStateSync?.(res.state);
+        })
+        .catch((err) => {
+          setPendingDeleteCardId(null);
+          setUndoDeleteCard(null);
+          setCardDetailsError(err instanceof Error ? err.message : t('err.coreStatus', { status: 400 }));
+        });
+    }, 5000);
+  };
+
+  const handleUndoCardDelete = () => {
+    if (undoDeleteTimerRef.current !== null) {
+      window.clearTimeout(undoDeleteTimerRef.current);
+      undoDeleteTimerRef.current = null;
+    }
+    setPendingDeleteCardId(null);
+    setUndoDeleteCard(null);
+  };
+
+  const cardBalanceSourceLabel = (src?: WalletCardAccount['balanceSource']): string => {
+    switch (src) {
+      case 'NOTIFICATION_DERIVED':
+        return t('card.source.notification');
+      case 'QA_SIMULATED':
+        return t('card.source.qaSimulated');
+      case 'LOCAL_MANUAL':
+        return t('card.source.localManual');
+      default:
+        return t('card.source.unavailable');
+    }
+  };
 
   useEffect(() => {
     if (closeSubViewNonce > 0) {
@@ -197,11 +331,14 @@ export function MainWalletHome({
       })
       .catch(() => {});
 
-    fetchSystemPermissionsApi()
-      .then((perms) => {
-        if (!cancelled) setSysPerms(perms);
-      })
-      .catch(() => {});
+    const refreshPerms = () => {
+      fetchSystemPermissionsApi()
+        .then((perms) => {
+          if (!cancelled) setSysPerms(perms);
+        })
+        .catch(() => {});
+    };
+    refreshPerms();
 
     fetchSpeakerStatusApi()
       .then((sp) => {
@@ -214,7 +351,18 @@ export function MainWalletHome({
       })
       .catch(() => {});
 
+    const onWindowFocus = () => refreshPerms();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refreshPerms();
+    };
+    const prevVaultUpdated = typeof window !== 'undefined' ? window.__tiyinVaultUpdated : undefined;
     if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onWindowFocus);
+      document.addEventListener('visibilitychange', onVisibility);
+      window.__tiyinVaultUpdated = (eventJson: string) => {
+        prevVaultUpdated?.(eventJson);
+        refreshPerms();
+      };
       window.__tiyinNativeAiEvent = (statusJson: string) => {
         if (cancelled) return;
         try {
@@ -233,6 +381,9 @@ export function MainWalletHome({
     return () => {
       cancelled = true;
       if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onWindowFocus);
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.__tiyinVaultUpdated = prevVaultUpdated;
         window.__tiyinNativeAiEvent = undefined;
       }
     };
@@ -674,7 +825,7 @@ export function MainWalletHome({
         setSubView(null);
       }, 950);
     } catch (err) {
-      setTopUpError(err instanceof Error ? err.message : 'Ошибка пополнения');
+      setTopUpError(err instanceof Error ? err.message : t('wallet.topup.error'));
     } finally {
       setTopUpBusy(false);
     }
@@ -687,15 +838,6 @@ export function MainWalletHome({
       if (!next) leatherFoley.unlock();
       return next;
     });
-  };
-
-  const handleSimulatedQrPay = () => {
-    setQrScannedDone(true);
-    window.setTimeout(() => {
-      setQrScannedDone(false);
-      setSubView(null);
-      onOpenTransfer({ amountDigits: '125000', note: 'Оплата по QR · Korzinka' });
-    }, 620);
   };
 
   const handleLaunchCameraScan = async (mode: 'qr' | 'ocr') => {
@@ -713,13 +855,17 @@ export function MainWalletHome({
         return;
       }
       if (!res.ok) {
-        setQrScanError(res.error ?? 'Не удалось распознать QR или чек');
+        setQrScanError(res.error ?? t('wallet.qr.errUnrecognized'));
         return;
       }
       setQrScannedDone(true);
       setQrScanResult(res);
+      setQrEditMerchant(res.merchant || res.provider_hint || '');
+      setQrEditAmountUzs(res.amount_tiyin && res.amount_tiyin > 0 ? String(tiyinToUzs(res.amount_tiyin)) : '');
+      setQrEditDate(res.receipt_date || '');
+      setQrEditCurrency(res.currency || 'UZS');
     } catch (err) {
-      setQrScanError(err instanceof Error ? err.message : 'Ошибка сканирования');
+      setQrScanError(err instanceof Error ? err.message : t('wallet.qr.errScan'));
     } finally {
       setQrScanBusy(false);
     }
@@ -727,19 +873,29 @@ export function MainWalletHome({
 
   const handleRecordScannedReceipt = async () => {
     if (!qrScanResult || qrScanBusy) return;
+    const editedUzs = Number(qrEditAmountUzs.replace(/[^\d.]/g, '')) || 0;
+    const editedTiyin = Math.round(editedUzs * 100);
+    const editedMerchant = qrEditMerchant.trim() || qrScanResult.merchant || qrScanResult.provider_hint || t('wallet.qr.defaultMerchant');
     setQrScanBusy(true);
     setQrScanError(null);
     try {
       const res = await recordScannedReceiptApi({
         source_card_id: activeCard.id,
-        merchant: qrScanResult.merchant || qrScanResult.provider_hint || 'Чек QR/OCR',
-        amount_tiyin: qrScanResult.amount_tiyin ?? 0,
+        merchant: editedMerchant,
+        amount_tiyin: editedTiyin,
         raw_text: qrScanResult.raw_text || qrScanResult.raw_qr || '',
       });
       onWalletStateSync?.(res.state);
-      setQrRecordNotice(res.summary_ru);
+      const isDup = (res as { is_duplicate?: boolean }).is_duplicate === true;
+      setQrRecordNotice(
+        isDup
+          ? t('qr.duplicateWarn')
+          : t('wallet.qr.recordSaved', {
+              amount: formatUzs(tiyinToUzs(editedTiyin)),
+            }),
+      );
     } catch (err) {
-      setQrScanError(err instanceof Error ? err.message : 'Не удалось сохранить чек');
+      setQrScanError(err instanceof Error ? err.message : t('wallet.qr.recordError'));
     } finally {
       setQrScanBusy(false);
     }
@@ -755,7 +911,7 @@ export function MainWalletHome({
       qrScanResult.merchant ||
       qrScanResult.provider_hint ||
       qrScanResult.raw_qr ||
-      'Оплата по QR';
+      t('wallet.qr.payNote');
     setSubView(null);
     setQrScannedDone(false);
     onOpenTransfer({ amountDigits: amtUzs, note });
@@ -1040,21 +1196,23 @@ export function MainWalletHome({
               >
                 <ArrowUpRight className="h-[19px] w-[19px]" strokeWidth={2.1} />
               </button>
-              <button
-                type="button"
-                data-testid="wallet-action-qr"
-                aria-label={t('wallet.action.qr')}
-                onClick={() => {
-                  setQrScannedDone(false);
-                  setQrScanResult(null);
-                  setQrScanError(null);
-                  setQrRecordNotice(null);
-                  setSubView('qr');
-                }}
-                className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-white text-[#111114] shadow-sm transition-transform duration-150 hover:scale-[1.05] active:scale-95 cursor-pointer"
-              >
-                <QrCode className="h-[17px] w-[17px]" strokeWidth={2} />
-              </button>
+              {isNativeAndroid && (
+                <button
+                  type="button"
+                  data-testid="wallet-action-qr"
+                  aria-label={t('wallet.action.qr')}
+                  onClick={() => {
+                    setQrScannedDone(false);
+                    setQrScanResult(null);
+                    setQrScanError(null);
+                    setQrRecordNotice(null);
+                    setSubView('qr');
+                  }}
+                  className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-white text-[#111114] shadow-sm transition-transform duration-150 hover:scale-[1.05] active:scale-95 cursor-pointer"
+                >
+                  <QrCode className="h-[17px] w-[17px]" strokeWidth={2} />
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="wallet-action-topup"
@@ -1066,6 +1224,15 @@ export function MainWalletHome({
                 className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-white text-[#111114] shadow-sm transition-transform duration-150 hover:scale-[1.05] active:scale-95 cursor-pointer"
               >
                 <ArrowDownLeft className="h-[19px] w-[19px]" strokeWidth={2.1} />
+              </button>
+              <button
+                type="button"
+                data-testid="wallet-action-card-details"
+                aria-label={t('card.details.openAria')}
+                onClick={openCardDetails}
+                className="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-white/18 text-white backdrop-blur-sm transition-transform duration-150 hover:scale-[1.05] active:scale-95 cursor-pointer"
+              >
+                <CreditCard className="h-[18px] w-[18px]" strokeWidth={2} />
               </button>
             </div>
           </div>
@@ -1269,7 +1436,19 @@ export function MainWalletHome({
                 <button
                   type="button"
                   data-testid="focus-daycare-pay-btn"
-                  onClick={() => onOpenChatWithPrompt('daycare')}
+                  onClick={() => {
+                    const bill = recurringBills[0];
+                    if (bill && onOpenChatWithCommand) {
+                      const uzs = tiyinToUzs(bill.expected_amount_tiyin);
+                      const cmd =
+                        locale === 'uz'
+                          ? `${bill.title} ${uzs} so'm to'la`
+                          : `Оплати ${bill.title} ${uzs} сум`;
+                      onOpenChatWithCommand(cmd);
+                    } else {
+                      onOpenChatWithPrompt('goals');
+                    }
+                  }}
                   className="h-[30px] shrink-0 rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white transition-transform hover:bg-zinc-800 active:scale-95 cursor-pointer"
                 >
                   {t('wallet.pay')}
@@ -1391,7 +1570,7 @@ export function MainWalletHome({
               <div className="spring-check-pop flex flex-col items-center gap-2 px-4 text-center text-[#10B981]">
                 <Check className="h-11 w-11" strokeWidth={2.5} />
                 <span className="text-[13px] font-medium text-white">
-                  {qrScanResult?.summary_ru ?? 'QR распознан · Korzinka'}
+                  {qrScanResult?.summary_ru ?? t('wallet.qr.scanResult')}
                 </span>
               </div>
             ) : (
@@ -1412,29 +1591,60 @@ export function MainWalletHome({
                 <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
                   {qrScanResult.qr_type ?? 'QR'}
                 </span>
-                {qrScanResult.amount_tiyin ? (
-                  <span className="text-[14px] font-semibold text-[#111114] tabular-nums">
-                    {formatUzs(tiyinToUzs(qrScanResult.amount_tiyin))}
-                  </span>
-                ) : null}
+                <span className="text-[11px] font-medium text-[#71717A]">
+                  {qrEditCurrency}
+                </span>
               </div>
-              {qrScanResult.merchant && (
-                <p className="mt-2 text-[13.5px] font-semibold text-[#111114]">
-                  {qrScanResult.merchant}
-                </p>
-              )}
-              {qrScanResult.raw_text && (
-                <p className="mt-1 max-h-[68px] overflow-y-auto text-[11.5px] text-[#52525B] break-words">
-                  {qrScanResult.raw_text}
-                </p>
-              )}
+              <div className="mt-2.5 flex flex-col gap-2">
+                <input
+                  type="text"
+                  data-testid="qr-edit-merchant"
+                  value={qrEditMerchant}
+                  onChange={(e) => setQrEditMerchant(e.target.value)}
+                  placeholder={t('qr.edit.merchant')}
+                  aria-label={t('qr.edit.merchant')}
+                  className="h-[34px] w-full rounded-[10px] bg-[#FAFAFC] px-2.5 text-[12.5px] text-[#111114] ring-1 ring-[#E4E4E7] outline-none"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    data-testid="qr-edit-amount"
+                    value={qrEditAmountUzs}
+                    onChange={(e) => setQrEditAmountUzs(e.target.value.replace(/[^\d.]/g, ''))}
+                    placeholder={t('qr.edit.amount')}
+                    aria-label={t('qr.edit.amount')}
+                    className="h-[34px] rounded-[10px] bg-[#FAFAFC] px-2.5 text-[12.5px] text-[#111114] ring-1 ring-[#E4E4E7] outline-none tabular-nums"
+                  />
+                  <input
+                    type="text"
+                    data-testid="qr-edit-date"
+                    value={qrEditDate}
+                    onChange={(e) => setQrEditDate(e.target.value)}
+                    placeholder={t('qr.edit.date')}
+                    aria-label={t('qr.edit.date')}
+                    className="h-[34px] rounded-[10px] bg-[#FAFAFC] px-2.5 text-[12.5px] text-[#111114] ring-1 ring-[#E4E4E7] outline-none tabular-nums"
+                  />
+                </div>
+                <select
+                  aria-label={t('qr.edit.currency')}
+                  value={qrEditCurrency}
+                  onChange={(e) => setQrEditCurrency(e.target.value)}
+                  className="h-[34px] w-full rounded-[10px] bg-[#FAFAFC] px-2.5 text-[12.5px] text-[#111114] ring-1 ring-[#E4E4E7] outline-none"
+                >
+                  <option value="UZS">UZS</option>
+                  <option value="USD">USD</option>
+                  <option value="EUR">EUR</option>
+                  <option value="RUB">RUB</option>
+                </select>
+              </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {qrScanResult.amount_tiyin && qrScanResult.amount_tiyin > 0 ? (
+                {Number(qrEditAmountUzs) > 0 ? (
                   <button
                     type="button"
                     disabled={qrScanBusy}
                     onClick={() => void handleRecordScannedReceipt()}
-                    className="h-[34px] rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white cursor-pointer"
+                    className="h-[34px] rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white cursor-pointer disabled:opacity-50"
                   >
                     {t('wallet.qr.recordExpense')}
                   </button>
@@ -1480,7 +1690,7 @@ export function MainWalletHome({
                 className="inline-flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#111114] text-[14px] font-medium text-white transition-transform hover:bg-zinc-800 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 <Camera className="h-4 w-4" />
-                <span>{qrScanBusy ? 'Сканирование…' : 'Сканировать QR (Камера)'}</span>
+                <span>{qrScanBusy ? t('wallet.qr.scanning') : t('wallet.qr.scanCameraBtn')}</span>
               </button>
               <button
                 type="button"
@@ -1490,19 +1700,10 @@ export function MainWalletHome({
                 className="inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-full bg-white text-[13.5px] font-medium text-[#111114] ring-1 ring-[#EAEAEF] transition-transform active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               >
                 <ScanText className="h-4 w-4" />
-                <span>Скан чека / Галерея (OCR)</span>
+                <span>{t('wallet.qr.scanOcrBtn')}</span>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              data-testid="qr-simulate-scan-btn"
-              onClick={handleSimulatedQrPay}
-              className="mt-8 h-[48px] w-full max-w-[290px] rounded-full bg-[#111114] text-[14px] font-medium text-white transition-transform hover:bg-zinc-800 active:scale-[0.98] cursor-pointer"
-            >
-              Имитировать скан
-            </button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -1520,7 +1721,7 @@ export function MainWalletHome({
         >
           <button
             type="button"
-            aria-label="Назад"
+            aria-label={t('common.back')}
             onClick={() => {
               setTopUpError(null);
               setSubView(null);
@@ -1530,7 +1731,7 @@ export function MainWalletHome({
             <ChevronLeft className="h-[21px] w-[21px]" strokeWidth={2} />
           </button>
           <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-            Пополнить
+            {t('wallet.topup.btn')}
           </h2>
           <div className="w-9" />
         </div>
@@ -1543,7 +1744,7 @@ export function MainWalletHome({
                 {activeCard.label} · {activeCard.last4}
               </p>
               <p className="text-[12px] text-[#71717A] tabular-nums">
-                Текущий баланс: {formatUzs(activeCard.balanceUzs)}
+                {t('wallet.topup.currentBalance', { amount: formatUzs(activeCard.balanceUzs) })}
               </p>
             </div>
           </div>
@@ -1557,13 +1758,16 @@ export function MainWalletHome({
                 +{formatUzs(topUpDoneAmount)}
               </p>
               <p className="mt-1 text-[13px] text-[#71717A]">
-                Зачислено на {activeCard.label} · {activeCard.last4}
+                {t('wallet.topup.creditedTo', { label: activeCard.label, last4: activeCard.last4 })}
               </p>
             </div>
           ) : (
             <div className="mt-7">
+              <p className="mb-3 rounded-[12px] bg-[#F4F4F6] px-3 py-2 text-[11.5px] leading-[15px] text-[#52525B]">
+                {t('wallet.topupLocalHint')}
+              </p>
               <p className="text-[12.5px] font-medium text-[#71717A]">
-                Быстрое пополнение
+                {t('wallet.topup.quickTitle')}
               </p>
               <div className="mt-3 flex flex-col gap-2.5">
                 {[500_000, 1_000_000, 2_500_000].map((amt) => (
@@ -1588,8 +1792,8 @@ export function MainWalletHome({
                   data-testid="topup-custom-input"
                   value={topUpCustomAmount}
                   onChange={(e) => setTopUpCustomAmount(e.target.value.replace(/\D/g, '').slice(0, 9))}
-                  placeholder="Другая сумма (UZS)"
-                  aria-label="Сумма пополнения"
+                  placeholder={t('wallet.topup.customPlaceholder')}
+                  aria-label={t('wallet.topup.customAria')}
                   className="h-[46px] min-w-0 flex-1 rounded-[14px] bg-white px-3.5 text-[14px] text-[#111114] ring-1 ring-[#EAEAEF] placeholder:text-[#9CA3AF] outline-none tabular-nums"
                 />
                 <button
@@ -1599,7 +1803,7 @@ export function MainWalletHome({
                   onClick={() => void handleQuickTopUp(Number(topUpCustomAmount || '0'))}
                   className="h-[46px] shrink-0 rounded-[14px] bg-[#111114] px-4 text-[13.5px] font-medium text-white whitespace-nowrap disabled:opacity-40 cursor-pointer"
                 >
-                  Пополнить
+                  {t('wallet.topup.btn')}
                 </button>
               </div>
 
@@ -1625,14 +1829,17 @@ export function MainWalletHome({
         >
           <button
             type="button"
-            aria-label="Назад"
+            aria-label={t('common.back')}
             onClick={() => setSubView(null)}
             className="flex h-9 w-9 items-center justify-center rounded-full text-[#111114] hover:bg-black/5 active:scale-95 cursor-pointer"
           >
             <ChevronLeft className="h-[21px] w-[21px]" strokeWidth={2} />
           </button>
-          <h2 className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]">
-            Параметры Tiyin
+          <h2
+            data-testid="settings-screen-title"
+            className="text-[15.5px] font-semibold tracking-[-0.02em] text-[#111114]"
+          >
+            {t('settings.title')}
           </h2>
           <div className="w-9" />
         </div>
@@ -1645,13 +1852,25 @@ export function MainWalletHome({
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[14px] font-semibold text-[#111114]">Режим переводов</p>
+                  <p className="text-[14px] font-semibold text-[#111114]">{t('settings.rail.title')}</p>
                   <p className="mt-0.5 text-[11.5px] text-[#71717A]">
                     {railMode === 'DEMO'
-                      ? 'Демо-баланс · мгновенное списание в локальном ядре'
-                      : 'Реальный банк · Smart Handoff в приложение банка'}
+                      ? t('settings.rail.demoSubtitle')
+                      : t('settings.rail.handoffSubtitle')}
                   </p>
                 </div>
+                {sysPerms?.is_native_android && (
+                  <span
+                    data-testid="settings-pin-status-badge"
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                      sysPerms.pin_set
+                        ? 'bg-[#ECFDF5] text-[#059669]'
+                        : 'bg-[#FEF3C7] text-[#B45309]'
+                    }`}
+                  >
+                    {sysPerms.pin_set ? t('settings.pin.activeBadge') : t('settings.pin.demoBadge')}
+                  </span>
+                )}
               </div>
               <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-[12px] bg-[#F4F4F6] p-1">
                 <button
@@ -1669,7 +1888,7 @@ export function MainWalletHome({
                       : 'text-[#71717A] hover:text-[#111114]'
                   }`}
                 >
-                  Демо-баланс
+                  {t('settings.rail.demoBtn')}
                 </button>
                 <button
                   type="button"
@@ -1686,7 +1905,7 @@ export function MainWalletHome({
                       : 'text-[#71717A] hover:text-[#111114]'
                   }`}
                 >
-                  Реальный банк
+                  {t('settings.rail.handoffBtn')}
                 </button>
               </div>
             </div>
@@ -1709,7 +1928,9 @@ export function MainWalletHome({
                   : 0;
               const speedMbPerSec =
                 aiStatus?.download_speed_bps && aiStatus.download_speed_bps > 0
-                  ? `${(aiStatus.download_speed_bps / 1_048_576).toFixed(1)} МБ/с`
+                  ? t('settings.ai.mbSpeed', {
+                      speed: (aiStatus.download_speed_bps / 1_048_576).toFixed(1),
+                    })
                   : '';
 
               return (
@@ -1722,14 +1943,19 @@ export function MainWalletHome({
                       <Cpu className="h-4 w-4 text-[#111114] shrink-0" />
                       <div>
                         <p className="text-[14px] font-semibold text-[#111114]">
-                          Центр моделей ИИ (Офлайн)
+                          {t('settings.ai.title')}
                         </p>
                         <p className="text-[11.5px] text-[#71717A]">
                           {aiStatus?.llm_status === 'ready'
-                            ? `LLM активна: ${aiStatus.loaded_model_id ?? 'Qwen3.5'}`
+                            ? t('settings.ai.activeModel', {
+                                model: aiStatus.loaded_model_id ?? 'Qwen3.5',
+                              })
                             : aiStatus?.llm_status === 'loading'
-                              ? 'Загрузка LLM в память…'
-                              : `Установлено модулей: ${installedCount}${allCatalog.length ? ` / ${allCatalog.length}` : ''}`}
+                              ? t('settings.ai.loading')
+                              : t('settings.ai.installedCount', {
+                                  installed: installedCount,
+                                  total: allCatalog.length ? ` / ${allCatalog.length}` : '',
+                                })}
                         </p>
                       </div>
                     </div>
@@ -1740,7 +1966,9 @@ export function MainWalletHome({
                           : 'bg-[#F4F4F6] text-[#52525B]'
                       }`}
                     >
-                      {aiStatus?.llm_status === 'ready' ? 'Активна' : 'Офлайн'}
+                      {aiStatus?.llm_status === 'ready'
+                        ? t('settings.ai.badgeReady')
+                        : t('settings.ai.badgeOffline')}
                     </span>
                   </div>
 
@@ -1749,17 +1977,19 @@ export function MainWalletHome({
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F6] px-2.5 py-1">
                         <Wifi className="h-3 w-3" />
                         {aiStatus.network_state === 'UNMETERED'
-                          ? 'Wi-Fi'
+                          ? t('settings.ai.networkWifi')
                           : aiStatus.network_state === 'METERED'
-                            ? 'Мобильная сеть'
+                            ? t('settings.ai.networkMetered')
                             : aiStatus.network_state === 'OFFLINE'
-                              ? 'Нет сети'
-                              : 'Сеть'}
+                              ? t('settings.ai.networkOffline')
+                              : t('settings.ai.networkGeneric')}
                       </span>
                       {aiStatus.is_native_android && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F4F6] px-2.5 py-1 tabular-nums">
                           <HardDrive className="h-3 w-3" />
-                          {(aiStatus.storage_available_bytes / 1_073_741_824).toFixed(1)} ГБ своб.
+                          {t('settings.ai.storageFree', {
+                            gb: (aiStatus.storage_available_bytes / 1_073_741_824).toFixed(1),
+                          })}
                         </span>
                       )}
                       {aiStatus.is_native_android && (
@@ -1785,7 +2015,8 @@ export function MainWalletHome({
                                 : 'bg-[#F4F4F6]'
                             }`}
                           >
-                            Голос {aiStatus.speaker_onnx_ready ? '✓' : aiStatus.speaker_onnx_installed ? '•' : '—'}
+                            {t('settings.ai.voiceChip')}{' '}
+                            {aiStatus.speaker_onnx_ready ? '✓' : aiStatus.speaker_onnx_installed ? '•' : '—'}
                           </span>
                           <span
                             className={`rounded-full px-2 py-0.5 font-medium ${
@@ -1809,7 +2040,7 @@ export function MainWalletHome({
                             onChange={(e) => setAllowMeteredDownload(e.target.checked)}
                             className="rounded border-[#D4D4D8]"
                           />
-                          <span>Разрешить загрузку по мобильной сети (без Wi-Fi)</span>
+                          <span>{t('settings.ai.allowMetered')}</span>
                         </label>
                       )}
 
@@ -1818,15 +2049,18 @@ export function MainWalletHome({
                           <div className="flex items-center justify-between text-[11px] font-medium text-[#111114]">
                             <span>
                               {aiStatus.queue_total && aiStatus.queue_total > 1
-                                ? `Модель ${aiStatus.queue_index ?? 1}/${aiStatus.queue_total}: `
+                                ? t('settings.ai.modelProgress', {
+                                    index: aiStatus.queue_index ?? 1,
+                                    total: aiStatus.queue_total,
+                                  })
                                 : ''}
                               {aiStatus.download_model_id ?? ''}
                             </span>
                             <span className="tabular-nums">
                               {aiStatus.download_state === 'verifying'
-                                ? 'SHA-256'
+                                ? t('settings.ai.verifying')
                                 : aiStatus.download_state === 'extracting'
-                                  ? 'Распаковка'
+                                  ? t('settings.ai.extracting')
                                   : `${downloadPct}%`}
                             </span>
                           </div>
@@ -1846,10 +2080,13 @@ export function MainWalletHome({
                           <div className="flex items-center justify-between text-[11px] text-[#71717A] tabular-nums">
                             <span>
                               {aiStatus.download_state === 'verifying'
-                                ? 'Проверка SHA-256 контрольной суммы…'
+                                ? t('settings.ai.verifyingHint')
                                 : aiStatus.download_state === 'extracting'
-                                  ? 'Распаковка архива модели…'
-                                  : `${Math.round(aiStatus.downloaded_bytes / 1_048_576)} / ${Math.round(aiStatus.total_bytes / 1_048_576)} МБ`}
+                                  ? t('settings.ai.extractingHint')
+                                  : t('settings.ai.mbPair', {
+                                      done: Math.round(aiStatus.downloaded_bytes / 1_048_576),
+                                      total: Math.round(aiStatus.total_bytes / 1_048_576),
+                                    })}
                             </span>
                             {speedMbPerSec ? <span>{speedMbPerSec}</span> : null}
                           </div>
@@ -1863,7 +2100,7 @@ export function MainWalletHome({
                             onClick={() => void cancelAiModelDownloadApi().then(setAiStatus).catch(() => {})}
                             className="h-[36px] rounded-full bg-[#FEF2F2] px-3.5 text-[12px] font-medium text-[#DC2626] cursor-pointer"
                           >
-                            Отменить установку
+                            {t('settings.ai.cancelInstall')}
                           </button>
                         ) : (
                           <button
@@ -1876,14 +2113,16 @@ export function MainWalletHome({
                               void startModelBundleDownloadApi(allowMeteredDownload)
                                 .then(setAiStatus)
                                 .catch((e) =>
-                                  setAiActionError(e instanceof Error ? e.message : 'Ошибка установки пакета'),
+                                  setAiActionError(
+                                    e instanceof Error ? e.message : t('settings.ai.errInstallBundle'),
+                                  ),
                                 )
                                 .finally(() => setAiActionBusy(false));
                             }}
                             className="inline-flex h-[36px] items-center gap-1.5 rounded-full bg-[#111114] px-3.5 text-[12px] font-medium text-white disabled:opacity-50 cursor-pointer"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            <span>Установить все модели</span>
+                            <span>{t('settings.ai.installAll')}</span>
                           </button>
                         )}
 
@@ -1900,20 +2139,22 @@ export function MainWalletHome({
                                 setAiStatus(res.ai_status);
                               })
                               .catch((e) =>
-                                setAiActionError(e instanceof Error ? e.message : 'Ошибка проверки моделей'),
+                                setAiActionError(
+                                  e instanceof Error ? e.message : t('settings.ai.errTestModels'),
+                                ),
                               )
                               .finally(() => setModelTestBusy(false));
                           }}
                           className="inline-flex h-[36px] items-center gap-1.5 rounded-full bg-[#F4F4F6] px-3.5 text-[12px] font-medium text-[#111114] disabled:opacity-50 cursor-pointer"
                         >
                           <FlaskConical className="h-3.5 w-3.5" />
-                          <span>{modelTestBusy ? 'Тестирование…' : 'Проверить все'}</span>
+                          <span>{modelTestBusy ? t('settings.ai.testing') : t('settings.ai.testAll')}</span>
                         </button>
                       </div>
 
                       <div className="rounded-[12px] bg-[#F8F8FA] p-2.5 ring-1 ring-[#EAEAEF] space-y-2">
                         <p className="text-[11.5px] font-semibold text-[#111114]">
-                          Языковая модель (LLM)
+                          {t('settings.ai.llmTitle')}
                         </p>
                         {aiStatus.available_models.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
@@ -1938,7 +2179,8 @@ export function MainWalletHome({
                                       : 'bg-white text-[#52525B] ring-1 ring-[#EAEAEF] hover:text-[#111114]'
                                   }`}
                                 >
-                                  {shortTitle} · {sizeMb} МБ{m.downloaded ? ' ✓' : ''}
+                                  {shortTitle} · {t('settings.ai.mbUnit', { mb: sizeMb })}
+                                  {m.downloaded ? ' ✓' : ''}
                                 </button>
                               );
                             })}
@@ -1958,15 +2200,17 @@ export function MainWalletHome({
                               })
                                 .then(setAiStatus)
                                 .catch((e) =>
-                                  setAiActionError(e instanceof Error ? e.message : 'Ошибка загрузки'),
+                                  setAiActionError(
+                                    e instanceof Error ? e.message : t('settings.ai.errDownload'),
+                                  ),
                                 )
                                 .finally(() => setAiActionBusy(false));
                             }}
                             className="h-[32px] rounded-full bg-[#111114] px-3 text-[11.5px] font-medium text-white disabled:opacity-50 cursor-pointer"
                           >
                             {aiStatus.available_models.some((m) => m.id === selectedModelId && m.downloaded)
-                              ? 'Проверить файл'
-                              : 'Скачать выбранную LLM'}
+                              ? t('settings.ai.checkFile')
+                              : t('settings.ai.downloadLlm')}
                           </button>
 
                           {aiStatus.llm_status === 'ready' ? (
@@ -1982,7 +2226,7 @@ export function MainWalletHome({
                               }}
                               className="h-[32px] rounded-full bg-white px-3 text-[11.5px] font-medium text-[#111114] ring-1 ring-[#EAEAEF] cursor-pointer"
                             >
-                              Выгрузить RAM
+                              {t('settings.ai.unloadRam')}
                             </button>
                           ) : aiStatus.available_models.some((m) => m.id === selectedModelId && m.downloaded) ? (
                             <button
@@ -1994,13 +2238,15 @@ export function MainWalletHome({
                                 void loadAiModelApi({ model_id: selectedModelId, kind: 'LLM' })
                                   .then(setAiStatus)
                                   .catch((e) =>
-                                    setAiActionError(e instanceof Error ? e.message : 'Ошибка запуска LLM'),
+                                    setAiActionError(
+                                      e instanceof Error ? e.message : t('settings.ai.errLoadLlm'),
+                                    ),
                                   )
                                   .finally(() => setAiActionBusy(false));
                               }}
                               className="h-[32px] rounded-full bg-white px-3 text-[11.5px] font-medium text-[#111114] ring-1 ring-[#EAEAEF] cursor-pointer"
                             >
-                              Загрузить в RAM
+                              {t('settings.ai.loadRam')}
                             </button>
                           ) : null}
 
@@ -2008,7 +2254,7 @@ export function MainWalletHome({
                             <button
                               type="button"
                               disabled={aiActionBusy}
-                              aria-label="Удалить LLM"
+                              aria-label={t('settings.ai.deleteLlmAria')}
                               onClick={() => {
                                 setAiActionBusy(true);
                                 void deleteModelApi(selectedModelId)
@@ -2027,25 +2273,29 @@ export function MainWalletHome({
                       {otherModels.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-[11.5px] font-semibold text-[#111114]">
-                            Речь, голос и зрение (ONNX)
+                            {t('settings.ai.onnxTitle')}
                           </p>
                           <div className="divide-y divide-[#F1F1F4] rounded-[12px] bg-[#F8F8FA] px-2.5 ring-1 ring-[#EAEAEF]">
                             {otherModels.map((m) => {
                               const sizeLabel =
                                 m.size_bytes >= 1_048_576
-                                  ? `${(m.size_bytes / 1_048_576).toFixed(1)} МБ`
-                                  : `${Math.round(m.size_bytes / 1024)} КБ`;
+                                  ? t('settings.ai.mbUnit', {
+                                      mb: (m.size_bytes / 1_048_576).toFixed(1),
+                                    })
+                                  : t('settings.ai.kbUnit', {
+                                      kb: Math.round(m.size_bytes / 1024),
+                                    });
                               const kindLabel =
                                 m.kind === 'STT'
-                                  ? 'Речь STT'
+                                  ? t('settings.ai.kindStt')
                                   : m.kind === 'VAD'
-                                    ? 'Детектор речи'
+                                    ? t('settings.ai.kindVad')
                                     : m.kind === 'SPEAKER_EMBEDDING'
-                                      ? 'Голос CAM++'
+                                      ? t('settings.ai.kindSpeaker')
                                       : m.kind === 'OCR_DET'
-                                        ? 'Чек OCR Det'
+                                        ? t('settings.ai.kindOcrDet')
                                         : m.kind === 'OCR_REC'
-                                          ? 'Чек OCR Cyrillic'
+                                          ? t('settings.ai.kindOcrRec')
                                           : m.kind;
                               return (
                                 <div key={m.id} className="flex items-center justify-between gap-2 py-2">
@@ -2054,7 +2304,12 @@ export function MainWalletHome({
                                       {kindLabel} · {sizeLabel}
                                     </p>
                                     <p className="truncate text-[10.5px] text-[#71717A]">
-                                      {m.id} {m.loaded ? '· Активна' : m.downloaded ? '· Скачана' : '· Не скачана'}
+                                      {m.id}{' '}
+                                      {m.loaded
+                                        ? t('settings.ai.statusLoaded')
+                                        : m.downloaded
+                                          ? t('settings.ai.statusDownloaded')
+                                          : t('settings.ai.statusMissing')}
                                     </p>
                                   </div>
                                   <div className="flex shrink-0 items-center gap-1">
@@ -2071,13 +2326,15 @@ export function MainWalletHome({
                                           })
                                             .then(setAiStatus)
                                             .catch((e) =>
-                                              setAiActionError(e instanceof Error ? e.message : 'Ошибка загрузки'),
+                                              setAiActionError(
+                                                e instanceof Error ? e.message : t('settings.ai.errDownload'),
+                                              ),
                                             )
                                             .finally(() => setAiActionBusy(false));
                                         }}
                                         className="h-[28px] rounded-full bg-[#111114] px-2.5 text-[10.5px] font-medium text-white disabled:opacity-50 cursor-pointer"
                                       >
-                                        Скачать
+                                        {t('settings.ai.downloadBtn')}
                                       </button>
                                     ) : (
                                       <>
@@ -2092,20 +2349,22 @@ export function MainWalletHome({
                                                 .then(setAiStatus)
                                                 .catch((e) =>
                                                   setAiActionError(
-                                                    e instanceof Error ? e.message : 'Ошибка активации',
+                                                    e instanceof Error
+                                                      ? e.message
+                                                      : t('settings.ai.errActivate'),
                                                   ),
                                                 )
                                                 .finally(() => setAiActionBusy(false));
                                             }}
                                             className="h-[28px] rounded-full bg-white px-2.5 text-[10.5px] font-medium text-[#111114] ring-1 ring-[#EAEAEF] cursor-pointer"
                                           >
-                                            Вкл
+                                            {t('settings.ai.enableBtn')}
                                           </button>
                                         )}
                                         <button
                                           type="button"
                                           disabled={aiActionBusy}
-                                          aria-label={`Удалить ${m.id}`}
+                                          aria-label={t('settings.ai.deleteModelAria', { id: m.id })}
                                           onClick={() => {
                                             setAiActionBusy(true);
                                             void deleteModelApi(m.id)
@@ -2130,7 +2389,7 @@ export function MainWalletHome({
                       {modelTestResults && modelTestResults.length > 0 && (
                         <div className="rounded-[12px] bg-[#F8F8FA] p-2.5 ring-1 ring-[#EAEAEF] space-y-1">
                           <p className="text-[11px] font-semibold text-[#111114]">
-                            Результаты диагностики:
+                            {t('settings.ai.diagnosticsTitle')}
                           </p>
                           {modelTestResults.map((r) => (
                             <div key={r.kind} className="flex items-start justify-between gap-2 text-[11px]">
@@ -2144,7 +2403,7 @@ export function MainWalletHome({
                     </div>
                   ) : (
                     <p className="mt-2 text-[11.5px] text-[#71717A]">
-                      Загрузка GGUF/ONNX-весов на устройство доступна в Android APK; на десктопе используйте облачный API ниже.
+                      {t('settings.ai.desktopHint')}
                     </p>
                   )}
 
@@ -2161,13 +2420,15 @@ export function MainWalletHome({
                             void startModelBundleDownloadApi(true)
                               .then(setAiStatus)
                               .catch((e) =>
-                                setAiActionError(e instanceof Error ? e.message : 'Ошибка загрузки'),
+                                setAiActionError(
+                                  e instanceof Error ? e.message : t('settings.ai.errDownload'),
+                                ),
                               )
                               .finally(() => setAiActionBusy(false));
                           }}
                           className="mt-1.5 h-[28px] rounded-full bg-[#DC2626] px-3 text-[11px] font-medium text-white cursor-pointer"
                         >
-                          Разрешить и скачать по мобильной сети
+                          {t('settings.ai.allowMeteredRetry')}
                         </button>
                       )}
                     </div>
@@ -2239,10 +2500,12 @@ export function MainWalletHome({
                           : 'bg-[#F4F4F6] text-[#52525B]'
                       }`}
                     >
-                      Фон: {sysPerms.battery_optimization_ignored ? 'Без ограничений ✓' : 'Ограничен'}
+                      {sysPerms.battery_optimization_ignored
+                        ? t('wallet.notif.bgUnlimited')
+                        : t('wallet.notif.bgLimited')}
                     </span>
                     <span className="rounded-full bg-[#F4F4F6] px-2.5 py-1 text-[#52525B]">
-                      Устройство: {sysPerms.oem_vendor}
+                      {t('wallet.notif.deviceVendor', { vendor: sysPerms.oem_vendor })}
                     </span>
                   </div>
 
@@ -2294,7 +2557,7 @@ export function MainWalletHome({
                           }
                           className="h-[32px] rounded-full bg-[#F4F4F6] px-3 text-[11.5px] font-medium text-[#111114] cursor-pointer"
                         >
-                          Батарея
+                          {t('wallet.notif.batteryBtn')}
                         </button>
                         <button
                           type="button"
@@ -2305,52 +2568,112 @@ export function MainWalletHome({
                           }
                           className="h-[32px] rounded-full bg-[#F4F4F6] px-3 text-[11.5px] font-medium text-[#111114] cursor-pointer"
                         >
-                          Автозапуск OEM
+                          {t('wallet.notif.autostartBtn')}
                         </button>
                       </div>
                     </>
                   )}
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={notifBusy}
-                      data-testid="notif-test-ingest-btn"
-                      onClick={() => {
-                        setNotifBusy(true);
-                        setNotifNotice(null);
-                        void testNotificationIngestApi()
-                          .then((res) => {
-                            setSysPerms(res.permissions);
-                            onWalletStateSync?.(res.state);
-                            setNotifNotice(res.summary_ru);
-                          })
-                          .catch((e) =>
-                            setNotifNotice(e instanceof Error ? e.message : 'Ошибка теста SMS'),
-                          )
-                          .finally(() => setNotifBusy(false));
-                      }}
-                      className="h-[32px] rounded-full bg-[#F4F4F6] px-3 text-[11.5px] font-medium text-[#111114] cursor-pointer"
-                    >
-                      {notifBusy ? 'Проверка…' : 'Тест парсера SMS'}
-                    </button>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={notifBusy}
+                        data-testid="notif-test-ingest-btn"
+                        onClick={() => {
+                          setNotifBusy(true);
+                          setNotifNotice(null);
+                          void testNotificationIngestApi()
+                            .then((res) => {
+                              setSysPerms(res.permissions);
+                              if (!res.dry_run && res.persisted !== false) {
+                                onWalletStateSync?.(res.state);
+                              }
+                              if (res.ok && typeof res.parsed_amount_tiyin === 'number') {
+                                const tiyin = res.parsed_amount_tiyin;
+                                const whole = Math.floor(tiyin / 100);
+                                const frac = Math.abs(tiyin % 100);
+                                const formattedAmount =
+                                  frac > 0
+                                    ? `${formatUzs(whole).replace(/\s*(сум|so‘m)$/i, '')},${String(frac).padStart(2, '0')} ${t('common.sum')}`
+                                    : formatUzs(whole);
+                                const senderTitle = res.title || 'SMS';
+                                if (res.direction === 'INFLOW' || res.outcome_code === 'PARSER_TEST_INFLOW') {
+                                  setNotifNotice(
+                                    t('wallet.notif.testDryRunInflow', {
+                                      amount: formattedAmount,
+                                      title: senderTitle,
+                                    }),
+                                  );
+                                } else {
+                                  setNotifNotice(
+                                    t('wallet.notif.testDryRunOutflow', {
+                                      amount: formattedAmount,
+                                      title: senderTitle,
+                                    }),
+                                  );
+                                }
+                              } else {
+                                setNotifNotice(t('wallet.notif.testDryRunFiltered'));
+                              }
+                            })
+                            .catch((e) =>
+                              setNotifNotice(
+                                e instanceof Error ? e.message : t('wallet.notif.testSmsErr'),
+                              ),
+                            )
+                            .finally(() => setNotifBusy(false));
+                        }}
+                        className="h-[32px] rounded-full bg-[#F4F4F6] px-3 text-[11.5px] font-medium text-[#111114] cursor-pointer"
+                      >
+                        {notifBusy ? t('wallet.notif.testSmsBusy') : t('wallet.notif.testSmsBtn')}
+                      </button>
+                    </div>
+                    <p className="text-[10.5px] text-[#71717A]">{t('wallet.notif.testSmsHint')}</p>
                   </div>
 
                   {notifNotice && (
-                    <p className="text-[11.5px] font-medium text-[#059669]">{notifNotice}</p>
+                    <p
+                      data-testid="notif-test-notice"
+                      className="text-[11.5px] font-medium text-[#059669]"
+                    >
+                      {notifNotice}
+                    </p>
                   )}
 
                   {sysPerms.recent_notifications.length > 0 && (
                     <div className="space-y-1 rounded-[12px] bg-[#F8F8FA] p-2.5 ring-1 ring-[#EAEAEF]">
                       <p className="text-[11px] font-semibold text-[#111114]">
-                        Недавние перехваченные уведомления:
+                        {t('wallet.notif.recentTitle')}
                       </p>
-                      {sysPerms.recent_notifications.slice(0, 4).map((ev) => (
-                        <div key={ev.id} className="text-[10.5px] text-[#52525B]">
-                          <span className="font-semibold text-[#111114]">{ev.title}</span> ({ev.outcome}):{' '}
-                          {ev.masked_text}
-                        </div>
-                      ))}
+                      {sysPerms.recent_notifications.slice(0, 4).map((ev) => {
+                        const outcomeKey = `wallet.notif.outcome.${ev.outcome}` as Parameters<typeof t>[0];
+                        const localizedOutcome = (
+                          [
+                            'PARSER_TEST_DRY_RUN',
+                            'PARSER_TEST_FILTERED',
+                            'PARSER_TEST_OUTFLOW',
+                            'PARSER_TEST_INFLOW',
+                            'EXPENSE',
+                            'INFLOW',
+                            'RECONCILED',
+                            'INCOMING_BILL',
+                            'REVIEW_QUEUED',
+                          ].includes(ev.outcome)
+                            ? t(outcomeKey)
+                            : ev.outcome
+                        );
+                        const localizedMasked = ev.masked_text.replaceAll(
+                          '[СКРЫТО]',
+                          t('wallet.notif.hiddenBalance'),
+                        );
+                        return (
+                          <div key={ev.id} className="text-[10.5px] text-[#52525B]">
+                            <span className="font-semibold text-[#111114]">{ev.title}</span> ({localizedOutcome}):{' '}
+                            {localizedMasked}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </>
@@ -2365,13 +2688,18 @@ export function MainWalletHome({
                 <div className="flex items-center gap-2">
                   <Mic className="h-4 w-4 text-[#111114] shrink-0" />
                   <div>
-                    <p className="text-[14px] font-semibold text-[#111114]">
-                      Голос владельца (CAM++)
+                    <p
+                      data-testid="settings-voice-title"
+                      className="text-[14px] font-semibold text-[#111114]"
+                    >
+                      {t('settings.voice.title')}
                     </p>
                     <p className="text-[11.5px] text-[#71717A]">
                       {speakerStatus?.enrolled
-                        ? `Профиль создан (${speakerStatus.profile?.model_id ?? 'CAM++'})`
-                        : 'Голосовой слепок не записан'}
+                        ? t('settings.voice.enrolled', {
+                            model: speakerStatus.profile?.model_id ?? 'CAM++',
+                          })
+                        : t('settings.voice.notEnrolled')}
                     </p>
                   </div>
                 </div>
@@ -2382,7 +2710,9 @@ export function MainWalletHome({
                       : 'bg-[#F4F4F6] text-[#52525B]'
                   }`}
                 >
-                  {speakerStatus?.onnx_ready ? 'ONNX CAM++' : 'Базовый'}
+                  {speakerStatus?.onnx_ready
+                    ? t('settings.voice.badgeOnnx')
+                    : t('settings.voice.badgeBasic')}
                 </span>
               </div>
 
@@ -2393,7 +2723,7 @@ export function MainWalletHome({
                     disabled={speakerBusy}
                     onClick={() => {
                       setSpeakerBusy(true);
-                      setSpeakerNotice('Скажите любую фразу (3 сек)…');
+                      setSpeakerNotice(t('settings.voice.promptSpeak'));
                       void enrollSpeakerSampleApi()
                         .then((res) => {
                           setSpeakerStatus(res.speaker);
@@ -2402,17 +2732,26 @@ export function MainWalletHome({
                             setSpeakerSamplesRequired(res.samples_required);
                           }
                           setSpeakerNotice(
-                            `Записан образец ${res.samples_collected}/${res.samples_required} (${res.is_neural_onnx ? 'ONNX' : 'эвристика'})`,
+                            t('settings.voice.sampleSaved', {
+                              collected: res.samples_collected,
+                              required: res.samples_required,
+                              mode: res.is_neural_onnx ? 'ONNX' : t('settings.voice.modeHeuristic'),
+                            }),
                           );
                         })
                         .catch((e) =>
-                          setSpeakerNotice(e instanceof Error ? e.message : 'Ошибка записи голоса'),
+                          setSpeakerNotice(
+                            e instanceof Error ? e.message : t('settings.voice.errRecord'),
+                          ),
                         )
                         .finally(() => setSpeakerBusy(false));
                     }}
                     className="h-[32px] rounded-full bg-[#111114] px-3 text-[11.5px] font-medium text-white disabled:opacity-50 cursor-pointer"
                   >
-                    Записать образец ({speakerSamplesCollected}/{speakerSamplesRequired})
+                    {t('settings.voice.recordBtn', {
+                      collected: speakerSamplesCollected,
+                      required: speakerSamplesRequired,
+                    })}
                   </button>
 
                   {speakerSamplesCollected >= speakerSamplesRequired && (
@@ -2424,16 +2763,18 @@ export function MainWalletHome({
                         void finishSpeakerEnrollApi()
                           .then((res) => {
                             setSpeakerStatus(res.speaker);
-                            setSpeakerNotice('Голосовой профиль сохранён!');
+                            setSpeakerNotice(t('settings.voice.profileSaved'));
                           })
                           .catch((e) =>
-                            setSpeakerNotice(e instanceof Error ? e.message : 'Нужно больше образцов'),
+                            setSpeakerNotice(
+                              e instanceof Error ? e.message : t('settings.voice.errNeedMore'),
+                            ),
                           )
                           .finally(() => setSpeakerBusy(false));
                       }}
                       className="h-[32px] rounded-full bg-[#ECFDF5] px-3 text-[11.5px] font-medium text-[#059669] cursor-pointer"
                     >
-                      Сохранить профиль
+                      {t('settings.voice.saveProfileBtn')}
                     </button>
                   )}
 
@@ -2444,21 +2785,33 @@ export function MainWalletHome({
                         disabled={speakerBusy}
                         onClick={() => {
                           setSpeakerBusy(true);
-                          setSpeakerNotice('Говорите 3 секунды для проверки…');
+                          setSpeakerNotice(t('settings.voice.promptVerify'));
                           void verifySpeakerVoiceApi()
-                            .then((res) =>
+                            .then((res) => {
+                              const decisionMap: Record<string, Parameters<typeof t>[0]> = {
+                                OWNER: 'settings.voice.decision.OWNER',
+                                NOT_OWNER: 'settings.voice.decision.NOT_OWNER',
+                                NO_PROFILE: 'settings.voice.decision.NO_PROFILE',
+                                MODEL_MISMATCH: 'settings.voice.decision.MODEL_MISMATCH',
+                              };
+                              const decKey = decisionMap[res.decision];
                               setSpeakerNotice(
-                                `Результат: ${res.decision} (сходство ${(res.score * 100).toFixed(0)}%)`,
-                              ),
-                            )
+                                t('settings.voice.verifyResult', {
+                                  decision: decKey ? t(decKey) : res.decision,
+                                  score: (res.score * 100).toFixed(0),
+                                }),
+                              );
+                            })
                             .catch((e) =>
-                              setSpeakerNotice(e instanceof Error ? e.message : 'Ошибка проверки голоса'),
+                              setSpeakerNotice(
+                                e instanceof Error ? e.message : t('settings.voice.errVerify'),
+                              ),
                             )
                             .finally(() => setSpeakerBusy(false));
                         }}
                         className="h-[32px] rounded-full bg-[#F4F4F6] px-3 text-[11.5px] font-medium text-[#111114] cursor-pointer"
                       >
-                        Проверить голос
+                        {t('settings.voice.verifyBtn')}
                       </button>
                       <button
                         type="button"
@@ -2469,14 +2822,14 @@ export function MainWalletHome({
                             .then((res) => {
                               setSpeakerStatus(res.speaker);
                               setSpeakerSamplesCollected(0);
-                              setSpeakerNotice('Голосовой профиль удалён');
+                              setSpeakerNotice(t('settings.voice.profileDeleted'));
                             })
                             .catch(() => {})
                             .finally(() => setSpeakerBusy(false));
                         }}
                         className="h-[32px] rounded-full bg-[#FEF2F2] px-3 text-[11.5px] font-medium text-[#DC2626] cursor-pointer"
                       >
-                        Сбросить
+                        {t('settings.voice.resetBtn')}
                       </button>
                     </>
                   )}
@@ -2497,12 +2850,12 @@ export function MainWalletHome({
                   <KeyRound className="h-4 w-4 text-[#111114] shrink-0" />
                   <div>
                     <p className="text-[14px] font-semibold text-[#111114]">
-                      Облачный ИИ (Dev Fallback)
+                      {t('settings.cloud.title')}
                     </p>
                     <p className="text-[11.5px] text-[#71717A]">
                       {aiStatus?.cloud_configured
-                        ? `Настроен: ${aiStatus.cloud_key_masked}`
-                        : 'Опциональный OpenAI-совместимый ключ для свободного чата'}
+                        ? t('settings.cloud.configured', { masked: aiStatus.cloud_key_masked })
+                        : t('settings.cloud.notConfigured')}
                     </p>
                   </div>
                 </div>
@@ -2514,8 +2867,8 @@ export function MainWalletHome({
                   data-testid="cloud-ai-key-input"
                   value={cloudKeyInput}
                   onChange={(e) => setCloudKeyInput(e.target.value)}
-                  placeholder="API Key (sk-... или Coarena)"
-                  aria-label="API Key облачного ИИ"
+                  placeholder={t('settings.cloud.keyPlaceholder')}
+                  aria-label={t('settings.cloud.keyAria')}
                   className="h-[40px] w-full rounded-[12px] bg-[#F8F8FA] px-3 text-[12.5px] text-[#111114] ring-1 ring-[#EAEAEF] placeholder:text-[#9CA3AF] outline-none"
                 />
                 <div className="grid grid-cols-2 gap-2">
@@ -2571,16 +2924,18 @@ export function MainWalletHome({
                         .then((next) => {
                           setAiStatus(next);
                           setCloudKeyInput('');
-                          setCloudSavedNotice('Настройки облачного ИИ сохранены');
+                          setCloudSavedNotice(t('settings.cloud.savedNotice'));
                         })
                         .catch((e) =>
-                          setAiActionError(e instanceof Error ? e.message : 'Ошибка сохранения ключа'),
+                          setAiActionError(
+                            e instanceof Error ? e.message : t('settings.cloud.errSave'),
+                          ),
                         )
                         .finally(() => setAiActionBusy(false));
                     }}
                     className="h-[36px] rounded-full bg-[#111114] px-4 text-[12px] font-medium text-white cursor-pointer"
                   >
-                    Сохранить
+                    {t('common.save')}
                   </button>
                   {aiStatus?.cloud_configured && (
                     <button
@@ -2593,14 +2948,14 @@ export function MainWalletHome({
                           .then((next) => {
                             setAiStatus(next);
                             setCloudKeyInput('');
-                            setCloudSavedNotice('Ключ удалён');
+                            setCloudSavedNotice(t('settings.cloud.keyDeleted'));
                           })
                           .catch(() => {})
                           .finally(() => setAiActionBusy(false));
                       }}
                       className="h-[36px] rounded-full bg-[#F4F4F6] px-3.5 text-[12px] font-medium text-[#52525B] cursor-pointer"
                     >
-                      Очистить
+                      {t('settings.cloud.clearBtn')}
                     </button>
                   )}
                 </div>
@@ -2617,30 +2972,32 @@ export function MainWalletHome({
                   <div>
                     <p className="text-[13.5px] font-medium text-[#111114]">ArgonCore SQLCipher</p>
                     <p className="text-[11.5px] text-[#71717A]">
-                      {isNativeAndroid ? 'Android Keystore ECDSA P-256' : 'ECDSA P-256 · Локально'}
+                      {isNativeAndroid
+                        ? t('settings.sec.keystoreAndroid')
+                        : t('settings.sec.keystoreDesktop')}
                     </p>
                   </div>
                 </div>
-                <span className="text-[12px] font-medium text-[#059669]">Активно</span>
+                <span className="text-[12px] font-medium text-[#059669]">{t('settings.sec.active')}</span>
               </div>
 
               <div className="flex items-center justify-between py-3">
                 <div>
-                  <p className="text-[13.5px] font-medium text-[#111114]">Передача балансов вовне</p>
-                  <p className="text-[11.5px] text-[#71717A]">Контекст кошелька для облачного ИИ</p>
+                  <p className="text-[13.5px] font-medium text-[#111114]">{t('settings.sec.contextTitle')}</p>
+                  <p className="text-[11.5px] text-[#71717A]">{t('settings.sec.contextSubtitle')}</p>
                 </div>
                 <span
                   className={`text-[12px] font-medium ${
                     privacyContextShared ? 'text-[#D97706]' : 'text-[#059669]'
                   }`}
                 >
-                  {privacyContextShared ? 'Вкл' : 'Скрыто'}
+                  {privacyContextShared ? t('settings.sec.on') : t('settings.sec.hidden')}
                 </span>
               </div>
 
               <div className="flex items-center justify-between py-3">
                 <div>
-                  <p className="text-[13.5px] font-medium text-[#111114]">Подключённые карты</p>
+                  <p className="text-[13.5px] font-medium text-[#111114]">{t('settings.sec.cardsTitle')}</p>
                   <p className="text-[11.5px] text-[#71717A]">
                     {cards.map((c) => `${c.label} ••${c.last4}`).join(', ')}
                   </p>
@@ -2662,12 +3019,12 @@ export function MainWalletHome({
                     <Volume2 className="h-4 w-4 text-[#111114]" />
                   )}
                   <div>
-                    <p className="text-[13.5px] font-medium text-[#111114]">Тактильный звук 3D</p>
-                    <p className="text-[11.5px] text-[#71717A]">Звук карт и монеты 1 тийин</p>
+                    <p className="text-[13.5px] font-medium text-[#111114]">{t('settings.sec.soundTitle')}</p>
+                    <p className="text-[11.5px] text-[#71717A]">{t('settings.sec.soundSubtitle')}</p>
                   </div>
                 </div>
                 <span className="text-[12px] font-semibold text-[#111114]">
-                  {audioMuted ? 'Выкл' : 'Вкл'}
+                  {audioMuted ? t('settings.sec.off') : t('settings.sec.on')}
                 </span>
               </button>
             </div>
@@ -2683,7 +3040,7 @@ export function MainWalletHome({
               className="flex h-[46px] w-full items-center justify-center gap-2 rounded-full bg-white text-[14px] font-medium text-[#111114] ring-1 ring-[#EAEAEF] transition-transform active:scale-[0.98] cursor-pointer"
             >
               <Plus className="h-4 w-4" strokeWidth={2} />
-              <span>Добавить 3D-карту</span>
+              <span>{t('settings.action.addCard')}</span>
             </button>
 
             <button
@@ -2695,11 +3052,182 @@ export function MainWalletHome({
               className="flex h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#111114] text-[14px] font-medium text-white transition-transform active:scale-[0.98] cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" strokeWidth={2} />
-              <span>Повторить онбординг</span>
+              <span>{t('settings.action.replayOnboarding')}</span>
             </button>
           </div>
         </div>
       </div>
+
+      {undoDeleteCard && (
+        <div
+          data-testid="wallet-undo-delete-toast"
+          className="absolute inset-x-4 bottom-[96px] z-[60] flex items-center justify-between gap-3 rounded-full bg-[#111114] px-4 py-2.5 text-[12.5px] text-white shadow-xl"
+        >
+          <span>{t('card.details.deleted', { last4: undoDeleteCard.last4 })}</span>
+          <button
+            type="button"
+            onClick={handleUndoCardDelete}
+            className="font-semibold text-[#F3DC8B] cursor-pointer"
+          >
+            {t('card.details.undoDelete')}
+          </button>
+        </div>
+      )}
+
+      {cardDetailsOpen && pendingDeleteCardId !== activeCard.id && (
+        <div
+          data-testid="card-details-modal"
+          className="absolute inset-0 z-[55] flex items-end justify-center bg-black/50 p-3"
+          onClick={() => setCardDetailsOpen(false)}
+        >
+          <div
+            className="max-h-[86%] w-full max-w-[390px] overflow-y-auto rounded-[26px] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-[16px] font-semibold text-[#111114]">
+                {t('card.details.title')}
+              </h2>
+              <button
+                type="button"
+                aria-label={t('common.close')}
+                onClick={() => setCardDetailsOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F4F6] text-[#111114] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="card-details-flip-btn"
+              onClick={() => setCardDetailsFlipped((f) => !f)}
+              className="mt-3.5 block w-full text-left cursor-pointer"
+            >
+              {cardDetailsFlipped ? (
+                <div className="flex aspect-[1.586/1] w-full flex-col justify-between rounded-[20px] bg-[#18181B] p-4 text-white">
+                  <div className="h-7 w-full rounded bg-black/60" />
+                  <div className="flex flex-col gap-1 text-[12px]">
+                    <div className="flex justify-between">
+                      <span className="text-white/60">{t('card.details.network')}</span>
+                      <span className="font-semibold uppercase">{activeCard.network}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-white/60">{t('card.details.issuer')}</span>
+                      <span className="font-semibold">{activeCard.label || t('card.details.issuerUnknown')}</span>
+                    </div>
+                    {activeCard.expiryYm && (
+                      <div className="flex justify-between">
+                        <span className="text-white/60">{t('card.details.expiry')}</span>
+                        <span className="font-semibold tabular-nums">{activeCard.expiryYm}</span>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-center text-[10.5px] text-white/60">{t('card.details.flip')}</p>
+                </div>
+              ) : (
+                <RealBankCard bankId={activeCard.bankId} last4={activeCard.last4} showLast4 className="w-full" />
+              )}
+            </button>
+
+            <div className="mt-3 rounded-[14px] bg-[#FAFAFC] px-3 py-2.5 text-[12px]">
+              <div className="flex justify-between">
+                <span className="text-[#71717A]">{t('card.details.balanceSource')}</span>
+                <span className="font-medium text-[#111114]">{cardBalanceSourceLabel(activeCard.balanceSource)}</span>
+              </div>
+              <div className="mt-1 flex justify-between">
+                <span className="text-[#71717A]">{t('card.details.network')}</span>
+                <span className="font-medium uppercase text-[#111114]">{activeCard.network}</span>
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                data-testid="card-rename-input"
+                value={cardRenameInput}
+                maxLength={48}
+                onChange={(e) => setCardRenameInput(e.target.value)}
+                placeholder={t('card.details.renamePlaceholder')}
+                aria-label={t('card.details.rename')}
+                className="h-[38px] min-w-0 flex-1 rounded-[12px] bg-[#FAFAFC] px-3 text-[13px] text-[#111114] ring-1 ring-[#E4E4E7] outline-none"
+              />
+              <button
+                type="button"
+                disabled={cardDetailsBusy}
+                data-testid="card-rename-save-btn"
+                onClick={() => void handleRenameCard()}
+                className="h-[38px] rounded-[12px] bg-[#111114] px-3.5 text-[12.5px] font-medium text-white cursor-pointer disabled:opacity-50"
+              >
+                {t('card.details.saveName')}
+              </button>
+            </div>
+
+            {cardDetailsNotice && (
+              <p className="mt-2 rounded-[10px] bg-[#ECFDF5] px-3 py-1.5 text-[11.5px] text-[#047857]">
+                {cardDetailsNotice}
+              </p>
+            )}
+            {cardDetailsError && (
+              <p className="mt-2 rounded-[10px] bg-[#FEF2F2] px-3 py-1.5 text-[11.5px] text-[#B91C1C]">
+                {cardDetailsError}
+              </p>
+            )}
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={cardDetailsBusy || activeCard.isDefault}
+                data-testid="card-set-default-btn"
+                onClick={() => void handleSetDefaultCard()}
+                className="h-[38px] rounded-[12px] bg-[#F4F4F6] text-[12px] font-medium text-[#111114] cursor-pointer disabled:opacity-50"
+              >
+                {activeCard.isDefault ? t('card.details.isDefault') : t('card.details.setDefault')}
+              </button>
+              <button
+                type="button"
+                disabled={cardDetailsBusy}
+                data-testid="card-refresh-btn"
+                onClick={() => void handleRefreshCardInfo()}
+                className="inline-flex h-[38px] items-center justify-center gap-1.5 rounded-[12px] bg-[#F4F4F6] text-[12px] font-medium text-[#111114] cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>{t('card.details.refresh')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCardDetailsOpen(false);
+                  onOpenTransactions(false, activeCard.id);
+                }}
+                className="h-[38px] rounded-[12px] bg-[#F4F4F6] text-[12px] font-medium text-[#111114] cursor-pointer"
+              >
+                {t('card.details.viewTx')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCardDetailsOpen(false);
+                  onOpenAnalytics?.(activeCard.id);
+                }}
+                className="h-[38px] rounded-[12px] bg-[#F4F4F6] text-[12px] font-medium text-[#111114] cursor-pointer"
+              >
+                {t('card.details.viewAnalytics')}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="card-delete-btn"
+              onClick={handleDeleteCardWithUndo}
+              className="mt-3 flex h-[40px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#FEF2F2] text-[12.5px] font-semibold text-[#DC2626] cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('card.details.delete')}</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

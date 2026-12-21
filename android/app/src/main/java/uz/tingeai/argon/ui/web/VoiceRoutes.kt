@@ -50,11 +50,13 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     private suspend fun handleVoiceStart(
         method: String,
         @Suppress("UNUSED_PARAMETER") path: String,
-        @Suppress("UNUSED_PARAMETER") body: JSONObject,
+        body: JSONObject,
         @Suppress("UNUSED_PARAMETER") nowSec: Long,
     ): Pair<Int, String> {
         BridgeJson.requireMethod(method, "POST")
-        return 200 to startNativeVoiceCapture().toString()
+        val requestedLocale = body.optString("locale", "ru").trim().lowercase()
+        val langTag = if (requestedLocale.startsWith("uz")) "uz-UZ" else "ru-RU"
+        return 200 to startNativeVoiceCapture(langTag).toString()
     }
 
     private suspend fun handleVoiceStop(
@@ -101,7 +103,7 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     4103,
                 )
             }
-            throw IllegalStateException("Разрешите доступ к микрофону и повторите запись образца")
+            throw BridgeCodedException("MIC_PERMISSION_REQUIRED", "Разрешите доступ к микрофону и повторите запись образца")
         }
         val pcm = captureShortSampleInMemory(durationSec = 3)
         val res = withContext(Dispatchers.IO) {
@@ -156,7 +158,7 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     4104,
                 )
             }
-            throw IllegalStateException("Разрешите доступ к микрофону и повторите проверку голоса")
+            throw BridgeCodedException("MIC_PERMISSION_REQUIRED", "Разрешите доступ к микрофону и повторите проверку голоса")
         }
         val pcm = captureShortSampleInMemory(durationSec = 3)
         val res = withContext(Dispatchers.IO) {
@@ -219,7 +221,7 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             captured ?: FloatArray(0)
         }
 
-    private fun startNativeVoiceCapture(): JSONObject {
+    private fun startNativeVoiceCapture(langTag: String = "ru-RU"): JSONObject {
         val hasAudioPermission = ContextCompat.checkSelfPermission(
             ctx.activity,
             Manifest.permission.RECORD_AUDIO,
@@ -235,15 +237,19 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             return JSONObject()
                 .put("ok", false)
                 .put("mode", "permission_requested")
-                .put("error", "Разрешите доступ к микрофону и повторите")
+                .put("error_code", "MIC_PERMISSION_REQUIRED")
+                .put("error", if (langTag.startsWith("uz")) "Mikrofonga ruxsat bering va qayta urinib koʻring" else "Разрешите доступ к микрофону и повторите")
         }
 
         stopVoiceCaptureInternal()
         lastVoiceTranscript = ""
         voiceListeningFlag.set(true)
 
-        val hasOfflineStt = OfflineSpeechRecognizer.isReady() ||
-            LocalModelManager.resolveExtractedSttModelDir(ctx.activity) != null
+        // GigaAM offline STT is Russian-only; for Uzbek prefer Android SpeechRecognizer with uz-UZ
+        val hasOfflineStt = !langTag.startsWith("uz") && (
+            OfflineSpeechRecognizer.isReady() ||
+                LocalModelManager.resolveExtractedSttModelDir(ctx.activity) != null
+            )
         if (hasOfflineStt) {
             voiceCaptureJob = ctx.scope.launch(Dispatchers.IO) {
                 try {
@@ -339,7 +345,8 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                 )
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }

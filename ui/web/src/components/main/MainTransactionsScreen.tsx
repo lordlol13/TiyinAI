@@ -18,6 +18,7 @@ export interface MainTransactionsScreenProps {
   activeCardIndex: number;
   transactions: WalletTransaction[];
   initialSearchOpen?: boolean;
+  initialCardFilter?: 'all' | string;
   visitKey?: number;
   onBack: () => void;
 }
@@ -29,6 +30,7 @@ export function MainTransactionsScreen({
   activeCardIndex,
   transactions,
   initialSearchOpen = false,
+  initialCardFilter = 'all',
   visitKey = 0,
   onBack,
 }: MainTransactionsScreenProps) {
@@ -41,10 +43,15 @@ export function MainTransactionsScreen({
   const activeCard = cards[activeCardIndex] ?? cards[0];
   const theme = MAIN_BANK_THEMES[activeCard.bankId];
 
-  const [selectedCardFilter, setSelectedCardFilter] = useState<'all' | string>('all');
+  const [selectedCardFilter, setSelectedCardFilter] = useState<'all' | string>(initialCardFilter);
+  const [selectedTx, setSelectedTx] = useState<WalletTransaction | null>(null);
   const [searchOpen, setSearchOpen] = useState(initialSearchOpen);
   const [query, setQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSelectedCardFilter(initialCardFilter);
+  }, [initialCardFilter, visitKey]);
 
   useEffect(() => {
     setSearchOpen(initialSearchOpen);
@@ -81,8 +88,20 @@ export function MainTransactionsScreen({
     const q = query.trim().toLowerCase();
     const filtered = transactions.filter((tx) => {
       if (selectedCardFilter !== 'all' && tx.cardId !== selectedCardFilter) return false;
-      if (q && !tx.merchant.toLowerCase().includes(q) && !tx.status.toLowerCase().includes(q)) {
-        return false;
+      if (q) {
+        const localizedStatus =
+          tx.status === 'Получено'
+            ? t('tx.status.received')
+            : tx.status === 'Оплачено'
+              ? t('tx.status.paid')
+              : tx.status;
+        if (
+          !tx.merchant.toLowerCase().includes(q) &&
+          !tx.status.toLowerCase().includes(q) &&
+          !localizedStatus.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
       }
       return true;
     });
@@ -212,11 +231,13 @@ export function MainTransactionsScreen({
                     const isPositive = tx.amountUzs > 0;
                     const delayMs = Math.min(280, rowSeq++ * 35);
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={tx.id}
                         data-testid={`tx-row-${tx.id}`}
+                        onClick={() => setSelectedTx(tx)}
                         style={{ animationDelay: `${delayMs}ms` }}
-                        className="stagger-item-in flex h-[60px] items-center justify-between gap-3"
+                        className="stagger-item-in flex h-[60px] w-full items-center justify-between gap-3 text-left transition-colors active:bg-black/[0.03] cursor-pointer"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <MerchantBrandIcon
@@ -229,7 +250,12 @@ export function MainTransactionsScreen({
                               {tx.merchant}
                             </p>
                             <p className="mt-0.5 text-[12px] leading-[15px] text-[#71717A] tabular-nums">
-                              {tx.status} · {tx.time}
+                              {tx.status === 'Получено'
+                                ? t('tx.status.received')
+                                : tx.status === 'Оплачено'
+                                  ? t('tx.status.paid')
+                                  : tx.status}{' '}
+                              · {tx.time}
                             </p>
                           </div>
                         </div>
@@ -241,7 +267,7 @@ export function MainTransactionsScreen({
                         >
                           {formatUzs(tx.amountUzs, true)}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -250,6 +276,105 @@ export function MainTransactionsScreen({
           </div>
         )}
       </div>
+
+      {selectedTx && (() => {
+        const txCard = cards.find((c) => c.id === selectedTx.cardId);
+        const isPos = selectedTx.amountUzs > 0;
+        const catUpper = (selectedTx.category ?? '').toUpperCase();
+        const isSelf = catUpper === 'SELF_TRANSFER' || catUpper === 'INTERNAL_TRANSFER';
+        const dtStr = selectedTx.occurredAt
+          ? new Date(selectedTx.occurredAt * 1000).toLocaleString('ru-RU', {
+              timeZone: 'Asia/Tashkent',
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : selectedTx.time;
+        return (
+          <div
+            data-testid="tx-details-modal"
+            className="absolute inset-0 z-50 flex items-end justify-center bg-black/45 p-3"
+            onClick={() => setSelectedTx(null)}
+          >
+            <div
+              className="w-full max-w-[390px] rounded-[24px] bg-white p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-[16px] font-semibold text-[#111114]">
+                  {t('tx.details.title')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTx(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F4F6] text-[#111114] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-4 flex items-center gap-3">
+                <MerchantBrandIcon brand={selectedTx.brand} initials={selectedTx.initials} size={42} />
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold text-[#111114]">
+                    {selectedTx.merchant}
+                  </p>
+                  <p
+                    className={`mt-0.5 text-[18px] font-bold tabular-nums ${
+                      isPos ? 'text-[#059669]' : 'text-[#111114]'
+                    }`}
+                  >
+                    {formatUzs(selectedTx.amountUzs, true)}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-4 divide-y divide-[#F1F1F4] rounded-[16px] bg-[#FAFAFC] px-3.5 text-[13px]">
+                <div className="flex justify-between py-2.5">
+                  <span className="text-[#71717A]">{t('tx.details.direction')}</span>
+                  <span className="font-medium text-[#111114]">
+                    {isSelf
+                      ? t('tx.details.directionTransfer')
+                      : isPos
+                        ? t('tx.details.directionIn')
+                        : t('tx.details.directionOut')}
+                  </span>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <span className="text-[#71717A]">{t('tx.details.card')}</span>
+                  <span className="font-medium text-[#111114] tabular-nums">
+                    {txCard ? `${txCard.label} · •••• ${txCard.last4}` : '—'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <span className="text-[#71717A]">{t('tx.details.category')}</span>
+                  <span className="font-medium text-[#111114]">
+                    {selectedTx.category || t('chat.spend.cat.other')}
+                  </span>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <span className="text-[#71717A]">{t('tx.details.status')}</span>
+                  <span className="font-medium text-[#111114]">
+                    {selectedTx.status === 'Получено'
+                      ? t('tx.status.received')
+                      : selectedTx.status === 'Оплачено'
+                        ? t('tx.status.paid')
+                        : selectedTx.status}
+                  </span>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <span className="text-[#71717A]">{t('tx.details.time')}</span>
+                  <span className="font-medium text-[#111114] tabular-nums">{dtStr}</span>
+                </div>
+                <div className="flex justify-between py-2.5">
+                  <span className="text-[#71717A]">{t('tx.details.source')}</span>
+                  <span className="font-medium text-[#111114]">{t('tx.details.sourceLocal')}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

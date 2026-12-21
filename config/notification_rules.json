@@ -104,21 +104,21 @@
   "expense_patterns": [
     {
       "id": "uzcard_humo_spend_ru",
-      "regex": "(?i)(?:оплата|списание|покупка)\\s*:?\\s*([0-9][0-9\\s.,]*)\\s*(?:сум|uzs).*?карт[аы]\\s*(?:\\*+|\\.\\.\\.)?([0-9]{4})\\s*(?:,|:|-)?\\s*([^.\\n]+)",
+      "regex": "(?i)(?:оплата|списание|покупка)\\s*:?\\s*([0-9]+(?:(?:[ \\u00A0\\u202F]+[0-9]+)|(?:[.,][0-9]+))*)\\s*(?:сум|uzs).*?карт[аы]\\s*(?:\\*+|\\.\\.\\.)?([0-9]{4})\\s*(?:,|:|-)?\\s*([^.\\n]+)",
       "amount_group": 1,
       "card_last4_group": 2,
       "merchant_group": 3
     },
     {
       "id": "uzcard_humo_card_first_lat_uz",
-      "regex": "(?i)(?:pokupka|oplata|spisanie|perevod|yechildi|to['’]?lov|o['’]?tkazma|chiqim)\\s*:?[^\\n]{0,24}?(?:karta|card|карта)?\\s*(?:\\*+|\\*{4}|\\.\\.\\.)?([0-9]{4})\\s*[,:\\s-]+([0-9][0-9\\s.,]*)\\s*(?:сум|sum|so['’]?m|som|uzs)(?:\\s*[,:\\s-]+([^.\\n]+))?",
+      "regex": "(?i)(?:pokupka|oplata|spisanie|perevod|yechildi|to['‘’`]?lov|o['‘’`]?tkazma|chiqim)\\s*:?[^\\n]{0,24}?(?:karta|card|карта)?\\s*(?:\\*+|\\*{4}|\\.\\.\\.)?([0-9]{4})\\s*[,:\\s-]+([0-9]+(?:(?:[ \\u00A0\\u202F]+[0-9]+)|(?:[.,][0-9]+))*)\\s*(?:сум|sum|so['‘’`]?m|som|uzs)(?:\\s*[,:\\s-]+([^.\\n]+))?",
       "amount_group": 2,
       "card_last4_group": 1,
       "merchant_group": 3
     },
     {
       "id": "uz_bank_amount_card_any_order",
-      "regex": "(?i)(?:оплата|оплачено|списание|списано|покупка|перевод|переведено|oplata|spisanie|pokupka|perevod|yechildi|to['’]?lov|o['’]?tkazma|chiqim)\\s*:?\\s*([0-9][0-9\\s.,]*)\\s*(?:сум|sum|so['’]?m|som|uzs)(?:\\s*[,:\\s-]+([^.\\n]{2,64}?))?(?:\\s*(?:,|\\s)\\s*(?:карта|karta|card)\\s*(?:[0-9]{4}\\*+)?(?:\\*+|\\.\\.\\.)?([0-9]{4}))?",
+      "regex": "(?i)(?:оплата|оплачено|списание|списано|покупка|перевод|переведено|oplata|spisanie|pokupka|perevod|yechildi|to['‘’`]?lov|o['‘’`]?tkazma|chiqim)\\s*:?\\s*([0-9]+(?:(?:[ \\u00A0\\u202F]+[0-9]+)|(?:[.,][0-9]+))*)\\s*(?:сум|sum|so['‘’`]?m|som|uzs)(?:\\s*[,:\\s-]+([^.\\n]{2,64}?))?(?:\\s*(?:,|\\s)\\s*(?:карта|karta|card)\\s*(?:[0-9]{4}\\*+)?(?:\\*+|\\.\\.\\.)?([0-9]{4}))?",
       "amount_group": 1,
       "card_last4_group": 3,
       "merchant_group": 2
@@ -127,7 +127,7 @@
   "incoming_bill_patterns": [
     {
       "id": "utility_bill_ru",
-      "regex": "(?i)сч[её]т\\s+(?:за|к\\s+оплате)\\s+([^:\\n0-9]+?)\\s*(?:на\\s+сумму|:)?\\s*([0-9][0-9\\s.,]*)\\s*(?:сум|sum|so['’]?m|uzs)",
+      "regex": "(?i)сч[её]т\\s+(?:за|к\\s+оплате)\\s+([^:\\n0-9]+?)\\s*(?:на\\s+сумму|:)?\\s*([0-9]+(?:(?:[ \\u00A0\\u202F]+[0-9]+)|(?:[.,][0-9]+))*)\\s*(?:сум|sum|so['‘’`]?m|uzs)",
       "merchant_group": 1,
       "amount_group": 2,
       "default_category": "UTILITIES"

@@ -32,15 +32,26 @@ const RU_MONTHS_SHORT = [
   'янв', 'фев', 'мар', 'апр', 'май', 'июн',
   'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
 ];
+const UZ_MONTHS_GEN = [
+  'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun',
+  'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr',
+];
+const UZ_MONTHS_SHORT = [
+  'yan', 'fev', 'mar', 'apr', 'may', 'iyn',
+  'iyl', 'avg', 'sen', 'okt', 'noy', 'dek',
+];
 
 export function buildDailyPointsFromTransactions(
   cardId: string,
   transactions: readonly WalletTransaction[],
   nowDate: Date = new Date(),
+  locale: 'ru' | 'uz' = 'ru',
 ): { points: DailySpendPoint[]; monthlyTotalUzs: number; txCount: number } {
   const DAYS = 10;
   const now = new Date(nowDate.getTime());
   now.setHours(0, 0, 0, 0);
+  const monthsGen = locale === 'uz' ? UZ_MONTHS_GEN : RU_MONTHS_GEN;
+  const monthsShort = locale === 'uz' ? UZ_MONTHS_SHORT : RU_MONTHS_SHORT;
 
   const buckets = new Map<string, number>();
   let monthlyTotalUzs = 0;
@@ -48,6 +59,8 @@ export function buildDailyPointsFromTransactions(
 
   for (const tx of transactions) {
     if (tx.cardId !== cardId || tx.amountUzs >= 0) continue;
+    const cat = (tx.category ?? '').toUpperCase();
+    if (cat === 'SELF_TRANSFER' || cat === 'INTERNAL_TRANSFER') continue;
     const spend = Math.abs(tx.amountUzs);
     monthlyTotalUzs += spend;
     txCount += 1;
@@ -65,8 +78,8 @@ export function buildDailyPointsFromTransactions(
     const day = d.getDate();
     const monthIdx = d.getMonth();
     points.push({
-      dayLabel: `${day} ${RU_MONTHS_GEN[monthIdx] ?? ''}`,
-      shortLabel: `${day} ${RU_MONTHS_SHORT[monthIdx] ?? ''}`,
+      dayLabel: `${day} ${monthsGen[monthIdx] ?? ''}`,
+      shortLabel: `${day} ${monthsShort[monthIdx] ?? ''}`,
       amountUzs: buckets.get(key) ?? 0,
     });
   }

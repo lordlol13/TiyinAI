@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActiveUzumField } from '../utils/uzumCardTextures';
 import { detectCardProgressiveState } from '../utils/blankCardTextures';
+import { identifyCardProgressively } from '../utils/cardBinRegistry';
 import { FrozenCardPayload } from '../utils/cardMeshFactory';
+import {
+  isDuplicateCardInList,
+  isValidExpiryMonthPrefix,
+  maskPanLast4,
+  validateCardExpiry,
+} from '../utils/cardValidation';
 import {
   addUserCardApi,
   deleteUserCardApi,
+  enrollSpeakerSampleApi,
+  fetchSpeakerStatusApi,
   fetchWalletState,
+  finishSpeakerEnrollApi,
   isNativeAndroidBridge,
 } from '../api/argonClient';
 import {
@@ -32,37 +42,24 @@ import { IrisApertureBackdropCanvas } from './IrisApertureBackdropCanvas';
 import { LocalSetupStep4 } from './LocalSetupStep4';
 import { DeviceShell, detectDevicePlatform } from './DeviceShell';
 import { leatherFoley } from '../utils/leatherFoleyAudio';
-import { t } from '../i18n/index.ts';
+import { getLocale, t } from '../i18n/index.ts';
 import {
   startVoiceMonitor,
   VoiceMonitorSession,
 } from '../utils/voiceInputMonitor';
 
 const ONBOARDING_DONE_KEY = 'tiyin_onboarding_done';
-const PIN_HASH_KEY = 'tiyin_pin_hash';
 
-async function sha256Hex(input: string): Promise<string> {
-  if (typeof window === 'undefined' || !window.crypto?.subtle) {
-    return '';
-  }
-  const data = new TextEncoder().encode(`tiyin_salt_v1:${input}`);
-  const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-const VOICE_ENROLLMENT_PHRASES = [
-  '«Тийин, покажи мой баланс»',
-  '«Тийин, переведи сто тысяч папе»',
-  '«Тийин, сколько я потратил сегодня?»',
+const VOICE_PROMPT_KEYS = [
+  'welcome.voicePrompt.1',
+  'welcome.voicePrompt.2',
+  'welcome.voicePrompt.3',
 ] as const;
 
-const VOICE_KARAOKE_WORDS: readonly (readonly string[])[] = [
-  ['«Тийин,', 'покажи', 'мой', 'баланс»'],
-  ['«Тийин,', 'переведи', 'сто', 'тысяч', 'папе»'],
-  ['«Тийин,', 'сколько', 'я', 'потратил', 'сегодня?»'],
-];
+function getVoiceKaraokeWords(idx: number): string[] {
+  const key = VOICE_PROMPT_KEYS[idx];
+  return key ? t(key).split(' ') : [];
+}
 
 const VOICE_PHRASE_SPEAK_MS = 1720;
 const VOICE_PHRASE_HOLD_AFTER_WORDS_MS = 260;
@@ -94,6 +91,20 @@ const BANK_SHORT_NAMES: Record<string, string> = {
   tbc: 'TBC',
   humo: 'HUMO',
   uzcard: 'UZCARD',
+  visa: 'VISA',
+  mastercard: 'Mastercard',
+  unionpay: 'UnionPay',
+  kapitalbank: 'Kapitalbank',
+  hamkorbank: 'Hamkorbank',
+  nbu: 'NBU',
+  ipakyuli: "Ipak Yo'li",
+  agrobank: 'Agrobank',
+  asakabank: 'Asakabank',
+  aloqabank: 'Aloqabank',
+  ipoteka: 'Ipoteka',
+  infinbank: 'InfinBANK',
+  ofb: 'OFB',
+  anorbank: 'ANORBANK',
 };
 
 function formatBankShortName(card: FrozenCardPayload): string {
@@ -139,6 +150,7 @@ export function WelcomePart1View({
   const [addedCards, setAddedCards] = useState<FrozenCardPayload[]>([]);
   const [serverHasCards, setServerHasCards] = useState(false);
   const [cardSyncError, setCardSyncError] = useState<string | null>(null);
+  const [cardExpiryError, setCardExpiryError] = useState<string | null>(null);
   const [isCardFlying, setIsCardFlying] = useState(false);
   const [isHeaderDimmed, setIsHeaderDimmed] = useState(false);
   const [isCardSubmitting, setIsCardSubmitting] = useState(false);
@@ -150,6 +162,7 @@ export function WelcomePart1View({
   const [undoDeleteState, setUndoDeleteState] = useState<{
     payload: FrozenCardPayload;
     slotIndex: number;
+    argonId?: string;
   } | null>(null);
   const [voiceStepActive, setVoiceStepActive] = useState(false);
   const [voicePhraseIndex, setVoicePhraseIndex] = useState(0);
@@ -158,14 +171,15 @@ export function WelcomePart1View({
   const [voiceIlluminatedWords, setVoiceIlluminatedWords] = useState(0);
   const [voicePhraseExiting, setVoicePhraseExiting] = useState(false);
   const [voiceStatusPill, setVoiceStatusPill] = useState<'hidden' | 'analyzing' | 'recorded'>('hidden');
-  const [aiDownloadPercent, setAiDownloadPercent] = useState(57);
+  const [voiceErrorMsg, setVoiceErrorMsg] = useState<string | null>(null);
+  const [voiceModelReady, setVoiceModelReady] = useState<boolean | null>(null);
   const [localSetupActive, setLocalSetupActive] = useState(false);
   const [isPinScratchActive, setIsPinScratchActive] = useState(false);
-  const [setupPinCode, setSetupPinCode] = useState<string | null>(null);
   const [setupNotificationsEnabled, setSetupNotificationsEnabled] = useState(false);
   const [setupBackgroundEnabled, setSetupBackgroundEnabled] = useState(false);
 
   const argonCardIdMapRef = useRef<Map<string, string>>(new Map());
+  const pendingDeleteArgonIdRef = useRef<string | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   const lastSpawnedCardIdRef = useRef<string | null>(null);
   const waveCanvasRef = useRef<VoiceWaveVisualizerHandle>(null);
@@ -221,6 +235,14 @@ export function WelcomePart1View({
     if (undoTimerRef.current !== null) {
       window.clearTimeout(undoTimerRef.current);
       undoTimerRef.current = null;
+    }
+  }, []);
+
+  const flushPendingDelete = useCallback(() => {
+    const id = pendingDeleteArgonIdRef.current;
+    if (id) {
+      pendingDeleteArgonIdRef.current = null;
+      void deleteUserCardApi(id).catch(() => {});
     }
   }, []);
 
@@ -306,18 +328,6 @@ export function WelcomePart1View({
     sceneRef.current?.setPinScratchStage(isPinScratchActive);
   }, [isPinScratchActive]);
 
-  useEffect(() => {
-    if ((!voiceStepActive && !localSetupActive) || aiDownloadPercent >= 100) return;
-    const id = window.setInterval(() => {
-      setAiDownloadPercent((prev) => {
-        if (prev >= 100) return 100;
-        const step = prev < 86 ? 2 : 1;
-        return Math.min(100, prev + step);
-      });
-    }, 280);
-    return () => window.clearInterval(id);
-  }, [voiceStepActive, localSetupActive, aiDownloadPercent]);
-
   const handleSplashStageChange = useCallback((next: SplashStage) => {
     setSplashStage(next);
   }, []);
@@ -367,6 +377,7 @@ export function WelcomePart1View({
 
   const handleCardDeletedFromWallet = useCallback(
     (payload: FrozenCardPayload, originalIndex: number, remainingCount: number) => {
+      flushPendingDelete();
       setAddedCards((prev) => prev.filter((c) => c.id !== payload.id));
       setPulledInspectCard(null);
       setDragPastDelete(false);
@@ -379,17 +390,18 @@ export function WelcomePart1View({
       const argonId = argonCardIdMapRef.current.get(payload.id);
       if (argonId) {
         argonCardIdMapRef.current.delete(payload.id);
-        void deleteUserCardApi(argonId).catch(() => {});
+        pendingDeleteArgonIdRef.current = argonId;
       }
 
       clearUndoTimer();
-      setUndoDeleteState({ payload, slotIndex: originalIndex });
+      setUndoDeleteState({ payload, slotIndex: originalIndex, argonId });
       undoTimerRef.current = window.setTimeout(() => {
         undoTimerRef.current = null;
+        flushPendingDelete();
         setUndoDeleteState(null);
       }, 3500);
     },
-    [clearUndoTimer],
+    [clearUndoTimer, flushPendingDelete],
   );
 
   const handleCardRestoredToWallet = useCallback(
@@ -408,9 +420,14 @@ export function WelcomePart1View({
   const handleUndoDelete = useCallback(() => {
     if (!undoDeleteState) return;
     leatherFoley.unlock();
-    const { payload, slotIndex } = undoDeleteState;
+    const { payload, slotIndex, argonId } = undoDeleteState;
     clearUndoTimer();
     setUndoDeleteState(null);
+
+    if (argonId && pendingDeleteArgonIdRef.current === argonId) {
+      pendingDeleteArgonIdRef.current = null;
+      argonCardIdMapRef.current.set(payload.id, argonId);
+    }
 
     setAddedCards((prev) => {
       if (prev.some((c) => c.id === payload.id)) return prev;
@@ -420,15 +437,6 @@ export function WelcomePart1View({
       return copy;
     });
     walletSceneRef.current?.flyBackUndoneCard(payload, slotIndex);
-    void addUserCardApi({
-      raw_pan: payload.cardNumber,
-      initial_balance_tiyin: 0,
-      is_default: false,
-    })
-      .then((res) => {
-        argonCardIdMapRef.current.set(payload.id, res.card.id);
-      })
-      .catch(() => {});
   }, [clearUndoTimer, undoDeleteState]);
 
   const handleEnterVoiceStep = useCallback(() => {
@@ -441,6 +449,33 @@ export function WelcomePart1View({
     setOnboardingComplete(false);
     setVoiceStepActive(true);
   }, [stopVoiceCapture]);
+
+  useEffect(() => {
+    if (!voiceStepActive) return;
+    let cancelled = false;
+    setVoiceErrorMsg(null);
+    if (!isNativeAndroidBridge()) {
+      setVoiceModelReady(false);
+      return;
+    }
+    fetchSpeakerStatusApi()
+      .then((status) => {
+        if (cancelled) return;
+        const ready = Boolean(status.neural_ready ?? status.onnx_ready ?? status.onnx_installed);
+        setVoiceModelReady(ready);
+        if (status.enrolled) {
+          const required = status.samples_required ?? VOICE_PROMPT_KEYS.length;
+          voiceCompletedCountRef.current = required;
+          setVoiceCompletedCount(required);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setVoiceModelReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [voiceStepActive]);
 
   const finishVoicePhraseCapture = useCallback(() => {
     if (!voiceStepActiveRef.current) return;
@@ -462,66 +497,94 @@ export function WelcomePart1View({
     sceneRef.current?.setVoiceAmplitude(0);
     waveCanvasRef.current?.setListening(false);
     setIsVoiceListening(false);
+    setVoiceErrorMsg(null);
 
-    const curIdx = voicePhraseIndexRef.current;
-    const totalWords = VOICE_KARAOKE_WORDS[curIdx]?.length ?? 4;
-    voiceIlluminatedWordsRef.current = totalWords;
-    setVoiceIlluminatedWords(totalWords);
+    if (!isNativeAndroidBridge()) {
+      voiceProcessingRef.current = false;
+      setVoiceStatusPill('hidden');
+      setVoiceErrorMsg(
+        getLocale() === 'uz'
+          ? 'Ovozni roʻyxatdan oʻtkazish faqat Android ilovasida ishlaydi. Davom etish uchun oʻtkazib yuborishni bosing.'
+          : 'Настройка голоса работает только в Android-приложении. Нажмите «Пропустить», чтобы продолжить.',
+      );
+      return;
+    }
 
     setVoiceStatusPill('analyzing');
 
-    voiceAnalyzeTimerRef.current = window.setTimeout(() => {
-      voiceAnalyzeTimerRef.current = null;
-      if (voiceSessionRef.current !== sid) return;
-
-      const nextCompleted = Math.min(VOICE_ENROLLMENT_PHRASES.length, curIdx + 1);
-      voiceCompletedCountRef.current = nextCompleted;
-      setVoiceCompletedCount(nextCompleted);
-      setVoiceStatusPill('recorded');
-      sceneRef.current?.triggerVoiceCelebrationFlip();
-      waveCanvasRef.current?.triggerCelebrationBurst();
-      leatherFoley.playCardSlide(true);
-
-      voiceRecordedTimerRef.current = window.setTimeout(() => {
-        voiceRecordedTimerRef.current = null;
+    void enrollSpeakerSampleApi()
+      .then(async (res) => {
+        if (voiceSessionRef.current !== sid) return;
+        const required = Math.max(1, res.samples_required || VOICE_PROMPT_KEYS.length);
+        const collected = Math.min(required, res.samples_collected || voiceCompletedCountRef.current + 1);
+        if (collected >= required) {
+          await finishSpeakerEnrollApi();
+        }
         if (voiceSessionRef.current !== sid) return;
 
-        setVoiceStatusPill('hidden');
+        const totalWords = getVoiceKaraokeWords(voicePhraseIndexRef.current).length || 4;
+        voiceIlluminatedWordsRef.current = totalWords;
+        setVoiceIlluminatedWords(totalWords);
 
-        if (nextCompleted < VOICE_ENROLLMENT_PHRASES.length) {
-          setVoicePhraseExiting(true);
-          voicePhraseSwapTimerRef.current = window.setTimeout(() => {
-            voicePhraseSwapTimerRef.current = null;
-            if (voiceSessionRef.current !== sid) return;
-            voicePhraseIndexRef.current = nextCompleted;
+        voiceCompletedCountRef.current = collected;
+        setVoiceCompletedCount(collected);
+        setVoiceStatusPill('recorded');
+        sceneRef.current?.triggerVoiceCelebrationFlip();
+        waveCanvasRef.current?.triggerCelebrationBurst();
+        leatherFoley.playCardSlide(true);
+
+        voiceRecordedTimerRef.current = window.setTimeout(() => {
+          voiceRecordedTimerRef.current = null;
+          if (voiceSessionRef.current !== sid) return;
+          setVoiceStatusPill('hidden');
+
+          if (collected < required) {
+            setVoicePhraseExiting(true);
+            voicePhraseSwapTimerRef.current = window.setTimeout(() => {
+              voicePhraseSwapTimerRef.current = null;
+              if (voiceSessionRef.current !== sid) return;
+              voicePhraseIndexRef.current = collected;
+              voiceIlluminatedWordsRef.current = 0;
+              voiceSpeechAccMsRef.current = 0;
+              voiceHoldActiveRef.current = false;
+              voicePointerIdRef.current = null;
+              voiceAutoCompletedThisPressRef.current = false;
+              voiceProcessingRef.current = false;
+              setVoicePhraseIndex(collected);
+              setVoiceIlluminatedWords(0);
+              setVoicePhraseExiting(false);
+            }, VOICE_PHRASE_SWAP_MS);
+          } else {
             voiceIlluminatedWordsRef.current = 0;
-            voiceSpeechAccMsRef.current = 0;
             voiceHoldActiveRef.current = false;
             voicePointerIdRef.current = null;
             voiceAutoCompletedThisPressRef.current = false;
             voiceProcessingRef.current = false;
-            setVoicePhraseIndex(nextCompleted);
             setVoiceIlluminatedWords(0);
             setVoicePhraseExiting(false);
-          }, VOICE_PHRASE_SWAP_MS);
-        } else {
-          voiceIlluminatedWordsRef.current = 0;
-          voiceHoldActiveRef.current = false;
-          voicePointerIdRef.current = null;
-          voiceAutoCompletedThisPressRef.current = false;
-          voiceProcessingRef.current = false;
-          setVoiceIlluminatedWords(0);
-          setVoicePhraseExiting(false);
-        }
-      }, VOICE_RECORDED_PILL_MS);
-    }, VOICE_ANALYZE_PILL_MS);
+          }
+        }, VOICE_RECORDED_PILL_MS);
+      })
+      .catch((err: unknown) => {
+        if (voiceSessionRef.current !== sid) return;
+        voiceProcessingRef.current = false;
+        setVoiceStatusPill('hidden');
+        setVoiceIlluminatedWords(0);
+        const msg =
+          err instanceof Error && err.message.trim().length > 0
+            ? err.message
+            : getLocale() === 'uz'
+              ? 'Ovoz namunasi saqlanmadi. Mikrofon va modelni tekshiring.'
+              : 'Не удалось записать образец голоса. Проверьте микрофон и модель.';
+        setVoiceErrorMsg(msg);
+      });
   }, [clearVoiceTimers]);
 
   const beginVoicePhraseHold = useCallback(
     (scheduleAutoHoldFallback = false) => {
       if (!voiceStepActiveRef.current) return;
       if (voiceProcessingRef.current || isVoiceListeningRef.current) return;
-      if (voiceCompletedCountRef.current >= VOICE_ENROLLMENT_PHRASES.length) return;
+      if (voiceCompletedCountRef.current >= VOICE_PROMPT_KEYS.length) return;
 
       leatherFoley.unlock();
       clearVoiceTimers();
@@ -577,7 +640,7 @@ export function WelcomePart1View({
           voiceSpeechAccMsRef.current += dtMs * speechRate;
 
           const curIdx = voicePhraseIndexRef.current;
-          const totalWords = VOICE_KARAOKE_WORDS[curIdx]?.length ?? 4;
+          const totalWords = getVoiceKaraokeWords(curIdx).length || 4;
           const wordSpanMs = VOICE_PHRASE_SPEAK_MS - 140;
           const targetWords =
             voiceSpeechAccMsRef.current < 140
@@ -620,7 +683,7 @@ export function WelcomePart1View({
       }
       voiceHandledPointerDownRef.current = true;
 
-      if (voiceCompletedCountRef.current >= VOICE_ENROLLMENT_PHRASES.length) {
+      if (voiceCompletedCountRef.current >= VOICE_PROMPT_KEYS.length) {
         leatherFoley.unlock();
         sceneRef.current?.triggerVoiceCoinPress();
         waveCanvasRef.current?.triggerCelebrationBurst();
@@ -720,7 +783,7 @@ export function WelcomePart1View({
       return;
     }
     if (!voiceStepActiveRef.current) return;
-    if (voiceCompletedCountRef.current >= VOICE_ENROLLMENT_PHRASES.length) {
+    if (voiceCompletedCountRef.current >= VOICE_PROMPT_KEYS.length) {
       leatherFoley.unlock();
       sceneRef.current?.triggerVoiceCoinPress();
       waveCanvasRef.current?.triggerCelebrationBurst();
@@ -739,25 +802,25 @@ export function WelcomePart1View({
     setDragPastDelete(false);
     setOnboardingComplete(false);
     setVoiceStepActive(false);
+    if (!isNativeAndroidBridge()) {
+      setOnboardingComplete(true);
+      onEnterMainWallet?.();
+      return;
+    }
     setLocalSetupActive(true);
-  }, [stopVoiceCapture]);
+  }, [stopVoiceCapture, onEnterMainWallet]);
 
   const handleFinishOnboarding = useCallback(() => {
     leatherFoley.unlock();
     sceneRef.current?.flipDockedCoin();
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
-      if (setupPinCode && setupPinCode.length === 6) {
-        void sha256Hex(setupPinCode).then((hex) => {
-          if (hex) window.localStorage.setItem(PIN_HASH_KEY, hex);
-        });
-      }
     }
     setIsPinScratchActive(false);
     setLocalSetupActive(false);
     setOnboardingComplete(true);
     onEnterMainWallet?.();
-  }, [onEnterMainWallet, setupPinCode]);
+  }, [onEnterMainWallet]);
 
   const handleEnterExistingWallet = useCallback(() => {
     leatherFoley.unlock();
@@ -774,71 +837,14 @@ export function WelcomePart1View({
     onEnterMainWallet?.();
   }, [onEnterMainWallet]);
 
-  const handlePinScratchDigit = useCallback((strokeIndex: number) => {
-    const recoil = scratchCanvasRef.current?.scratchStep(strokeIndex) ?? {
-      dirX: 0.9,
-      dirY: -0.7,
-    };
-    sceneRef.current?.triggerPinScratchRecoil(recoil.dirX, recoil.dirY);
-    leatherFoley.playFoilScratch(strokeIndex, false);
-  }, []);
-
-  const handlePinUnscratchToCount = useCallback((remainingCount: number) => {
-    scratchCanvasRef.current?.unscratchToCount(remainingCount);
-    sceneRef.current?.triggerPinScratchRecoil(-0.45, 0.35);
-    leatherFoley.playCardSlide(false);
-  }, []);
-
-  const handlePinReveal = useCallback(() => {
-    scratchCanvasRef.current?.triggerRevealSheen();
-    sceneRef.current?.triggerPinRevealShine();
-    leatherFoley.playBrassChime();
-  }, []);
-
-  const handlePinStageFlip = useCallback(() => {
-    sceneRef.current?.triggerPinStageFlip(() => {
-      scratchCanvasRef.current?.reset();
-    });
-  }, []);
-
-  const handlePinMismatchHollow = useCallback((onComplete: () => void) => {
-    sceneRef.current?.triggerPinMismatchHollow(
-      () => {
-        scratchCanvasRef.current?.reset();
-      },
-      onComplete,
-    );
-  }, []);
-
-  const handlePinBiometricMegaScratch = useCallback((onAllCleared: () => void) => {
-    scratchCanvasRef.current?.triggerMegaScratch((strokeIndex, dir) => {
-      sceneRef.current?.triggerPinScratchRecoil(dir.dirX * 1.15, dir.dirY * 1.15);
-      leatherFoley.playFoilScratch(strokeIndex, true);
-    }, onAllCleared);
-  }, []);
-
-  const handleResetPinScratch = useCallback(() => {
-    scratchCanvasRef.current?.reset();
-  }, []);
-
   const handleSkipVoiceDemo = useCallback(() => {
     leatherFoley.unlock();
     stopVoiceCapture();
     setInspectMode(false);
     setPulledInspectCard(null);
     setDragPastDelete(false);
-    setLocalSetupActive(false);
-    setOnboardingComplete(false);
-    setVoiceStepActive(true);
-    voicePhraseIndexRef.current = VOICE_ENROLLMENT_PHRASES.length - 1;
-    voiceCompletedCountRef.current = VOICE_ENROLLMENT_PHRASES.length;
-    setVoicePhraseIndex(VOICE_ENROLLMENT_PHRASES.length - 1);
-    setVoiceCompletedCount(VOICE_ENROLLMENT_PHRASES.length);
-    setAiDownloadPercent(100);
-    window.setTimeout(() => {
-      waveCanvasRef.current?.triggerCelebrationBurst();
-      sceneRef.current?.triggerVoiceCelebrationFlip();
-    }, 240);
+    setVoiceStepActive(false);
+    setLocalSetupActive(true);
   }, [stopVoiceCapture]);
 
   const demoSessionIdRef = useRef(0);
@@ -1041,20 +1047,146 @@ export function WelcomePart1View({
     setKeyboardOpen(false);
   }, [setActiveField, setKeyboardOpen]);
 
+  const triggerCompletedCardFlyToWallet = useCallback(
+    (sid: number) => {
+      if (isCardSubmitting) return;
+      const completedNumber = cardNumberRef.current;
+      const completedExpiry = expiryRef.current;
+      const idCheck = identifyCardProgressively(completedNumber);
+      if (!idCheck.isLengthValid || !idCheck.isLuhnValid) {
+        setCardSyncError(
+          getLocale() === 'uz'
+            ? 'Karta raqamini tekshiring (uzunlik yoki Luhn xatosi)'
+            : 'Проверьте номер карты (длина или контрольная сумма Луна)',
+        );
+        focusNumberField(true);
+        return;
+      }
+      const expiryCheck = validateCardExpiry(completedExpiry);
+      if (!expiryCheck.valid) {
+        setCardExpiryError(
+          expiryCheck.reason === 'expired'
+            ? t('welcome.expiryExpired')
+            : t('welcome.expiryInvalidMonth'),
+        );
+        focusExpiryField(true);
+        return;
+      }
+      if (isDuplicateCardInList(completedNumber, addedCards)) {
+        setCardSyncError(
+          getLocale() === 'uz'
+            ? 'Bu karta allaqachon hamyonda bor'
+            : 'Эта карта уже добавлена в кошелёк',
+        );
+        focusNumberField(true);
+        return;
+      }
+
+      setCardExpiryError(null);
+      setCardSyncError(null);
+      const locale = getLocale();
+      const detected = detectCardProgressiveState(completedNumber, locale);
+      const payload: FrozenCardPayload = {
+        id: `card-${++cardSeqRef.current}`,
+        cardNumber: maskPanLast4(completedNumber),
+        expiry: completedExpiry,
+        cvv: '',
+        bankId: detected.bankId ?? idCheck.visualStyleId,
+        network: detected.network,
+        label: detected.bankLabel ?? detected.networkLabel ?? t('welcome.cardDefault'),
+      };
+
+      setIsCardSubmitting(true);
+
+      // Persist FIRST — only trigger the 3D fly-to-wallet animation after backend success!
+      void addUserCardApi({
+        raw_pan: completedNumber,
+        expiry_ym: `${completedExpiry.slice(0, 2)}/${completedExpiry.slice(2, 4)}`,
+        initial_balance_tiyin: 0,
+        is_default: addedCards.length === 0,
+      })
+        .then((res) => {
+          if (demoSessionIdRef.current !== sid) return;
+          argonCardIdMapRef.current.set(payload.id, res.card.id);
+          setServerHasCards(true);
+          setCardSyncError(null);
+          setIsWalletSettled(false);
+
+          scheduleForSession(
+            sid,
+            () => {
+              setFlipped(false);
+              setKeyboardOpen(false);
+              setActiveField(null);
+              setIsTypingActive(false);
+              numberInputRef.current?.blur();
+              expiryInputRef.current?.blur();
+              cvvInputRef.current?.blur();
+            },
+            180,
+          );
+
+          scheduleForSession(
+            sid,
+            () => {
+              setIsCardFlying(true);
+              setIsHeaderDimmed(true);
+              const handoffPose = sceneRef.current?.prepareHandoffToWallet() ?? {
+                pos: [0, -1.56, 0] as [number, number, number],
+                rot: [0, 0, 0] as [number, number, number],
+                scale: 1,
+              };
+              walletSceneRef.current?.flyCompletedCardToWallet(payload, handoffPose);
+              clearAllCardValues();
+            },
+            460,
+          );
+        })
+        .catch((err: unknown) => {
+          if (demoSessionIdRef.current !== sid) return;
+          setIsCardSubmitting(false);
+          setIsCardFlying(false);
+          const msg = err instanceof Error ? err.message : t('welcome.cardSyncError');
+          setCardSyncError(msg);
+          window.setTimeout(() => setCardSyncError(null), 5000);
+        });
+    },
+    [
+      addedCards,
+      clearAllCardValues,
+      focusExpiryField,
+      focusNumberField,
+      isCardSubmitting,
+      scheduleForSession,
+      setActiveField,
+      setFlipped,
+      setKeyboardOpen,
+    ],
+  );
+
   const applyNumberDigits = useCallback(
     (nextDigits: string) => {
-      cardNumberRef.current = nextDigits;
-      if (numberInputRef.current && numberInputRef.current.value !== nextDigits) {
-        numberInputRef.current.value = nextDigits;
+      const id = identifyCardProgressively(nextDigits);
+      const bounded = id.digits;
+      cardNumberRef.current = bounded;
+      if (numberInputRef.current && numberInputRef.current.value !== bounded) {
+        numberInputRef.current.value = bounded;
       }
+      setCardSyncError(null);
       syncTypingFlag();
-      if (!keyboardOpenRef.current && nextDigits.length > 0) {
+      if (!keyboardOpenRef.current && bounded.length > 0) {
         setKeyboardOpen(true);
       }
       pushSceneValues();
       sceneRef.current?.triggerMicroPress();
-      if (nextDigits.length === 16) {
+      if (id.isLengthValid && id.isLuhnValid && bounded.length === id.maxLength) {
         focusExpiryField(true);
+      } else if (id.isLengthValid && !id.isLuhnValid && bounded.length >= 16) {
+        setCardSyncError(
+          getLocale() === 'uz'
+            ? 'Karta raqamida xatolik (Luhn)'
+            : 'Неверная контрольная сумма номера карты',
+        );
       }
     },
     [focusExpiryField, pushSceneValues, setKeyboardOpen, syncTypingFlag],
@@ -1073,79 +1205,29 @@ export function WelcomePart1View({
       }
       pushSceneValues();
       sceneRef.current?.triggerMicroPress();
-      if (nextDigits.length === 4) {
-        focusCvvField(true);
+
+      if (nextDigits.length >= 2 && !isValidExpiryMonthPrefix(nextDigits)) {
+        setCardExpiryError(t('welcome.expiryInvalidMonth'));
+        return;
       }
+      if (nextDigits.length === 4) {
+        const res = validateCardExpiry(nextDigits);
+        if (!res.valid) {
+          setCardExpiryError(
+            res.reason === 'expired'
+              ? t('welcome.expiryExpired')
+              : t('welcome.expiryInvalidMonth'),
+          );
+          return;
+        }
+        setCardExpiryError(null);
+        // Do NOT require or store CVV for local card onboarding (Section 11).
+        triggerCompletedCardFlyToWallet(demoSessionIdRef.current);
+        return;
+      }
+      setCardExpiryError(null);
     },
-    [focusCvvField, pushSceneValues, setKeyboardOpen, syncTypingFlag],
-  );
-
-  const triggerCompletedCardFlyToWallet = useCallback(
-    (sid: number) => {
-      const completedNumber = cardNumberRef.current;
-      const completedExpiry = expiryRef.current;
-      const completedCvv = cvvRef.current;
-      const detected = detectCardProgressiveState(completedNumber);
-      const payload: FrozenCardPayload = {
-        id: `card-${++cardSeqRef.current}`,
-        cardNumber: completedNumber,
-        expiry: completedExpiry,
-        cvv: completedCvv,
-        bankId: detected.bankId,
-        network: detected.network,
-        label: detected.bankLabel ?? detected.networkLabel ?? t('welcome.cardDefault'),
-      };
-
-      setIsCardSubmitting(true);
-      setIsWalletSettled(false);
-
-      scheduleForSession(
-        sid,
-        () => {
-          setFlipped(false);
-          setKeyboardOpen(false);
-          setActiveField(null);
-          setIsTypingActive(false);
-          numberInputRef.current?.blur();
-          expiryInputRef.current?.blur();
-          cvvInputRef.current?.blur();
-        },
-        380,
-      );
-
-      scheduleForSession(
-        sid,
-        () => {
-          setIsCardFlying(true);
-          setIsHeaderDimmed(true);
-          const handoffPose = sceneRef.current?.prepareHandoffToWallet() ?? {
-            pos: [0, -1.56, 0] as [number, number, number],
-            rot: [0, 0, 0] as [number, number, number],
-            scale: 1,
-          };
-          walletSceneRef.current?.flyCompletedCardToWallet(payload, handoffPose);
-          clearAllCardValues();
-        },
-        380 + 420,
-      );
-
-      void addUserCardApi({
-        raw_pan: completedNumber,
-        initial_balance_tiyin: 0,
-        is_default: addedCards.length === 0,
-      })
-        .then((res) => {
-          argonCardIdMapRef.current.set(payload.id, res.card.id);
-          setServerHasCards(true);
-          setCardSyncError(null);
-        })
-        .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : t('welcome.cardSyncError');
-          setCardSyncError(msg);
-          window.setTimeout(() => setCardSyncError(null), 4000);
-        });
-    },
-    [addedCards.length, clearAllCardValues, scheduleForSession, setActiveField, setFlipped, setKeyboardOpen],
+    [pushSceneValues, setKeyboardOpen, syncTypingFlag, triggerCompletedCardFlyToWallet],
   );
 
   const applyCvvDigits = useCallback(
@@ -1166,7 +1248,7 @@ export function WelcomePart1View({
 
   const handleNumberChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     clearAllTimers();
-    applyNumberDigits(digitsOnly(e.target.value, 16));
+    applyNumberDigits(digitsOnly(e.target.value, 19));
   };
 
   const handleExpiryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1211,7 +1293,8 @@ export function WelcomePart1View({
         if (activeFieldRef.current !== 'number') {
           setActiveField('number');
         }
-        if (cardNumberRef.current.length < 16) {
+        const maxLen = identifyCardProgressively(cardNumberRef.current).maxLength;
+        if (cardNumberRef.current.length < maxLen) {
           applyNumberDigits(cardNumberRef.current + digit);
         }
       }
@@ -1253,6 +1336,16 @@ export function WelcomePart1View({
     if (field === 'number' && cardNumberRef.current.length === 16) {
       focusExpiryField(true);
     } else if (field === 'expiry' && expiryRef.current.length === 4) {
+      const expiryCheck = validateCardExpiry(expiryRef.current);
+      if (!expiryCheck.valid) {
+        setCardExpiryError(
+          expiryCheck.reason === 'expired'
+            ? t('welcome.expiryExpired')
+            : t('welcome.expiryInvalidMonth'),
+        );
+        return;
+      }
+      setCardExpiryError(null);
       focusCvvField(true);
     } else {
       dismissKeyboard();
@@ -1286,7 +1379,6 @@ export function WelcomePart1View({
     voiceCompletedCountRef.current = 0;
     setVoicePhraseIndex(0);
     setVoiceCompletedCount(0);
-    setAiDownloadPercent(57);
     waveCanvasRef.current?.reset();
     scratchCanvasRef.current?.reset();
     clearAllCardValues();
@@ -1393,8 +1485,7 @@ export function WelcomePart1View({
   const showInspectDonePill = inspectMode && pulledInspectCard === null && !isPostWalletStep;
   const showUndoPill =
     undoDeleteState !== null && !isPostWalletStep && !keyboardOpenUi && !isCardFlying;
-  const isVoiceEnrolled = voiceCompletedCount >= VOICE_ENROLLMENT_PHRASES.length;
-  const aiDownloadReady = aiDownloadPercent >= 100;
+  const isVoiceEnrolled = voiceCompletedCount >= VOICE_PROMPT_KEYS.length;
   const useCompactCoinTop = hasWalletCards || localSetupActive || onboardingComplete;
 
   return (
@@ -1536,12 +1627,17 @@ export function WelcomePart1View({
                   : t('welcome.addCard')}
             </h1>
             {(inspectMode || !hasWalletCards) && (
-              <p className="mt-1 text-[12.5px] leading-[17px] font-medium tracking-[-0.01em] text-[#71717A] whitespace-nowrap">
+              <p
+                data-testid={cardExpiryError && !inspectMode ? 'card-expiry-error' : undefined}
+                className={`mt-1 text-[12.5px] leading-[17px] font-medium tracking-[-0.01em] whitespace-nowrap ${
+                  cardExpiryError && !inspectMode ? 'text-[#DC2626]' : 'text-[#71717A]'
+                }`}
+              >
                 {inspectMode
                   ? pulledInspectCard
                     ? t('welcome.tapToFlip')
                     : t('welcome.tapToInspect')
-                  : subtitleText}
+                  : (cardExpiryError ?? subtitleText)}
               </p>
             )}
           </div>
@@ -1558,7 +1654,7 @@ export function WelcomePart1View({
                 type="button"
                 data-testid="enter-existing-wallet-btn"
                 tabIndex={showEmptyTrustCue ? 0 : -1}
-                onClick={handleEnterExistingWallet}
+                onClick={initialMode === 'add-card' ? handleEnterExistingWallet : handleVoiceContinueNext}
                 className={`h-[36px] rounded-full bg-[#111114] px-4 text-[12px] font-medium tracking-[-0.01em] text-white shadow-sm transition-all hover:bg-zinc-800 active:scale-[0.97] whitespace-nowrap cursor-pointer ${
                   showEmptyTrustCue ? 'pointer-events-auto' : 'pointer-events-none'
                 }`}
@@ -1638,7 +1734,7 @@ export function WelcomePart1View({
               type="button"
               data-testid="continue-wallet-btn"
               tabIndex={showContinuePill ? 0 : -1}
-              onClick={handleEnterVoiceStep}
+              onClick={initialMode === 'add-card' ? handleFinishOnboarding : handleEnterVoiceStep}
               className={`h-[44px] rounded-full bg-[#111114] px-6 text-[14px] font-medium tracking-[-0.01em] text-white shadow-sm transition-all hover:bg-zinc-800 active:scale-[0.97] whitespace-nowrap cursor-pointer ${
                 showContinuePill ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
@@ -1855,35 +1951,6 @@ export function WelcomePart1View({
               }`}
             >
               <div
-                className={`absolute inset-x-0 flex justify-center ${
-                  isIos ? 'top-[62px]' : 'top-[48px]'
-                }`}
-              >
-                <div className="w-[82%] mx-auto flex items-center gap-2.5">
-                  <div
-                    data-testid="ai-download-track"
-                    className="flex-1 h-[4.5px] rounded-full bg-[#ECEEF2] overflow-hidden relative"
-                  >
-                    <div
-                      data-testid="ai-download-bar"
-                      style={{ width: `${aiDownloadPercent}%` }}
-                      className="h-full rounded-full transition-[width] duration-300 ease-out voice-gradient-line-fill"
-                    />
-                  </div>
-                  <span
-                    data-testid="ai-download-percent"
-                    className={`text-[11px] leading-none font-medium tabular-nums shrink-0 ${
-                      aiDownloadReady
-                        ? 'voice-percent-complete text-[#111114]'
-                        : 'text-[#71717A]'
-                    }`}
-                  >
-                    {aiDownloadPercent}%
-                  </span>
-                </div>
-              </div>
-
-              <div
                 className={`flex flex-col items-center px-6 text-center ${
                   isIos ? 'pt-[92px]' : 'pt-[76px]'
                 }`}
@@ -1899,7 +1966,7 @@ export function WelcomePart1View({
                   aria-label={t('welcome.voiceProgressAria', { count: voiceCompletedCount })}
                   className="mt-2.5 flex items-center justify-center gap-1.5"
                 >
-                  {VOICE_ENROLLMENT_PHRASES.map((_, idx) => {
+                  {VOICE_PROMPT_KEYS.map((_, idx) => {
                     const isFilled =
                       idx < voiceCompletedCount || (!isVoiceEnrolled && idx === voicePhraseIndex);
                     return (
@@ -1932,7 +1999,7 @@ export function WelcomePart1View({
                 key={voicePhraseIndex}
                 className="voice-karaoke-enter text-[20px] leading-[27px] font-medium tracking-[-0.02em] max-w-[314px] flex flex-wrap items-center justify-center gap-x-[5.5px] gap-y-0.5"
               >
-                {(VOICE_KARAOKE_WORDS[voicePhraseIndex] ?? []).map((word, idx) => {
+                {getVoiceKaraokeWords(voicePhraseIndex).map((word, idx) => {
                   const isLit = idx < voiceIlluminatedWords;
                   return (
                     <span
@@ -2026,6 +2093,21 @@ export function WelcomePart1View({
             </div>
 
             <div className="absolute inset-x-0 bottom-[36px] flex flex-col items-center gap-2.5 px-6">
+              {voiceStepActive && (voiceErrorMsg || voiceModelReady === false) && !isVoiceEnrolled && (
+                <div
+                  data-testid="voice-honest-notice"
+                  className="max-w-[300px] rounded-2xl bg-[#111114]/90 px-3.5 py-2 text-center text-[11.5px] leading-[15px] text-white/95 shadow-md"
+                >
+                  {voiceErrorMsg ??
+                    (isNativeAndroidBridge()
+                      ? getLocale() === 'uz'
+                        ? 'WeSpeaker ovoz modeli oʻrnatilmagan. Sozlamalarda yuklab oling yoki hozircha oʻtkazib yuboring.'
+                        : 'Модель проверки голоса (WeSpeaker) не установлена. Скачайте её в настройках или пропустите этот шаг.'
+                      : getLocale() === 'uz'
+                        ? 'Ovoz profili Android ilovasida sozlanadi. Hozircha oʻtkazib yuborish mumkin.'
+                        : 'Профиль голоса настраивается в Android-приложении. Сейчас этот шаг можно пропустить.')}
+                </div>
+              )}
               <button
                 type="button"
                 data-testid="voice-continue-btn"
@@ -2057,15 +2139,7 @@ export function WelcomePart1View({
               active={localSetupActive}
               completed={false}
               platform={platform}
-              onPinCodeChange={setSetupPinCode}
               onPinBeatActiveChange={setIsPinScratchActive}
-              onScratchDigit={handlePinScratchDigit}
-              onUnscratchToCount={handlePinUnscratchToCount}
-              onTriggerPinReveal={handlePinReveal}
-              onTriggerPinStageFlip={handlePinStageFlip}
-              onTriggerPinMismatchHollow={handlePinMismatchHollow}
-              onTriggerBiometricMegaScratch={handlePinBiometricMegaScratch}
-              onResetPinScratch={handleResetPinScratch}
               notificationsEnabled={setupNotificationsEnabled}
               onNotificationsEnabledChange={setSetupNotificationsEnabled}
               backgroundEnabled={setupBackgroundEnabled}

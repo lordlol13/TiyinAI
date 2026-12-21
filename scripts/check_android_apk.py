@@ -4,7 +4,13 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import zipfile
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from check_uniffi_bindings import verify_so_bytes_against_kotlin
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +31,11 @@ def check_apk(apk: Path, signer: Path | None, certificate: str | None) -> None:
             raise ValueError("APK contains an outdated Rust library")
         if bundled[:5] != b"\x7fELF\x02" or bundled[18:20] != b"\xb7\x00":
             raise ValueError("Expected an ARM64 ELF library")
+        verify_so_bytes_against_kotlin(
+            bundled,
+            MAIN / "java/uniffi/argon_core/argon_core.kt",
+            f"{apk}!{native}",
+        )
         for library in ["libjnidispatch.so", "libsherpa-onnx-jni.so", "libonnxruntime.so"]:
             archive.getinfo(f"lib/arm64-v8a/{library}")
         for source in (MAIN / "assets/config").glob("*.json"):

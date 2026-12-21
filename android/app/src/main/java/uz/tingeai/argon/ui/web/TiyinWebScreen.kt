@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -91,10 +92,19 @@ internal fun TiyinWebScreen(
 
     val lockedState = rememberUpdatedState(locked)
     val requestPinSetupState = rememberUpdatedState(onRequestPinSetup)
+    val lastEmittedLockState = remember { arrayOf<Pair<Boolean, Long>?>(null) }
 
     LaunchedEffect(locked, uiReady) {
-        bridgeHolder[0]?.setLocked(locked)
+        val bridge = bridgeHolder[0]
+        bridge?.setLocked(locked)
         webViewHolder[0]?.let { view -> applyLockToWebView(view, locked, pauseRendering = uiReady) }
+        if (uiReady && bridge != null) {
+            val stateKey = locked to bridge.currentLockEpoch()
+            if (lastEmittedLockState[0] != stateKey) {
+                lastEmittedLockState[0] = stateKey
+                bridge.emitLockStateChanged(locked)
+            }
+        }
     }
 
     LaunchedEffect(uiReady, pendingSharedDraft, locked) {
@@ -216,6 +226,7 @@ internal fun TiyinWebScreen(
                                 callback(out)
                             }
                         },
+                        initialLocked = lockedState.value,
                     )
                     bridgeHolder[0] = bridge
                     bridge.setLocked(lockedState.value)
@@ -363,6 +374,11 @@ internal fun TiyinWebScreen(
                     loadUrl(APP_ENTRY_URL)
                 }
             },
+            update = { view ->
+                // Synchronously propagate lock state before any subsequent JS bridge invocation.
+                bridgeHolder[0]?.setLocked(locked)
+                applyLockToWebView(view, locked, pauseRendering = uiReady)
+            },
         )
 
         if (!uiReady && (loadTimedOut || diagnosticError != null)) {
@@ -375,7 +391,7 @@ internal fun TiyinWebScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Не удалось открыть Web-интерфейс Tiyin",
+                    text = stringResource(uz.tingeai.argon.R.string.webview_load_failed_title),
                     color = ComposeColor(0xFF111114),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -383,7 +399,7 @@ internal fun TiyinWebScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = diagnosticError ?: "Таймаут инициализации WebView (WebView $webViewVersion)",
+                    text = diagnosticError ?: stringResource(uz.tingeai.argon.R.string.webview_load_timeout, webViewVersion),
                     color = ComposeColor(0xFF52525B),
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
@@ -411,14 +427,14 @@ internal fun TiyinWebScreen(
                             contentColor = ComposeColor.White,
                         ),
                     ) {
-                        Text("Перезагрузить")
+                        Text(stringResource(uz.tingeai.argon.R.string.webview_reload))
                     }
                     if (onFallbackToNative != null) {
                         OutlinedButton(
                             onClick = onFallbackToNative,
                             shape = RoundedCornerShape(24.dp),
                         ) {
-                            Text("Нативный UI")
+                            Text(stringResource(uz.tingeai.argon.R.string.webview_native_ui))
                         }
                     }
                 }

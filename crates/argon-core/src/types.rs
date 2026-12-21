@@ -13,6 +13,7 @@ pub enum CardNetwork {
     Humo,
     Visa,
     Mastercard,
+    UnionPay,
     Unknown,
 }
 
@@ -23,6 +24,7 @@ impl CardNetwork {
             CardNetwork::Humo => "HUMO",
             CardNetwork::Visa => "VISA",
             CardNetwork::Mastercard => "MASTERCARD",
+            CardNetwork::UnionPay => "UNIONPAY",
             CardNetwork::Unknown => "UNKNOWN",
         }
     }
@@ -33,6 +35,7 @@ impl CardNetwork {
             "HUMO" => CardNetwork::Humo,
             "VISA" => CardNetwork::Visa,
             "MASTERCARD" => CardNetwork::Mastercard,
+            "UNIONPAY" => CardNetwork::UnionPay,
             _ => CardNetwork::Unknown,
         }
     }
