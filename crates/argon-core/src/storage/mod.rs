@@ -1,6 +1,21 @@
 use crate::error::CoreError;
+use p256::elliptic_curve::rand_core::{OsRng, RngCore};
 use rusqlite::Connection;
 use secrecy::{ExposeSecret, SecretSlice, SecretString};
+
+/// Generates a fresh 32-byte key from the OS CSPRNG.
+pub fn generate_ephemeral_db_key() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    OsRng.fill_bytes(&mut key);
+    key
+}
+
+/// Generates `len` cryptographically random bytes from the OS CSPRNG.
+pub fn generate_ephemeral_bytes(len: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; len];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+}
 
 const MIGRATION_V1_SQL: &str = include_str!("migrations/v1.sql");
 

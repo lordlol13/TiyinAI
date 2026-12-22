@@ -250,6 +250,8 @@ pub fn verify_speaker(
         return Ok(dec);
     }
 
+    buf.last_decision = None;
+    buf.last_verified_at = None;
     let score = cosine_similarity(&cached.centroid, embedding)?;
     let threshold = cached.threshold;
 
@@ -361,7 +363,7 @@ mod tests {
     #[test]
     fn stale_no_profile_decision_does_not_bypass_enrolled_profile() {
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let mut buf = SpeakerEnrollmentBuffer::new();
         let emb = vec![0.5f32; 8];
 

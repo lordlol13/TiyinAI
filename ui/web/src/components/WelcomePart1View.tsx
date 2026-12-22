@@ -57,7 +57,7 @@ const VOICE_PROMPT_KEYS = [
 ] as const;
 
 function getVoiceKaraokeWords(idx: number): string[] {
-  const key = VOICE_PROMPT_KEYS[idx];
+  const key = VOICE_PROMPT_KEYS[((idx % VOICE_PROMPT_KEYS.length) + VOICE_PROMPT_KEYS.length) % VOICE_PROMPT_KEYS.length];
   return key ? t(key).split(' ') : [];
 }
 
@@ -167,6 +167,7 @@ export function WelcomePart1View({
   const [voiceStepActive, setVoiceStepActive] = useState(false);
   const [voicePhraseIndex, setVoicePhraseIndex] = useState(0);
   const [voiceCompletedCount, setVoiceCompletedCount] = useState(0);
+  const [voiceSamplesRequired, setVoiceSamplesRequired] = useState(5);
   const [isVoiceListening, setIsVoiceListening] = useState(false);
   const [voiceIlluminatedWords, setVoiceIlluminatedWords] = useState(0);
   const [voicePhraseExiting, setVoicePhraseExiting] = useState(false);
@@ -202,6 +203,8 @@ export function WelcomePart1View({
   const voiceStepActiveRef = useRef(false);
   const voicePhraseIndexRef = useRef(0);
   const voiceCompletedCountRef = useRef(0);
+  const voiceSamplesRequiredRef = useRef(5);
+  const cardSubmittingRef = useRef(false);
   const isVoiceListeningRef = useRef(false);
   const voiceIlluminatedWordsRef = useRef(0);
 
@@ -345,6 +348,7 @@ export function WelcomePart1View({
     setAddedCards((prev) => (prev.some((c) => c.id === payload.id) ? prev : [payload, ...prev]));
     setIsHeaderDimmed(false);
     setIsCardFlying(false);
+    cardSubmittingRef.current = false;
     setIsCardSubmitting(false);
     if (lastSpawnedCardIdRef.current !== payload.id) {
       lastSpawnedCardIdRef.current = payload.id;
@@ -464,9 +468,14 @@ export function WelcomePart1View({
         const ready = Boolean(status.neural_ready ?? status.onnx_ready ?? status.onnx_installed);
         setVoiceModelReady(ready);
         if (status.enrolled) {
-          const required = status.samples_required ?? VOICE_PROMPT_KEYS.length;
+          const required = Math.max(1, status.samples_required ?? 5);
+          voiceSamplesRequiredRef.current = required;
+          setVoiceSamplesRequired(required);
           voiceCompletedCountRef.current = required;
           setVoiceCompletedCount(required);
+        } else if (typeof status.samples_required === 'number' && status.samples_required > 0) {
+          voiceSamplesRequiredRef.current = status.samples_required;
+          setVoiceSamplesRequired(status.samples_required);
         }
       })
       .catch(() => {
@@ -515,7 +524,9 @@ export function WelcomePart1View({
     void enrollSpeakerSampleApi()
       .then(async (res) => {
         if (voiceSessionRef.current !== sid) return;
-        const required = Math.max(1, res.samples_required || VOICE_PROMPT_KEYS.length);
+        const required = Math.max(1, res.samples_required || voiceSamplesRequiredRef.current || 5);
+        voiceSamplesRequiredRef.current = required;
+        setVoiceSamplesRequired(required);
         const collected = Math.min(required, res.samples_collected || voiceCompletedCountRef.current + 1);
         if (collected >= required) {
           await finishSpeakerEnrollApi();
@@ -584,7 +595,7 @@ export function WelcomePart1View({
     (scheduleAutoHoldFallback = false) => {
       if (!voiceStepActiveRef.current) return;
       if (voiceProcessingRef.current || isVoiceListeningRef.current) return;
-      if (voiceCompletedCountRef.current >= VOICE_PROMPT_KEYS.length) return;
+      if (voiceCompletedCountRef.current >= voiceSamplesRequiredRef.current) return;
 
       leatherFoley.unlock();
       clearVoiceTimers();
@@ -683,7 +694,7 @@ export function WelcomePart1View({
       }
       voiceHandledPointerDownRef.current = true;
 
-      if (voiceCompletedCountRef.current >= VOICE_PROMPT_KEYS.length) {
+      if (voiceCompletedCountRef.current >= voiceSamplesRequiredRef.current) {
         leatherFoley.unlock();
         sceneRef.current?.triggerVoiceCoinPress();
         waveCanvasRef.current?.triggerCelebrationBurst();
@@ -783,7 +794,7 @@ export function WelcomePart1View({
       return;
     }
     if (!voiceStepActiveRef.current) return;
-    if (voiceCompletedCountRef.current >= VOICE_PROMPT_KEYS.length) {
+    if (voiceCompletedCountRef.current >= voiceSamplesRequiredRef.current) {
       leatherFoley.unlock();
       sceneRef.current?.triggerVoiceCoinPress();
       waveCanvasRef.current?.triggerCelebrationBurst();
@@ -813,8 +824,11 @@ export function WelcomePart1View({
   const handleFinishOnboarding = useCallback(() => {
     leatherFoley.unlock();
     sceneRef.current?.flipDockedCoin();
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+      }
+    } catch {
     }
     setIsPinScratchActive(false);
     setLocalSetupActive(false);
@@ -824,8 +838,11 @@ export function WelcomePart1View({
 
   const handleEnterExistingWallet = useCallback(() => {
     leatherFoley.unlock();
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+      }
+    } catch {
     }
     setInspectMode(false);
     setPulledInspectCard(null);
@@ -854,6 +871,8 @@ export function WelcomePart1View({
     demoSessionIdRef.current += 1;
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
+    cardSubmittingRef.current = false;
+    setIsCardSubmitting(false);
     sceneRef.current?.cancelPendingTransition();
   }, []);
 
@@ -1049,7 +1068,7 @@ export function WelcomePart1View({
 
   const triggerCompletedCardFlyToWallet = useCallback(
     (sid: number) => {
-      if (isCardSubmitting) return;
+      if (cardSubmittingRef.current || isCardSubmitting) return;
       const completedNumber = cardNumberRef.current;
       const completedExpiry = expiryRef.current;
       const idCheck = identifyCardProgressively(completedNumber);
@@ -1096,6 +1115,7 @@ export function WelcomePart1View({
         label: detected.bankLabel ?? detected.networkLabel ?? t('welcome.cardDefault'),
       };
 
+      cardSubmittingRef.current = true;
       setIsCardSubmitting(true);
 
       // Persist FIRST — only trigger the 3D fly-to-wallet animation after backend success!
@@ -1144,11 +1164,14 @@ export function WelcomePart1View({
         })
         .catch((err: unknown) => {
           if (demoSessionIdRef.current !== sid) return;
-          setIsCardSubmitting(false);
           setIsCardFlying(false);
           const msg = err instanceof Error ? err.message : t('welcome.cardSyncError');
           setCardSyncError(msg);
           window.setTimeout(() => setCardSyncError(null), 5000);
+        })
+        .finally(() => {
+          cardSubmittingRef.current = false;
+          setIsCardSubmitting(false);
         });
     },
     [
@@ -1333,8 +1356,18 @@ export function WelcomePart1View({
   const handleAndroidAction = useCallback(() => {
     clearAllTimers();
     const field = activeFieldRef.current;
-    if (field === 'number' && cardNumberRef.current.length === 16) {
-      focusExpiryField(true);
+    if (field === 'number') {
+      const id = identifyCardProgressively(cardNumberRef.current);
+      if (id.isLengthValid && id.isLuhnValid) {
+        setCardSyncError(null);
+        focusExpiryField(true);
+      } else {
+        setCardSyncError(
+          getLocale() === 'uz'
+            ? 'Karta raqamini tekshiring (uzunlik yoki Luhn xatosi)'
+            : 'Проверьте номер карты (длина или контрольная сумма Луна)',
+        );
+      }
     } else if (field === 'expiry' && expiryRef.current.length === 4) {
       const expiryCheck = validateCardExpiry(expiryRef.current);
       if (!expiryCheck.valid) {
@@ -1346,16 +1379,19 @@ export function WelcomePart1View({
         return;
       }
       setCardExpiryError(null);
-      focusCvvField(true);
+      triggerCompletedCardFlyToWallet(demoSessionIdRef.current);
     } else {
       dismissKeyboard();
     }
-  }, [clearAllTimers, dismissKeyboard, focusCvvField, focusExpiryField]);
+  }, [clearAllTimers, dismissKeyboard, focusExpiryField, triggerCompletedCardFlyToWallet]);
 
   const handleReplayLaunch = useCallback(() => {
     leatherFoley.unlock();
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(ONBOARDING_DONE_KEY);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(ONBOARDING_DONE_KEY);
+      }
+    } catch {
     }
     clearAllTimers();
     clearUndoTimer();
@@ -1485,7 +1521,7 @@ export function WelcomePart1View({
   const showInspectDonePill = inspectMode && pulledInspectCard === null && !isPostWalletStep;
   const showUndoPill =
     undoDeleteState !== null && !isPostWalletStep && !keyboardOpenUi && !isCardFlying;
-  const isVoiceEnrolled = voiceCompletedCount >= VOICE_PROMPT_KEYS.length;
+  const isVoiceEnrolled = voiceCompletedCount >= voiceSamplesRequired;
   const useCompactCoinTop = hasWalletCards || localSetupActive || onboardingComplete;
 
   return (
@@ -1966,7 +2002,7 @@ export function WelcomePart1View({
                   aria-label={t('welcome.voiceProgressAria', { count: voiceCompletedCount })}
                   className="mt-2.5 flex items-center justify-center gap-1.5"
                 >
-                  {VOICE_PROMPT_KEYS.map((_, idx) => {
+                  {Array.from({ length: voiceSamplesRequired }).map((_, idx) => {
                     const isFilled =
                       idx < voiceCompletedCount || (!isVoiceEnrolled && idx === voicePhraseIndex);
                     return (

@@ -1,6 +1,7 @@
 #![cfg(feature = "llm")]
 
-use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
+use argon_core::ecdsa_p256::EphemeralP256Key;
+use argon_core::storage::generate_ephemeral_db_key;
 use argon_core::types::{AuthProof, CommandProposal, LlmParams, LlmStatus, ParseTier, TxOrigin};
 use argon_core::ArgonEngine;
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ fn locate_qwen3_gguf() -> Option<PathBuf> {
 fn new_live_engine() -> ArgonEngine {
     ArgonEngine::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -71,8 +72,8 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
         )
         .unwrap();
 
-    let secret_key: [u8; 32] = [0x33; 32];
-    let (spki_der, _) = derive_spki_and_sign_for_test(&secret_key, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
     engine.register_confirmation_public_key(spki_der).unwrap();
 
     let info = engine
@@ -106,8 +107,7 @@ fn test_qwen3_real_gguf_tool_calling_and_confirmation_safety() {
     assert!(pending_tx.recipient_display.contains("Папа"));
     assert_eq!(engine.get_total_balance_tiyin().unwrap(), 100_000_000);
 
-    let (_, sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, pending_tx.payload_hash.as_bytes());
+    let sig_der = signing_key.sign_der(pending_tx.payload_hash.as_bytes());
     let receipt = engine
         .confirm_and_execute_tx(
             pending_tx.id.clone(),

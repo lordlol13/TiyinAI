@@ -180,7 +180,16 @@ def extract_kotlin_uniffi_api(kotlin_text: str) -> tuple[int, dict[str, int]]:
     if not fn_match:
         raise ValueError("Kotlin binding is missing uniffiCheckApiChecksums definition")
     body = kotlin_text[fn_match.end() :]
-    end_idx = body.find("\n}")
+    depth = 1
+    end_idx = -1
+    for i, ch in enumerate(body):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end_idx = i
+                break
     if end_idx != -1:
         body = body[:end_idx]
 

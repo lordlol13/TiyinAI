@@ -225,10 +225,18 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIncomingShareIntent(intent: Intent?) {
-        val text = intent?.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_MESSAGE_TEXT)?.trim()
+        val text = intent
+            ?.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_MESSAGE_TEXT)
+            ?.trim()
+            ?.take(4096)
         if (!text.isNullOrEmpty()) {
-            val channel =
-                intent.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_SOURCE_CHANNEL) ?: "SMS"
+            val rawChannel =
+                intent.getStringExtra(ShareReceiverActivity.EXTRA_SHARED_SOURCE_CHANNEL)?.trim()
+            val channel = if (rawChannel in setOf("SMS", "Telegram", "WhatsApp")) {
+                rawChannel!!
+            } else {
+                "SMS"
+            }
             viewModel.openAssistantWithDraft(text, channel)
         }
     }
@@ -242,9 +250,9 @@ class MainActivity : FragmentActivity() {
         if (!isChangingConfigurations) {
             val power = getSystemService(android.os.PowerManager::class.java)
             viewModel.leaveForeground(android.os.SystemClock.elapsedRealtime(), power?.isInteractive == true)
+            EngineHolder.releaseNativeMemory()
         }
         super.onStop()
-        onBackgroundStop()
     }
 
     @VisibleForTesting

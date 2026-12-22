@@ -52,17 +52,21 @@ pub fn enqueue_captured_credit_review(
         return Ok(None);
     }
 
-    let sender_clean = sender_display.trim();
+    let sender_clean = crate::card::mask_balance_in_text(&crate::card::mask_pan_in_text(
+        sender_display.trim(),
+    ));
     let sender_final = if sender_clean.is_empty() {
         "Входящий перевод"
     } else {
-        sender_clean
+        sender_clean.as_str()
     };
     let payload = CapturedCreditReviewPayload {
         amount_tiyin,
         card_id: clean_card.to_string(),
         sender_display: sender_final.to_string(),
-        masked_text: masked_text.trim().to_string(),
+        masked_text: crate::card::mask_balance_in_text(&crate::card::mask_pan_in_text(
+            masked_text.trim(),
+        )),
         dedup_key: clean_dedup.to_string(),
     };
     let payload_json = serde_json::to_string(&payload).map_err(|e| CoreError::ConfigError {
@@ -448,7 +452,7 @@ pub fn evaluate_deterministic_triggers(
                        AND EXISTS (
                            SELECT 1 FROM pending_transactions p
                            WHERE p.id = chat_items.pending_tx_id
-                             AND p.status IN ('AWAITING_CONFIRMATION', 'IN_FLIGHT')
+                             AND p.status IN ('AWAITING_CONFIRMATION', 'IN_FLIGHT', 'PENDING_HANDOFF')
                        )
                    )
                )",
@@ -467,7 +471,7 @@ pub fn evaluate_deterministic_triggers(
     }
 
     let bill_window_secs = limits.bill_due_soon_days.max(0).saturating_mul(86_400);
-    let horizon_ts = now_ts + bill_window_secs;
+    let horizon_ts = now_ts.saturating_add(bill_window_secs);
     let mut bill_stmt = conn.prepare(
         "SELECT id, title, recipient_display, recipient_token, expected_amount_tiyin, next_due_at, last_paid_at
          FROM recurring_bills
@@ -485,7 +489,7 @@ pub fn evaluate_deterministic_triggers(
     }
 
     let bills: Vec<DueBillRow> = bill_stmt
-        .query_map(params![horizon_ts, now_ts - 86_400], |r| {
+        .query_map(params![horizon_ts, now_ts.saturating_sub(86_400)], |r| {
             Ok(DueBillRow {
                 id: r.get(0)?,
                 title: r.get(1)?,
@@ -522,7 +526,11 @@ pub fn evaluate_deterministic_triggers(
         } else {
             recipient_display
         };
-        let days_left = ((next_due_at - now_ts).max(0) + 86_399) / 86_400;
+        let days_left = next_due_at
+            .saturating_sub(now_ts)
+            .max(0)
+            .saturating_add(86_399)
+            / 86_400;
         let body_text = format_bill_due_soon_ru(&title, days_left, amount_tiyin);
         let payload_json = serde_json::json!({
             "bill_id": bill_id,
@@ -661,20 +669,35 @@ pub fn handle_chat_card_action(
     action: ChatCardAction,
     now_ts: i64,
 ) -> Result<ChatActionOutcome, CoreError> {
-    let (trigger_kind, trigger_scope, payload_json, existing_pending_id): (
+    let (trigger_kind, trigger_scope, payload_json, existing_pending_id, item_status): (
         Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
+        String,
     ) = conn.query_row(
-        "SELECT trigger_kind, trigger_scope, structured_payload_json, pending_tx_id
+        "SELECT trigger_kind, trigger_scope, structured_payload_json, pending_tx_id, status
          FROM chat_items WHERE id = ?1",
         params![chat_item_id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
 
     match action {
         ChatCardAction::PayNow => {
+            if item_status == "DISMISSED" {
+                return Err(CoreError::PendingTxInvalidStatus {
+                    current_status: item_status,
+                });
+            }
+            if !matches!(
+                trigger_kind.as_deref(),
+                Some("BILL_DUE_SOON" | "NEW_BILL_DETECTED")
+            ) {
+                return Err(CoreError::ConfigError {
+                    reason: "Оплата доступна только для счетов и регулярных напоминаний"
+                        .to_string(),
+                });
+            }
             let tx = conn.unchecked_transaction()?;
             if let Some(pid) = existing_pending_id {
                 let existing_opt = tx
@@ -705,7 +728,10 @@ pub fn handle_chat_card_action(
                     .ok();
 
                 if let Some(existing) = existing_opt {
-                    if existing.status == "EXECUTED" || existing.status == "IN_FLIGHT" {
+                    if matches!(
+                        existing.status.as_str(),
+                        "EXECUTED" | "IN_FLIGHT" | "PENDING_HANDOFF" | "CONFIRMED"
+                    ) {
                         return Err(CoreError::PendingTxInvalidStatus {
                             current_status: existing.status,
                         });
@@ -777,7 +803,7 @@ pub fn handle_chat_card_action(
             Ok(ChatActionOutcome::PaymentReady { pending_tx })
         }
         ChatCardAction::RemindLater => {
-            let remind_at = now_ts + limits.default_snooze_secs;
+            let remind_at = now_ts.saturating_add(limits.default_snooze_secs);
             conn.execute(
                 "UPDATE chat_items SET status = 'SNOOZED', remind_at = ?1 WHERE id = ?2",
                 params![remind_at, chat_item_id],
@@ -839,9 +865,9 @@ pub(crate) fn has_active_chat_item(
 mod tests {
     use super::*;
     use crate::config::AppConfigs;
-    use crate::ecdsa_p256::{derive_spki_for_secret, sign_p256_sha256_der};
+    use crate::ecdsa_p256::EphemeralP256Key;
     use crate::rails::MockLedgerRail;
-    use crate::storage::EncryptedStorage;
+    use crate::storage::{generate_ephemeral_db_key, EncryptedStorage};
     use crate::tx_pipeline::{
         confirm_and_execute_tx, register_biometric_confirmation_pubkey_hex,
         register_confirmation_public_key,
@@ -861,7 +887,7 @@ mod tests {
     fn recurring_bill_validates_inputs_and_pay_now_blocks_duplicate_after_executed() {
         let cfg = test_configs();
         let mut db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
 
         assert!(matches!(
@@ -919,11 +945,11 @@ mod tests {
             panic!("Expected PaymentReady");
         };
 
-        let secret = [0x81u8; 32];
-        let spki = derive_spki_for_secret(&secret).unwrap();
+        let key = EphemeralP256Key::generate();
+        let spki = key.spki_der().to_vec();
         register_confirmation_public_key(db.conn(), &spki).unwrap();
         register_biometric_confirmation_pubkey_hex(db.conn(), &hex::encode(&spki)).unwrap();
-        let sig = sign_p256_sha256_der(&secret, pending_tx.payload_hash.as_bytes()).unwrap();
+        let sig = key.sign_der(pending_tx.payload_hash.as_bytes());
         let rail = MockLedgerRail::new(0);
         confirm_and_execute_tx(
             db.conn_mut(),
@@ -956,7 +982,7 @@ mod tests {
     fn spend_anomaly_buckets_months_in_configured_tashkent_timezone() {
         let cfg = test_configs();
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
 
         let ts_nov_tashkent = Utc.with_ymd_and_hms(2026, 10, 31, 20, 0, 0).unwrap().timestamp();
         let ts_oct = Utc.with_ymd_and_hms(2026, 10, 10, 12, 0, 0).unwrap().timestamp();
@@ -987,7 +1013,7 @@ mod tests {
     fn cancelled_or_expired_pay_now_bill_resurfaces_without_duplicates() {
         let cfg = test_configs();
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
 
         let card = crate::card::add_user_card(
@@ -1066,7 +1092,7 @@ mod tests {
     #[test]
     fn captured_credit_review_dedup_accept_once_and_dismiss() {
         let cfg = test_configs();
-        let mut db = EncryptedStorage::open(":memory:", &[0x33u8; 32]).unwrap();
+        let mut db = EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let card = crate::card::add_user_card(
             db.conn(),
             &cfg.bins,

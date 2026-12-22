@@ -17,6 +17,7 @@ import uz.tingeai.argon.util.Money
 import uz.tingeai.argon.vision.BillOcrEngine
 import uz.tingeai.argon.voice.OfflineSpeechRecognizer
 import uz.tingeai.argon.voice.SpeakerEmbedder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -493,72 +494,93 @@ internal class AiRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             ?.trim()?.trimEnd('/').orEmpty().ifEmpty { "https://coarena.ai/api/v1" }
         val model = ctx.cloudPrefs.getString("cloud_model", "gemini-3-8-flash")
             ?.trim().orEmpty().ifEmpty { "gemini-3-8-flash" }
-        if (!baseUrl.startsWith("https://")) return null
+        val validatedBaseUrl = runCatching {
+            TiyinWebAssets.validateCloudBaseUrl(baseUrl)
+        }.getOrNull() ?: return null
 
         return runCatching {
-            val endpoint = URL("$baseUrl/chat/completions")
+            val endpoint = URL("$validatedBaseUrl/chat/completions")
             val conn = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 10_000
                 readTimeout = 25_000
+                instanceFollowRedirects = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
             }
-            val sysPrompt = if (locale.startsWith("uz")) {
-                "Siz Tiyin — O'zbekiston uchun maxfiy moliyaviy yordamchisiz. Qisqa va aniq o'zbek tilida javob bering. Hech qachon karta raqami, CVV yoki parol so'ramang."
-            } else {
-                "Ты Тийин (Tiyin) — вежливый приватный финансовый ассистент для Узбекистана. Отвечай кратко и по делу на русском языке. Никогда не проси номера карт, CVV или пароли."
-            }
-            val messages = JSONArray().put(
-                JSONObject().put("role", "system").put("content", sysPrompt),
-            )
-            if (historyArr != null) {
-                val start = (historyArr.length() - 6).coerceAtLeast(0)
-                for (i in start until historyArr.length()) {
-                    val item = historyArr.optJSONObject(i) ?: continue
-                    val role = if (item.optString("role") == "assistant") "assistant" else "user"
-                    val content = CloudPrivacyMasker.maskForCloud(item.optString("content", ""))
-                    if (content.isNotBlank()) {
-                        messages.put(JSONObject().put("role", role).put("content", content))
+            try {
+                val sysPrompt = if (locale.startsWith("uz")) {
+                    "Siz Tiyin — O'zbekiston uchun maxfiy moliyaviy yordamchisiz. Qisqa va aniq o'zbek tilida javob bering. Hech qachon karta raqami, CVV yoki parol so'ramang."
+                } else {
+                    "Ты Тийин (Tiyin) — вежливый приватный финансовый ассистент для Узбекистана. Отвечай кратко и по делу на русском языке. Никогда не проси номера карт, CVV или пароли."
+                }
+                val messages = JSONArray().put(
+                    JSONObject().put("role", "system").put("content", sysPrompt),
+                )
+                if (historyArr != null) {
+                    val start = (historyArr.length() - 6).coerceAtLeast(0)
+                    for (i in start until historyArr.length()) {
+                        val item = historyArr.optJSONObject(i) ?: continue
+                        val role = if (item.optString("role") == "assistant") "assistant" else "user"
+                        val content = CloudPrivacyMasker.maskForCloud(item.optString("content", ""))
+                        if (content.isNotBlank()) {
+                            messages.put(JSONObject().put("role", role).put("content", content))
+                        }
                     }
                 }
-            }
-            messages.put(JSONObject().put("role", "user").put("content", maskedCommand))
-            val payload = JSONObject()
-                .put("model", model)
-                .put("temperature", 0.3)
-                .put("max_tokens", 360)
-                .put("messages", messages)
-                .toString()
+                messages.put(JSONObject().put("role", "user").put("content", maskedCommand))
+                val payload = JSONObject()
+                    .put("model", model)
+                    .put("temperature", 0.3)
+                    .put("max_tokens", 360)
+                    .put("messages", messages)
+                    .toString()
 
-            val payloadBytes = payload.toByteArray(Charsets.UTF_8)
-            runCatching {
-                ctx.core.logNetworkEvent(
-                    endpoint.host ?: baseUrl,
-                    "cloud_chat",
-                    payloadBytes.size.toLong(),
-                    System.currentTimeMillis() / 1000L,
-                )
-            }
-            conn.outputStream.use { os ->
-                os.write(payloadBytes)
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val bodyStr = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            conn.disconnect()
-            if (code !in 200..299) return@runCatching null
+                val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+                runCatching {
+                    ctx.core.logNetworkEvent(
+                        endpoint.host ?: validatedBaseUrl,
+                        "cloud_chat",
+                        payloadBytes.size.toLong(),
+                        System.currentTimeMillis() / 1000L,
+                    )
+                }
+                conn.outputStream.use { os ->
+                    os.write(payloadBytes)
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val bodyStr = stream?.use { input ->
+                    val maxBytes = 128 * 1024
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(4096)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        val remaining = maxBytes - total
+                        if (remaining <= 0) break
+                        val toWrite = minOf(n, remaining)
+                        out.write(buf, 0, toWrite)
+                        total += toWrite
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }.orEmpty()
+                if (code !in 200..299) return@runCatching null
 
-            val root = JSONObject(bodyStr)
-            val content = root
-                .optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content", "")
-                ?.trim()
-                .orEmpty()
-            if (content.isEmpty()) null else (content to model)
+                val root = JSONObject(bodyStr)
+                val content = root
+                    .optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?.optString("content", "")
+                    ?.trim()
+                    .orEmpty()
+                if (content.isEmpty()) null else (content to model)
+            } finally {
+                conn.disconnect()
+            }
         }.getOrNull()
     }
 }

@@ -1,14 +1,14 @@
-use argon_core::storage::{EncryptedStorage, CURRENT_SCHEMA_VERSION};
+use argon_core::storage::{generate_ephemeral_db_key, EncryptedStorage, CURRENT_SCHEMA_VERSION};
 use uuid::Uuid;
 
 #[test]
 fn v2_populated_database_migrates_cleanly_to_v3_and_enforces_check_constraints() {
     let path = std::env::temp_dir().join(format!("argon_v3_ok_{}.db", Uuid::new_v4()));
     let path_str = path.to_str().unwrap().to_string();
-    let key = b"0123456789abcdef0123456789abcdef";
+    let key = generate_ephemeral_db_key();
 
     {
-        let storage = EncryptedStorage::open(&path_str, key).unwrap();
+        let storage = EncryptedStorage::open(&path_str, &key).unwrap();
         storage
             .conn()
             .execute_batch(
@@ -71,7 +71,7 @@ fn v2_populated_database_migrates_cleanly_to_v3_and_enforces_check_constraints()
             .unwrap();
     }
 
-    let storage = EncryptedStorage::open(&path_str, key).unwrap();
+    let storage = EncryptedStorage::open(&path_str, &key).unwrap();
     assert_eq!(storage.user_version().unwrap(), CURRENT_SCHEMA_VERSION);
     assert_eq!(CURRENT_SCHEMA_VERSION, 3);
 
@@ -131,10 +131,10 @@ fn v2_populated_database_migrates_cleanly_to_v3_and_enforces_check_constraints()
 fn v3_migration_aborts_cleanly_and_preserves_v2_when_existing_row_violates_check() {
     let path = std::env::temp_dir().join(format!("argon_v3_bad_{}.db", Uuid::new_v4()));
     let path_str = path.to_str().unwrap().to_string();
-    let key = b"0123456789abcdef0123456789abcdef";
+    let key = generate_ephemeral_db_key();
 
     {
-        let storage = EncryptedStorage::open(&path_str, key).unwrap();
+        let storage = EncryptedStorage::open(&path_str, &key).unwrap();
         storage
             .conn()
             .execute_batch(
@@ -195,7 +195,7 @@ fn v3_migration_aborts_cleanly_and_preserves_v2_when_existing_row_violates_check
             .unwrap();
     }
 
-    let err = EncryptedStorage::open(&path_str, key);
+    let err = EncryptedStorage::open(&path_str, &key);
     assert!(err.is_err(), "Expected v3 migration to abort on amount_tiyin = 0");
 
     let raw = rusqlite::Connection::open(&path_str).unwrap();

@@ -89,11 +89,7 @@ internal fun PinLockScreen(
         if (mode != PinLockMode.UNLOCK || activity == null) {
             false
         } else {
-            val status = BiometricManager.from(activity).canAuthenticate(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-            status == BiometricManager.BIOMETRIC_SUCCESS
+            uz.tingeai.argon.security.UserAuthPrompt.canAuthenticate(BiometricManager.from(activity))
         }
     }
 
@@ -145,14 +141,10 @@ internal fun PinLockScreen(
                 }
             }
         )
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(bioTitle)
-            .setSubtitle(bioSubtitle)
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-            .build()
+        val promptInfo = uz.tingeai.argon.security.UserAuthPrompt.promptInfo(
+            title = bioTitle,
+            subtitle = bioSubtitle,
+        )
         prompt.authenticate(promptInfo)
     }
 

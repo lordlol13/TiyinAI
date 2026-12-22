@@ -25,6 +25,6 @@ CREATE TABLE IF NOT EXISTS scanned_bills (
     amount_tiyin INTEGER NOT NULL,
     fiscal_sign TEXT,
     raw_text_masked TEXT NOT NULL,
-    pending_tx_id TEXT REFERENCES pending_transactions(id),
+    pending_tx_id TEXT REFERENCES pending_transactions(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL
 );

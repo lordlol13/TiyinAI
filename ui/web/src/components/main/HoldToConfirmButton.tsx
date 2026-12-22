@@ -44,6 +44,11 @@ export function HoldToConfirmButton({
 
   const fillElRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
+  const resetTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
   const progressRef = useRef(0);
   const downTimeRef = useRef(0);
   const modeRef = useRef<'none' | 'hold' | 'auto' | 'drain'>('none');
@@ -58,9 +63,37 @@ export function HoldToConfirmButton({
     }
   };
 
+  const clearTimers = () => {
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = null;
+    }
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
-    return () => stopLoop();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopLoop();
+      clearTimers();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!disabled) return;
+    stopLoop();
+    clearTimers();
+    modeRef.current = 'none';
+    confirmedRef.current = false;
+    progressRef.current = 0;
+    applyFillDom(0);
+    setShowSparks(false);
+    setPhase('idle');
+  }, [disabled]);
 
   const applyFillDom = (val: number) => {
     if (fillElRef.current) {
@@ -70,7 +103,7 @@ export function HoldToConfirmButton({
   };
 
   const triggerCompletion = () => {
-    if (confirmedRef.current) return;
+    if (confirmedRef.current || disabledRef.current || !mountedRef.current) return;
     confirmedRef.current = true;
     modeRef.current = 'none';
     progressRef.current = 1;
@@ -78,11 +111,16 @@ export function HoldToConfirmButton({
     setPhase('done');
     setShowSparks(true);
 
-    window.setTimeout(() => {
+    clearTimers();
+    confirmTimerRef.current = window.setTimeout(() => {
+      confirmTimerRef.current = null;
+      if (!mountedRef.current || disabledRef.current) return;
       onConfirmRef.current();
     }, 240);
 
-    window.setTimeout(() => {
+    resetTimerRef.current = window.setTimeout(() => {
+      resetTimerRef.current = null;
+      if (!mountedRef.current) return;
       setShowSparks(false);
       confirmedRef.current = false;
       progressRef.current = 0;

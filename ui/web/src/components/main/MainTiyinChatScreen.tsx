@@ -243,6 +243,7 @@ export function MainTiyinChatScreen({
   };
 
   const seqRef = useRef(0);
+  const dispatchingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
   const speechRecRef = useRef<SpeechRecInstance | null>(null);
@@ -283,8 +284,9 @@ export function MainTiyinChatScreen({
   const dispatchCommand = useCallback(
     async (commandText: string) => {
       const trimmed = commandText.trim();
-      if (!trimmed || !activeCard) return;
+      if (!trimmed || !activeCard || dispatchingRef.current) return;
 
+      dispatchingRef.current = true;
       setShowClearPill(false);
       setMessages((prev) => [...prev, { id: nextId(), role: 'user', text: trimmed }]);
       setIsThinking(true);
@@ -452,6 +454,8 @@ export function MainTiyinChatScreen({
             isError: true,
           },
         ]);
+      } finally {
+        dispatchingRef.current = false;
       }
     },
     [activeCard],
@@ -615,7 +619,7 @@ export function MainTiyinChatScreen({
       }
 
       setIsMicListening(true);
-      void startNativeVoiceApi()
+      void startNativeVoiceApi(getLocale())
         .then((res) => {
           if (!res.ok) {
             setIsMicListening(false);
@@ -1484,9 +1488,10 @@ export function MainTiyinChatScreen({
         <div className="flex h-[46px] items-center gap-2 rounded-full border border-[#E4E4E7] bg-white px-2.5 shadow-[0_2px_10px_rgba(17,17,20,0.04)]">
           <button
             type="button"
+            disabled={isThinking}
             aria-label={t('chat.spendSummaryAria')}
             onClick={() => void dispatchCommand('Сколько я потратил за месяц?')}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#71717A] transition-colors hover:bg-[#F4F4F5] hover:text-[#111114] cursor-pointer"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#71717A] transition-colors hover:bg-[#F4F4F5] hover:text-[#111114] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
           >
             <Plus className="h-[17px] w-[17px]" strokeWidth={1.9} />
           </button>

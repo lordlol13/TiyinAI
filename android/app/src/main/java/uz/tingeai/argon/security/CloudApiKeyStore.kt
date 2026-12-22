@@ -116,7 +116,12 @@ object CloudApiKeyStore {
         val iv = Base64.decode(ivB64, Base64.NO_WRAP)
         val ct = Base64.decode(ctB64, Base64.NO_WRAP)
         if (iv.isEmpty() || ct.isEmpty()) return ""
-        return String(cipherAdapter.decrypt(iv, ct), Charsets.UTF_8).trim()
+        val plainBytes = cipherAdapter.decrypt(iv, ct)
+        return try {
+            String(plainBytes, Charsets.UTF_8).trim()
+        } finally {
+            plainBytes.fill(0)
+        }
     }
 
     @Synchronized

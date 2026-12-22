@@ -1,6 +1,7 @@
 use crate::error::CoreError;
 use p256::ecdsa::signature::{Signer, Verifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use p256::elliptic_curve::rand_core::OsRng;
 use p256::pkcs8::{DecodePublicKey, EncodePublicKey};
 use p256::PublicKey;
 use subtle::ConstantTimeEq;
@@ -62,6 +63,36 @@ pub fn sign_p256_sha256_der(
     Ok(sig.to_der().as_bytes().to_vec())
 }
 
+pub struct EphemeralP256Key {
+    signing_key: SigningKey,
+    spki_der: Vec<u8>,
+}
+
+impl EphemeralP256Key {
+    /// Generates a fresh ephemeral ECDSA P-256 keypair using the OS CSPRNG.
+    pub fn generate() -> Self {
+        let signing_key = SigningKey::random(&mut OsRng);
+        let spki_der = PublicKey::from(signing_key.verifying_key())
+            .to_public_key_der()
+            .expect("valid P-256 public key DER")
+            .as_bytes()
+            .to_vec();
+        Self {
+            signing_key,
+            spki_der,
+        }
+    }
+
+    pub fn spki_der(&self) -> &[u8] {
+        &self.spki_der
+    }
+
+    pub fn sign_der(&self, message: &[u8]) -> Vec<u8> {
+        let sig: Signature = self.signing_key.sign(message);
+        sig.to_der().as_bytes().to_vec()
+    }
+}
+
 pub fn derive_spki_and_sign_for_test(
     secret_scalar_be: &[u8; 32],
     message: &[u8],
@@ -78,9 +109,10 @@ mod tests {
 
     #[test]
     fn test_spki_and_sec1_and_raw_signature_verification() {
-        let secret = [0x42u8; 32];
+        let key = EphemeralP256Key::generate();
         let msg = b"argon-tx-payload-hash-test";
-        let (spki_der, sig_der) = derive_spki_and_sign_for_test(&secret, msg);
+        let spki_der = key.spki_der().to_vec();
+        let sig_der = key.sign_der(msg);
 
         assert_eq!(spki_der.len(), 91);
         assert!(spki_der.starts_with(&P256_SPKI_PREFIX));
@@ -99,9 +131,10 @@ mod tests {
 
     #[test]
     fn test_accepts_android_keystore_high_s_signature() {
-        let secret = [0x24u8; 32];
+        let key = EphemeralP256Key::generate();
         let msg = b"android-keystore-high-s-compat";
-        let (spki_der, sig_der) = derive_spki_and_sign_for_test(&secret, msg);
+        let spki_der = key.spki_der().to_vec();
+        let sig_der = key.sign_der(msg);
 
         let sig = parse_p256_signature(&sig_der).unwrap();
         let (r, s) = sig.split_scalars();
@@ -115,9 +148,10 @@ mod tests {
 
     #[test]
     fn test_rejects_non_canonical_der_leading_zeros_and_trailing_garbage() {
-        let secret = [0x11u8; 32];
+        let key = EphemeralP256Key::generate();
         let msg = b"strict-der-check";
-        let (spki_der, sig_der) = derive_spki_and_sign_for_test(&secret, msg);
+        let spki_der = key.spki_der().to_vec();
+        let sig_der = key.sign_der(msg);
 
         let mut with_trailing = sig_der.clone();
         with_trailing.push(0x00);

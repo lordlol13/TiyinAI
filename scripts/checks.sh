@@ -29,6 +29,7 @@ cargo run --quiet "${FEATURE_FLAGS[@]}" --bin llm_bench
 cargo run --quiet "${FEATURE_FLAGS[@]}" --bin argon_wallet_server -- --check
 
 echo "==> [6/7] Checking Web UI scripts (JS syntax & zero-XSS DOM sinks)..."
+shopt -s nullglob
 if command -v node >/dev/null 2>&1; then
     for js_file in ui/*.js; do
         node --check "$js_file"

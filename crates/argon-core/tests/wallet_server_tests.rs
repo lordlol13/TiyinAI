@@ -192,7 +192,8 @@ fn wallet_server_cors_restricts_origins_and_rejects_cross_origin_posts_with_403(
     );
 
     let evil_get = server.request("GET", "/api/state", Some("https://evil.example"), None);
-    assert_eq!(evil_get.status_code, 200);
+    assert_eq!(evil_get.status_code, 403);
+    assert_eq!(evil_get.status_line, "HTTP/1.1 403 Forbidden");
     assert_eq!(evil_get.header("Access-Control-Allow-Origin"), None);
 
     let evil_opts = server.request("OPTIONS", "/api/transfer", Some("https://evil.example"), None);

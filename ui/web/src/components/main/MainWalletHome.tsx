@@ -171,11 +171,17 @@ export function MainWalletHome({
   const [pendingDeleteCardId, setPendingDeleteCardId] = useState<string | null>(null);
   const [undoDeleteCard, setUndoDeleteCard] = useState<{ id: string; last4: string } | null>(null);
   const undoDeleteTimerRef = useRef<number | null>(null);
+  const pendingDeleteCardIdRef = useRef<string | null>(null);
+  const topUpDoneTimerRef = useRef<number | null>(null);
+  pendingDeleteCardIdRef.current = pendingDeleteCardId;
 
   useEffect(() => {
     return () => {
       if (undoDeleteTimerRef.current !== null) {
         window.clearTimeout(undoDeleteTimerRef.current);
+      }
+      if (topUpDoneTimerRef.current !== null) {
+        window.clearTimeout(topUpDoneTimerRef.current);
       }
     };
   }, []);
@@ -240,12 +246,21 @@ export function MainWalletHome({
     if (undoDeleteTimerRef.current !== null) {
       window.clearTimeout(undoDeleteTimerRef.current);
       undoDeleteTimerRef.current = null;
+      const prevId = pendingDeleteCardIdRef.current;
+      if (prevId && prevId !== targetId) {
+        pendingDeleteCardIdRef.current = null;
+        void deleteUserCardApi(prevId)
+          .then((res) => onWalletStateSync?.(res.state))
+          .catch(() => {});
+      }
     }
     setCardDetailsOpen(false);
     setPendingDeleteCardId(targetId);
+    pendingDeleteCardIdRef.current = targetId;
     setUndoDeleteCard({ id: targetId, last4: targetLast4 });
     undoDeleteTimerRef.current = window.setTimeout(() => {
       undoDeleteTimerRef.current = null;
+      pendingDeleteCardIdRef.current = null;
       void deleteUserCardApi(targetId)
         .then((res) => {
           setPendingDeleteCardId(null);
@@ -265,6 +280,7 @@ export function MainWalletHome({
       window.clearTimeout(undoDeleteTimerRef.current);
       undoDeleteTimerRef.current = null;
     }
+    pendingDeleteCardIdRef.current = null;
     setPendingDeleteCardId(null);
     setUndoDeleteCard(null);
   };
@@ -313,7 +329,10 @@ export function MainWalletHome({
   const [speakerBusy, setSpeakerBusy] = useState(false);
 
   useEffect(() => {
-    if (subView !== 'settings') return;
+    if (subView !== 'settings') {
+      setCloudKeyInput('');
+      return;
+    }
     let cancelled = false;
     fetchAiStatusApi()
       .then((next) => {
@@ -812,6 +831,13 @@ export function MainWalletHome({
     commitCardSwitch(cardIdx);
   };
 
+  useEffect(() => {
+    if (subView !== 'topup' && topUpDoneTimerRef.current !== null) {
+      window.clearTimeout(topUpDoneTimerRef.current);
+      topUpDoneTimerRef.current = null;
+    }
+  }, [subView]);
+
   const handleQuickTopUp = async (amount: number) => {
     if (topUpBusy || amount <= 0) return;
     setTopUpBusy(true);
@@ -820,7 +846,11 @@ export function MainWalletHome({
       await onTopUpCard(activeCard.id, amount);
       setTopUpDoneAmount(amount);
       setTopUpCustomAmount('');
-      window.setTimeout(() => {
+      if (topUpDoneTimerRef.current !== null) {
+        window.clearTimeout(topUpDoneTimerRef.current);
+      }
+      topUpDoneTimerRef.current = window.setTimeout(() => {
+        topUpDoneTimerRef.current = null;
         setTopUpDoneAmount(null);
         setSubView(null);
       }, 950);
@@ -903,11 +933,15 @@ export function MainWalletHome({
 
   const handlePayScannedQr = () => {
     if (!qrScanResult) return;
+    const editedDigits = qrEditAmountUzs.replace(/[^\d]/g, '');
     const amtUzs =
-      qrScanResult.amount_tiyin && qrScanResult.amount_tiyin > 0
-        ? String(tiyinToUzs(qrScanResult.amount_tiyin))
-        : '';
+      editedDigits.length > 0 && Number(editedDigits) > 0
+        ? editedDigits
+        : qrScanResult.amount_tiyin && qrScanResult.amount_tiyin > 0
+          ? String(tiyinToUzs(qrScanResult.amount_tiyin))
+          : '';
     const note =
+      qrEditMerchant.trim() ||
       qrScanResult.merchant ||
       qrScanResult.provider_hint ||
       qrScanResult.raw_qr ||
@@ -1880,7 +1914,14 @@ export function MainWalletHome({
                   onClick={() => {
                     if (!onChangeRailMode || railMode === 'DEMO') return;
                     setRailBusy(true);
-                    void onChangeRailMode('DEMO').finally(() => setRailBusy(false));
+                    setAiActionError(null);
+                    void onChangeRailMode('DEMO')
+                      .catch((err) => {
+                        setAiActionError(
+                          err instanceof Error ? err.message : t('err.coreStatus', { status: 400 }),
+                        );
+                      })
+                      .finally(() => setRailBusy(false));
                   }}
                   className={`h-[34px] rounded-[9px] text-[12px] font-semibold transition-all cursor-pointer ${
                     railMode === 'DEMO'
@@ -1897,7 +1938,14 @@ export function MainWalletHome({
                   onClick={() => {
                     if (!onChangeRailMode || railMode === 'SMART_HANDOFF') return;
                     setRailBusy(true);
-                    void onChangeRailMode('SMART_HANDOFF').finally(() => setRailBusy(false));
+                    setAiActionError(null);
+                    void onChangeRailMode('SMART_HANDOFF')
+                      .catch((err) => {
+                        setAiActionError(
+                          err instanceof Error ? err.message : t('err.coreStatus', { status: 400 }),
+                        );
+                      })
+                      .finally(() => setRailBusy(false));
                   }}
                   className={`h-[34px] rounded-[9px] text-[12px] font-semibold transition-all cursor-pointer ${
                     railMode === 'SMART_HANDOFF'

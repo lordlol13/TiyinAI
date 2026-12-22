@@ -624,6 +624,16 @@ if (typeof window !== 'undefined') {
       );
       return;
     }
+    if (!parsed || typeof parsed !== 'object') {
+      entry.reject(
+        new ArgonApiError(
+          localizeBridgeError(undefined, undefined, status, true),
+          status,
+          'INVALID_RESPONSE',
+        ),
+      );
+      return;
+    }
     entry.resolve(parsed);
   };
 }
@@ -712,6 +722,13 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       localizeBridgeError(errCode, rawErr, resp.status, false),
       resp.status,
       errCode,
+    );
+  }
+  if (!body || typeof body !== 'object') {
+    throw new ArgonApiError(
+      localizeBridgeError(undefined, undefined, resp.status, false),
+      resp.status,
+      'INVALID_RESPONSE',
     );
   }
   return body as T;

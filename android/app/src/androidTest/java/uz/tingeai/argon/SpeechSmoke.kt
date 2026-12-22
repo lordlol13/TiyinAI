@@ -6,6 +6,7 @@ import android.os.Bundle
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.SecureRandom
 import kotlin.math.abs
 import uniffi.argon_core.ArgonCore
 import uniffi.argon_core.CommandProposal
@@ -44,7 +45,7 @@ class SpeechSmoke : Instrumentation() {
         check(OfflineSpeechRecognizer.initialize(targetContext))
         var passed = 0
         try {
-            ArgonCore(":memory:", ByteArray(32) { it.toByte() }, config("card_bins"),
+            ArgonCore(":memory:", ByteArray(32).also { SecureRandom().nextBytes(it) }, config("card_bins"),
                 config("notification_rules"), config("engine_limits")).use { core ->
                 val now = 1_730_000_000L
                 val card = core.addUserCard("4187 8000 0000 4911", 100_000_000, true, now)

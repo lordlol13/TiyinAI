@@ -109,6 +109,7 @@ cargo run --locked --release -p argon-core --no-default-features --features unif
 BINDING_FILE="android/app/src/main/java/uniffi/argon_core/argon_core.kt"
 if grep -qE '^[[:space:]]*java\.lang\.ref\.Reference\.reachabilityFence\(this\)[[:space:]]*$' "$BINDING_FILE"; then
   tmp_kt="$(mktemp)"
+  trap 'rm -f "$tmp_kt"' EXIT
   awk '{
     if ($0 ~ /^[[:space:]]*java\.lang\.ref\.Reference\.reachabilityFence\(this\)[[:space:]]*$/) {
       match($0, /^[[:space:]]*/)
@@ -120,11 +121,13 @@ if grep -qE '^[[:space:]]*java\.lang\.ref\.Reference\.reachabilityFence\(this\)[
       print
     }
   }' "$BINDING_FILE" > "$tmp_kt"
+  chmod 0644 "$tmp_kt"
   mv "$tmp_kt" "$BINDING_FILE"
+  trap - EXIT
 fi
 echo "    Updated $BINDING_FILE"
 
-if [[ -f "android/app/src/main/jniLibs/arm64-v8a/libargon_core.so" ]]; then
+if [[ "${ARGON_ANDROID_ABIS:-arm64-v8a}" == *"arm64-v8a"* ]] && [[ -f "android/app/src/main/jniLibs/arm64-v8a/libargon_core.so" ]]; then
   echo "==> [3/4] Verifying Kotlin UniFFI bindings match packaged arm64-v8a library..."
   "$PYTHON_BIN" "$SCRIPT_DIR/check_uniffi_bindings.py" --root "$REPO_ROOT"
 

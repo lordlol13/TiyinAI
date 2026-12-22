@@ -301,7 +301,7 @@
   function formatSignedTxAmount(tx) {
     const tiyin = Math.abs(Number(tx.amount_tiyin || 0));
     const usd = (tiyin / 100) / UZS_PER_USD;
-    const isIn = String(tx.direction || '').toUpperCase() === 'IN';
+    const isIn = ['IN', 'INFLOW'].includes(String(tx.direction || '').toUpperCase());
     const sign = isIn ? '+' : '−';
     return sign + formatMoney(usd, tiyin);
   }
@@ -338,7 +338,7 @@
 
     const fragment = document.createDocumentFragment();
     recent.forEach((tx) => {
-      const isIn = String(tx.direction || '').toUpperCase() === 'IN';
+      const isIn = ['IN', 'INFLOW'].includes(String(tx.direction || '').toUpperCase());
       const row = document.createElement('div');
       row.className = 'transaction-row-item';
 
@@ -559,6 +559,14 @@
       clearTimeout(state.revealTimerId);
       state.revealTimerId = null;
     }
+    if (state.revealSwapInTimerId) {
+      clearTimeout(state.revealSwapInTimerId);
+      state.revealSwapInTimerId = null;
+    }
+    if (state.revealSwapOutTimerId) {
+      clearTimeout(state.revealSwapOutTimerId);
+      state.revealSwapOutTimerId = null;
+    }
 
     const active = getActiveCard();
     const labelEl = document.getElementById('wallet-balance-label');
@@ -568,16 +576,19 @@
     state.showingCardBalance = true;
     amountEl.classList.add('switching');
 
-    setTimeout(() => {
+    state.revealSwapInTimerId = setTimeout(() => {
+      state.revealSwapInTimerId = null;
       labelEl.textContent = active.title;
       amountEl.textContent = formatMoney(active.balanceUsd, active.balanceTiyin);
       amountEl.classList.remove('switching');
     }, 120);
 
     state.revealTimerId = setTimeout(() => {
+      state.revealTimerId = null;
       state.showingCardBalance = false;
       amountEl.classList.add('switching');
-      setTimeout(() => {
+      state.revealSwapOutTimerId = setTimeout(() => {
+        state.revealSwapOutTimerId = null;
         labelEl.textContent = 'Balance';
         amountEl.textContent = formatMoney(state.totalBalanceUsd, state.totalBalanceTiyin);
         amountEl.classList.remove('switching');
@@ -712,7 +723,7 @@
       cardsGroup.className = 'tx-cards-group';
 
       items.forEach((tx) => {
-        const isIn = String(tx.direction || '').toUpperCase() === 'IN';
+        const isIn = ['IN', 'INFLOW'].includes(String(tx.direction || '').toUpperCase());
         const card = document.createElement('div');
         card.className = 'tx-history-card';
 
@@ -1070,9 +1081,10 @@
       });
     });
 
+    let a2uiActionInFlight = false;
     const handleA2UiUserAction = async (clientEvent, buttonEl) => {
       const area = document.getElementById('assistant-response-area');
-      if (!clientEvent || !clientEvent.userAction) return;
+      if (!clientEvent || !clientEvent.userAction || a2uiActionInFlight) return;
 
       const userAction = clientEvent.userAction;
       if (userAction.name === 'select_contact') {
@@ -1083,6 +1095,7 @@
         }
       }
 
+      a2uiActionInFlight = true;
       if (buttonEl) buttonEl.disabled = true;
 
       try {
@@ -1093,7 +1106,6 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          if (buttonEl) buttonEl.disabled = false;
           showToast(data.error || 'Ошибка выполнения действия A2UI');
           return;
         }
@@ -1127,8 +1139,10 @@
           showToast('Платёж отменён');
         }
       } catch (_err) {
-        if (buttonEl) buttonEl.disabled = false;
         showToast('Ошибка связи с сервером ArgonCore');
+      } finally {
+        a2uiActionInFlight = false;
+        if (buttonEl && buttonEl.isConnected) buttonEl.disabled = false;
       }
     };
 
@@ -1221,11 +1235,11 @@
     });
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
     bindEvents();
     syncCurrencyUiLabels();
     updatePrivacyAndDemoIndicators();
-    syncServerState();
+    await syncServerState();
     selectCard(0);
   });
 })();

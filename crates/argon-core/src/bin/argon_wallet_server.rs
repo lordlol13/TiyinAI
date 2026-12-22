@@ -11,14 +11,13 @@ use argon_core::chat_templates::format_tiyin_ru;
 use argon_core::coarena::{
     share_wallet_context_enabled, CoarenaClient, CoarenaConfig, PRIVACY_HIDDEN_WALLET_CONTEXT_RU,
 };
-use argon_core::ecdsa_p256::{derive_spki_for_secret, sign_p256_sha256_der};
+use argon_core::ecdsa_p256::EphemeralP256Key;
 use argon_core::llm::has_prompt_injection_ru;
+use argon_core::storage::generate_ephemeral_db_key;
 use argon_core::types::{AuthProof, CommandProposal, ParseTier, RailMode, TxOrigin};
 use argon_core::ArgonCore;
-use secrecy::{ExposeSecret, SecretBox};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -39,44 +38,45 @@ fn now_epoch_secs() -> i64 {
 }
 
 struct DemoEcdsaSigner {
-    secret_scalar_be: SecretBox<[u8; 32]>,
-    public_key_der: Vec<u8>,
+    key: EphemeralP256Key,
 }
 
 impl DemoEcdsaSigner {
     fn generate_ephemeral() -> Self {
-        let mut hasher = Sha256::new();
-        hasher.update(b"argon-wallet-server-ephemeral-p256-v1");
-        hasher.update(Uuid::new_v4().as_bytes());
-        hasher.update(Uuid::new_v4().as_bytes());
-        hasher.update(std::process::id().to_le_bytes());
-        hasher.update(now_epoch_secs().to_le_bytes());
-
-        let secret_scalar_be = SecretBox::init_with_mut(|secret: &mut [u8; 32]| {
-            *secret = hasher.finalize().into();
-            secret[0] &= 0x7F;
-            if secret.iter().all(|&b| b == 0) {
-                secret[31] = 1;
-            }
-        });
-
-        let public_key_der = derive_spki_for_secret(secret_scalar_be.expose_secret())
-            .expect("Valid ephemeral P-256 secret scalar");
         Self {
-            secret_scalar_be,
-            public_key_der,
+            key: EphemeralP256Key::generate(),
         }
     }
 
     fn public_key_der(&self) -> &[u8] {
-        &self.public_key_der
+        self.key.spki_der()
     }
 
     fn sign_payload_hash_hex(&self, payload_hash: &str) -> Result<String, argon_core::error::CoreError> {
-        let sig_der =
-            sign_p256_sha256_der(self.secret_scalar_be.expose_secret(), payload_hash.as_bytes())?;
+        let sig_der = self.key.sign_der(payload_hash.as_bytes());
         Ok(hex::encode(sig_der))
     }
+}
+
+fn resolve_desktop_db_key(db_path: &str) -> Vec<u8> {
+    if let Ok(raw_hex) = std::env::var("ARGON_WALLET_DB_KEY_HEX") {
+        let trimmed = raw_hex.trim();
+        if !trimmed.is_empty() {
+            let decoded = hex::decode(trimmed)
+                .expect("ARGON_WALLET_DB_KEY_HEX must be valid hex encoding a 32-byte key");
+            assert_eq!(
+                decoded.len(),
+                32,
+                "ARGON_WALLET_DB_KEY_HEX must decode to exactly 32 bytes"
+            );
+            return decoded;
+        }
+    }
+    assert!(
+        db_path == ":memory:",
+        "Persistent --db requires ARGON_WALLET_DB_KEY_HEX (64 hex chars) to be set so the database can be reopened"
+    );
+    generate_ephemeral_db_key().to_vec()
 }
 
 struct ConnectionPermit {
@@ -618,13 +618,25 @@ fn make_header(name: &str, value: &str) -> tiny_http::Header {
         .expect("Valid HTTP response header")
 }
 
-fn request_header<'a>(request: &'a tiny_http::Request, name: &'static str) -> Option<&'a str> {
+fn request_header_raw<'a>(request: &'a tiny_http::Request, name: &'static str) -> Option<&'a str> {
     request
         .headers()
         .iter()
         .find(|h| h.field.equiv(name))
         .map(|h| h.value.as_str().trim())
-        .filter(|s| !s.is_empty())
+}
+
+fn has_duplicate_header(request: &tiny_http::Request, name: &'static str) -> bool {
+    request
+        .headers()
+        .iter()
+        .filter(|h| h.field.equiv(name))
+        .count()
+        > 1
+}
+
+fn request_header<'a>(request: &'a tiny_http::Request, name: &'static str) -> Option<&'a str> {
+    request_header_raw(request, name).filter(|s| !s.is_empty())
 }
 
 fn respond_json(
@@ -639,6 +651,7 @@ fn respond_json(
         .with_header(make_header("Content-Type", "application/json; charset=utf-8"))
         .with_header(make_header("X-Content-Type-Options", "nosniff"))
         .with_header(make_header("Referrer-Policy", "no-referrer"))
+        .with_header(make_header("Connection", "close"))
         .with_header(make_header("Vary", "Origin"));
     if let Some(origin) = allowed_origin {
         resp = resp
@@ -691,6 +704,16 @@ fn content_type_for(path: &Path) -> &'static str {
     }
 }
 
+fn is_allowed_legacy_ui_path(rel_path: &str) -> bool {
+    if rel_path.split('/').any(|seg| seg.starts_with('.')) {
+        return false;
+    }
+    matches!(
+        rel_path,
+        "index.html" | "app.js" | "a2ui-renderer.js" | "gestures.js" | "styles.css"
+    ) || rel_path.starts_with("assets/")
+}
+
 fn find_static_asset(root: Option<&Path>, rel_path: &str) -> Option<PathBuf> {
     let canon_root = root?;
     let canon_path = std::fs::canonicalize(canon_root.join(rel_path)).ok()?;
@@ -715,7 +738,11 @@ fn serve_static_file(
         clean_rel
     };
 
-    if rel_path.contains("..") || rel_path.contains('\\') || rel_path.starts_with('/') {
+    if rel_path.contains("..")
+        || rel_path.contains('\\')
+        || rel_path.starts_with('/')
+        || rel_path.split('/').any(|seg| seg.starts_with('.'))
+    {
         respond_json(
             request,
             400,
@@ -735,9 +762,13 @@ fn serve_static_file(
         return;
     }
 
-    let Some(canon_path) = find_static_asset(canon_ui_dist_root, rel_path)
-        .or_else(|| find_static_asset(canon_ui_root, rel_path))
-    else {
+    let Some(canon_path) = find_static_asset(canon_ui_dist_root, rel_path).or_else(|| {
+        if is_allowed_legacy_ui_path(rel_path) {
+            find_static_asset(canon_ui_root, rel_path)
+        } else {
+            None
+        }
+    }) else {
         respond_json(
             request,
             404,
@@ -754,6 +785,7 @@ fn serve_static_file(
             .with_header(make_header("Content-Type", ctype))
             .with_header(make_header("X-Content-Type-Options", "nosniff"))
             .with_header(make_header("Referrer-Policy", "no-referrer"))
+            .with_header(make_header("Connection", "close"))
             .with_header(make_header("Cache-Control", "no-cache"));
         let _ = request.respond(resp);
     } else {
@@ -766,12 +798,12 @@ fn serve_static_file(
     }
 }
 
-fn read_request_body_bounded(request: &mut tiny_http::Request) -> Result<String, &'static str> {
+fn read_request_body_bounded(request: &mut tiny_http::Request) -> Result<String, (u16, &'static str)> {
     if request
         .body_length()
         .is_some_and(|len| len > MAX_REQ_BYTES)
     {
-        return Err("Request body too large");
+        return Err((413, "Request body too large"));
     }
     let mut body_buf = Vec::new();
     let limit = (MAX_REQ_BYTES + 1) as u64;
@@ -781,10 +813,10 @@ fn read_request_body_bounded(request: &mut tiny_http::Request) -> Result<String,
         .read_to_end(&mut body_buf)
         .is_err()
     {
-        return Ok(String::new());
+        return Err((400, "Failed to read request body"));
     }
     if body_buf.len() > MAX_REQ_BYTES {
-        return Err("Request exceeds 64 KiB limit");
+        return Err((413, "Request exceeds 64 KiB limit"));
     }
     Ok(String::from_utf8_lossy(&body_buf).into_owned())
 }
@@ -849,6 +881,15 @@ fn handle_request(
     bound_port: u16,
 ) {
     let coarena = Arc::clone(&*coarena_lock.read().unwrap_or_else(|e| e.into_inner()));
+    if has_duplicate_header(&request, "Host") || has_duplicate_header(&request, "Origin") {
+        respond_json(
+            request,
+            400,
+            None,
+            &json!({ "error": "Duplicate Host or Origin header" }),
+        );
+        return;
+    }
     let host_allowed = request_header(&request, "Host")
         .is_some_and(|h| is_allowed_localhost_host(h, bound_port));
     if !host_allowed {
@@ -861,10 +902,15 @@ fn handle_request(
         return;
     }
 
-    let origin_header = request_header(&request, "Origin").map(ToString::to_string);
-    let origin_is_cross_site = origin_header
-        .as_deref()
-        .is_some_and(|o| !is_allowed_localhost_origin(o, bound_port));
+    let raw_origin = request_header_raw(&request, "Origin");
+    let origin_header = raw_origin.filter(|s| !s.is_empty()).map(ToString::to_string);
+    let origin_is_cross_site = match raw_origin {
+        Some("") => true,
+        Some(o) => !is_allowed_localhost_origin(o, bound_port),
+        None => false,
+    };
+    let sec_fetch_cross_site = request_header(&request, "Sec-Fetch-Site")
+        .is_some_and(|v| v.eq_ignore_ascii_case("cross-site"));
     let allowed_origin_owned = origin_header
         .as_deref()
         .filter(|o| is_allowed_localhost_origin(o, bound_port))
@@ -880,7 +926,7 @@ fn handle_request(
         .to_string();
 
     if method == "OPTIONS" {
-        if origin_is_cross_site {
+        if origin_is_cross_site || sec_fetch_cross_site {
             respond_json(
                 request,
                 403,
@@ -893,22 +939,28 @@ fn handle_request(
         return;
     }
 
-    if method == "POST" && origin_is_cross_site {
+    if (method == "POST" && origin_is_cross_site)
+        || (path.starts_with("/api/") && (origin_is_cross_site || sec_fetch_cross_site))
+    {
         respond_json(
             request,
             403,
             None,
-            &json!({ "error": "Cross-origin POST request forbidden" }),
+            &json!({ "error": "Cross-origin request forbidden" }),
         );
         return;
     }
 
-    let body_owned = match read_request_body_bounded(&mut request) {
-        Ok(b) => b,
-        Err(msg) => {
-            respond_json(request, 413, allowed_origin, &json!({ "error": msg }));
-            return;
+    let body_owned = if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
+        match read_request_body_bounded(&mut request) {
+            Ok(b) => b,
+            Err((status, msg)) => {
+                respond_json(request, status, allowed_origin, &json!({ "error": msg }));
+                return;
+            }
         }
+    } else {
+        String::new()
     };
     let body_str = body_owned.as_str();
 
@@ -1593,9 +1645,12 @@ fn handle_request(
                     let mut coarena_raw_json: Option<String> = None;
                     let mut coarena_latency_ms: u32 = 0;
 
+                    let masked_cmd = argon_core::card::mask_balance_in_text(
+                        &argon_core::card::mask_pan_in_text(&req.command_ru),
+                    );
                     let has_coarena_key = coarena.has_api_key();
                     if has_coarena_key && ai_engine::parse_command_tier0_ru(&req.command_ru).is_err() {
-                        if let Ok(intent_res) = coarena.parse_intent_v2_ru(&req.command_ru) {
+                        if let Ok(intent_res) = coarena.parse_intent_v2_ru(&masked_cmd) {
                             coarena_req_id = Some(intent_res.request_id);
                             coarena_model = Some(intent_res.model);
                             coarena_raw_json = Some(intent_res.raw_json);
@@ -1712,7 +1767,7 @@ fn handle_request(
                                         && (is_non_financial || coarena_raw_json.is_none())
                                     {
                                         if let Ok(reply) = coarena.chat_assistant_ru(
-                                            &req.command_ru,
+                                            &masked_cmd,
                                             &safe_wallet_context(core),
                                         ) {
                                             let ai_a2ui = build_ai_reply_surface(
@@ -2420,7 +2475,7 @@ fn handle_request(
                 .unwrap_or_else(|| "Pokupka: Karta *4911, 24 500.00 UZS, KORZINKA TEST".to_string());
             let dry_run_outcome = ArgonCore::new(
                 ":memory:".to_string(),
-                b"0123456789abcdef0123456789abcdef".to_vec(),
+                generate_ephemeral_db_key().to_vec(),
                 include_str!("../../../../config/card_bins.json").to_string(),
                 include_str!("../../../../config/notification_rules.json").to_string(),
                 include_str!("../../../../config/engine_limits.json").to_string(),
@@ -2494,17 +2549,57 @@ fn handle_request(
         }
         ("POST", "/api/qr/record-receipt") => {
             let now_ts = now_epoch_secs();
-            let val = serde_json::from_str::<serde_json::Value>(body_str).unwrap_or_else(|_| json!({}));
-            let merchant = val.get("merchant").and_then(|m| m.as_str()).unwrap_or("Чек QR");
+            let val = match serde_json::from_str::<serde_json::Value>(body_str) {
+                Ok(v) => v,
+                Err(_) => {
+                    return respond_json(
+                        request,
+                        400,
+                        allowed_origin,
+                        &json!({ "error": "Некорректный JSON /api/qr/record-receipt" }),
+                    );
+                }
+            };
+            let raw_merchant = val.get("merchant").and_then(|m| m.as_str()).unwrap_or("Чек QR");
+            let merchant: String = raw_merchant
+                .chars()
+                .filter(|c| !matches!(c, '\r' | '\n' | '.' | ','))
+                .take(64)
+                .collect::<String>()
+                .trim()
+                .to_string();
+            let merchant = if merchant.is_empty() {
+                "Чек QR".to_string()
+            } else {
+                merchant
+            };
             let amount_tiyin = val.get("amount_tiyin").and_then(|a| a.as_i64()).unwrap_or(0);
+            if amount_tiyin <= 0 {
+                return respond_json(
+                    request,
+                    400,
+                    allowed_origin,
+                    &json!({ "error": "Сумма чека должна быть положительной" }),
+                );
+            }
             let card_last4 = core
                 .list_user_cards()
                 .ok()
                 .and_then(|cards| cards.into_iter().next().map(|c| c.card_last4))
                 .unwrap_or_else(|| "4911".to_string());
-            if amount_tiyin > 0 {
-                let text = format!("Оплата: {} сум, карта *{card_last4}, {merchant}", amount_tiyin / 100);
-                let _ = core.ingest_shared_text(text, now_ts);
+            let amount_str = if amount_tiyin % 100 == 0 {
+                format!("{}", amount_tiyin / 100)
+            } else {
+                format!("{}.{:02}", amount_tiyin / 100, amount_tiyin % 100)
+            };
+            let text = format!("Оплата: {amount_str} сум, карта *{card_last4}, {merchant}");
+            if let Err(e) = core.ingest_shared_text(text, now_ts) {
+                return respond_json(
+                    request,
+                    400,
+                    allowed_origin,
+                    &json!({ "error": format!("Не удалось записать чек: {e}") }),
+                );
             }
             let state = build_wallet_state(core)
                 .ok()
@@ -2531,22 +2626,29 @@ fn handle_request(
             match parsed {
                 Ok(req) => {
                     let mut cfg = coarena.config().clone();
-                    if let Some(key) = req.api_key {
-                        cfg.api_key = key.trim().to_string();
-                    }
+                    let prev_base_url = cfg.base_url.clone();
+                    let supplied_key = req.api_key.as_deref().map(str::trim);
                     if let Some(base) = req.base_url {
-                        let clean = base.trim().trim_end_matches('/').to_string();
-                        if !clean.is_empty() {
-                            if !clean.starts_with("https://") {
+                        match argon_core::coarena::validate_cloud_base_url(&base) {
+                            Ok(clean) => {
+                                if clean != prev_base_url && supplied_key.is_none() {
+                                    // Never carry an existing API key across base URL changes.
+                                    cfg.api_key.clear();
+                                }
+                                cfg.base_url = clean;
+                            }
+                            Err(e) => {
                                 return respond_json(
                                     request,
                                     400,
                                     allowed_origin,
-                                    &json!({ "error": "Cloud Base URL должен начинаться с https://" }),
+                                    &json!({ "error": e.to_string() }),
                                 );
                             }
-                            cfg.base_url = clean;
                         }
+                    }
+                    if let Some(key) = supplied_key {
+                        cfg.api_key = key.to_string();
                     }
                     if let Some(model) = req.model {
                         let clean = model.trim().to_string();
@@ -2578,11 +2680,11 @@ fn handle_request(
                     "models": models
                 }),
             ),
-            Err(e) => respond_json(
+            Err(_) => respond_json(
                 request,
                 502,
                 allowed_origin,
-                &json!({ "error": e.to_string() }),
+                &json!({ "error": "Не удалось получить список моделей от Cloud AI провайдера" }),
             ),
         },
         ("POST", "/api/confirm-pending") => {
@@ -2659,10 +2761,15 @@ fn handle_request(
 }
 
 fn relay_connection_to_tiny_http(mut client: TcpStream, tiny_addr: SocketAddr) {
+    let io_timeout = Some(Duration::from_secs(15));
+    let _ = client.set_read_timeout(io_timeout);
+    let _ = client.set_write_timeout(io_timeout);
     let Ok(mut backend) = TcpStream::connect(tiny_addr) else {
         let _ = client.shutdown(Shutdown::Both);
         return;
     };
+    let _ = backend.set_read_timeout(io_timeout);
+    let _ = backend.set_write_timeout(io_timeout);
     let (Ok(mut client_reader), Ok(mut backend_writer)) = (client.try_clone(), backend.try_clone())
     else {
         let _ = client.shutdown(Shutdown::Both);
@@ -2675,7 +2782,7 @@ fn relay_connection_to_tiny_http(mut client: TcpStream, tiny_addr: SocketAddr) {
     });
 
     let _ = std::io::copy(&mut backend, &mut client);
-    let _ = client.shutdown(Shutdown::Write);
+    let _ = client.shutdown(Shutdown::Both);
     let _ = backend.shutdown(Shutdown::Both);
     let _ = upstream_pump.join();
 }
@@ -2694,10 +2801,11 @@ pub fn main() {
         .map(|w| w[1].clone())
         .unwrap_or_else(|| ":memory:".to_string());
 
+    let db_key = resolve_desktop_db_key(&db_path);
     let core = Arc::new(
         ArgonCore::new(
             db_path,
-            b"0123456789abcdef0123456789abcdef".to_vec(),
+            db_key,
             include_str!("../../../../config/card_bins.json").to_string(),
             include_str!("../../../../config/notification_rules.json").to_string(),
             include_str!("../../../../config/engine_limits.json").to_string(),
@@ -2881,7 +2989,7 @@ mod tests {
     fn wallet_context_hides_balances_when_opt_in_disabled() {
         let core = ArgonCore::new(
             ":memory:".to_string(),
-            b"0123456789abcdef0123456789abcdef".to_vec(),
+            generate_ephemeral_db_key().to_vec(),
             include_str!("../../../../config/card_bins.json").to_string(),
             include_str!("../../../../config/notification_rules.json").to_string(),
             include_str!("../../../../config/engine_limits.json").to_string(),

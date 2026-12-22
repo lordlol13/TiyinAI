@@ -32,7 +32,7 @@ fn test_parser_rejects_i64_saturating_huge_numbers() {
 
 #[test]
 fn test_sqlite_indexes_and_busy_timeout_configured() {
-    let storage = EncryptedStorage::open(":memory:", &[0x44u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
 
     let busy_timeout: i64 = storage
@@ -87,7 +87,7 @@ fn test_sqlite_indexes_and_busy_timeout_configured() {
 
 #[test]
 fn test_record_incoming_transfer_prevents_balance_overflow() {
-    let mut storage = EncryptedStorage::open(":memory:", &[0x55u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     storage
         .conn()
         .execute(
@@ -158,7 +158,7 @@ fn test_tier0_rejects_bill_without_service_target() {
 
 #[test]
 fn test_search_transactions_filters_safely_including_like_wildcards() {
-    let mut storage = EncryptedStorage::open(":memory:", &[0x66u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     storage
         .conn()
         .execute(
@@ -185,7 +185,7 @@ fn test_search_transactions_filters_safely_including_like_wildcards() {
 
 #[test]
 fn test_bilingual_cyrillic_and_latin_uzbek_contact_resolution() {
-    let storage = EncryptedStorage::open(":memory:", &[0x77u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
@@ -222,7 +222,7 @@ fn test_bilingual_cyrillic_and_latin_uzbek_contact_resolution() {
 
 #[test]
 fn test_cyrillic_search_and_duplicate_last4_card_isolation() {
-    let mut storage = EncryptedStorage::open(":memory:", &[0x55u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
@@ -281,7 +281,7 @@ fn test_cyrillic_search_and_duplicate_last4_card_isolation() {
 
 #[test]
 fn test_card_rejects_negative_balance_and_promotes_default_on_delete() {
-    let storage = EncryptedStorage::open(":memory:", &[0x56u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
@@ -323,7 +323,7 @@ fn test_card_rejects_negative_balance_and_promotes_default_on_delete() {
 
 #[test]
 fn test_wipe_preserves_confirmation_pubkey_and_p256_spki_prefix_checked() {
-    let storage = EncryptedStorage::open(":memory:", &[0x57u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
@@ -384,7 +384,7 @@ fn test_wipe_preserves_confirmation_pubkey_and_p256_spki_prefix_checked() {
 
 #[test]
 fn test_speaker_decision_ttl_and_homoglyph_prompt_injection() {
-    let storage = EncryptedStorage::open(":memory:", &[0x58u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let mut buf = argon_core::speaker::SpeakerEnrollmentBuffer::new();
     let emb = vec![0.5f32; 4];
 
@@ -410,7 +410,7 @@ fn test_speaker_decision_ttl_and_homoglyph_prompt_injection() {
 fn test_fail_closed_ecdsa_rejects_unregistered_pubkey_and_accepts_registered_sig() {
     let core = argon_core::ArgonCore::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        argon_core::storage::generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -442,9 +442,9 @@ fn test_fail_closed_ecdsa_rejects_unregistered_pubkey_and_accepts_registered_sig
         )
         .unwrap();
 
-    let secret = [0x61u8; 32];
-    let (spki_der, valid_sig_der) =
-        argon_core::ecdsa_p256::derive_spki_and_sign_for_test(&secret, pending.payload_hash.as_bytes());
+    let signing_key = argon_core::ecdsa_p256::EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let valid_sig_der = signing_key.sign_der(pending.payload_hash.as_bytes());
     let valid_sig_hex = hex::encode(&valid_sig_der);
 
     let unreg_err = core.confirm_and_execute_tx(
@@ -487,7 +487,7 @@ fn test_delete_user_card_with_executed_pending_tx_and_linked_chat_item() {
         include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
-    let mut storage = EncryptedStorage::open(":memory:", &[0x62u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let now_ts = 1_735_000_000;
 
     let c1 = argon_core::card::add_user_card(
@@ -543,11 +543,9 @@ fn test_delete_user_card_with_executed_pending_tx_and_linked_chat_item() {
         panic!("Expected PaymentReady");
     };
 
-    let secret = [0x62u8; 32];
-    let (spki_der, sig_der) = argon_core::ecdsa_p256::derive_spki_and_sign_for_test(
-        &secret,
-        pending_tx.payload_hash.as_bytes(),
-    );
+    let signing_key = argon_core::ecdsa_p256::EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let sig_der = signing_key.sign_der(pending_tx.payload_hash.as_bytes());
     argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     argon_core::tx_pipeline::register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
     let rail = argon_core::rails::MockLedgerRail::new(0);
@@ -614,7 +612,8 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
         include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
-    let key = &[0x63u8; 32];
+    let key = argon_core::storage::generate_ephemeral_db_key();
+    let key = &key;
     let tmp_path = std::env::temp_dir().join(format!(
         "argon_inflight_recovery_{}.db",
         uuid::Uuid::new_v4()
@@ -646,8 +645,8 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
         )
         .unwrap();
 
-        let secret = [0x63u8; 32];
-        let spki_der = argon_core::ecdsa_p256::derive_spki_for_secret(&secret).unwrap();
+        let signing_key = argon_core::ecdsa_p256::EphemeralP256Key::generate();
+        let spki_der = signing_key.spki_der().to_vec();
         argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
         argon_core::tx_pipeline::register_confirmation_public_key(storage.conn(), &spki_der)
             .unwrap();
@@ -664,11 +663,7 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
             fresh_now,
         )
         .unwrap();
-        let sig_fresh = argon_core::ecdsa_p256::sign_p256_sha256_der(
-            &secret,
-            p_fresh.payload_hash.as_bytes(),
-        )
-        .unwrap();
+        let sig_fresh = signing_key.sign_der(p_fresh.payload_hash.as_bytes());
         let _prepared_fresh = argon_core::tx_pipeline::prepare_and_reserve_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -693,11 +688,7 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
             old_now,
         )
         .unwrap();
-        let sig_old = argon_core::ecdsa_p256::sign_p256_sha256_der(
-            &secret,
-            p_old.payload_hash.as_bytes(),
-        )
-        .unwrap();
+        let sig_old = signing_key.sign_der(p_old.payload_hash.as_bytes());
         let _prepared_old = argon_core::tx_pipeline::prepare_and_reserve_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -767,7 +758,7 @@ fn test_in_flight_crash_recovery_on_db_reopen_restores_balance_and_privacy_pragm
 
 #[test]
 fn test_search_transactions_cyrillic_wildcards_and_sql_limit() {
-    let mut storage = EncryptedStorage::open(":memory:", &[0x64u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
     let card = argon_core::card::add_user_card(
@@ -812,7 +803,8 @@ fn test_search_transactions_cyrillic_wildcards_and_sql_limit() {
 
 #[test]
 fn test_v1_indexes_created_and_existing_db_backfilled_idempotently() {
-    let key = &[0x65u8; 32];
+    let key = argon_core::storage::generate_ephemeral_db_key();
+    let key = &key;
     let tmp_path = std::env::temp_dir().join(format!(
         "argon_v1_idx_backfill_{}.db",
         uuid::Uuid::new_v4()
@@ -869,7 +861,7 @@ fn test_v1_indexes_created_and_existing_db_backfilled_idempotently() {
 
 #[test]
 fn test_analytics_category_spend_sql_filter_matches_summary() {
-    let mut storage = EncryptedStorage::open(":memory:", &[0x66u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
     let card = argon_core::card::add_user_card(
@@ -952,7 +944,7 @@ fn test_recurring_bill_advances_next_due_at_on_payment() {
         include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
-    let mut storage = EncryptedStorage::open(":memory:", &[0x67u8; 32]).unwrap();
+    let mut storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let tz = FixedOffset::east_opt(18_000).unwrap();
 
     let due_jan31 = tz
@@ -999,11 +991,9 @@ fn test_recurring_bill_advances_next_due_at_on_payment() {
     )
     .unwrap();
 
-    let secret = [0x67u8; 32];
-    let (spki_der, sig_der) = argon_core::ecdsa_p256::derive_spki_and_sign_for_test(
-        &secret,
-        pending.payload_hash.as_bytes(),
-    );
+    let signing_key = argon_core::ecdsa_p256::EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let sig_der = signing_key.sign_der(pending.payload_hash.as_bytes());
     argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     argon_core::tx_pipeline::register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
     let rail = argon_core::rails::MockLedgerRail::new(0);
@@ -1052,7 +1042,7 @@ fn test_card_inspect_luhn_13_to_19_add_first_default_and_adjacent_pan_masking() 
     assert!(!short12.is_length_complete);
     assert!(!short12.is_luhn_valid);
 
-    let storage = EncryptedStorage::open(":memory:", &[0x68u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let first = argon_core::card::add_user_card(
         storage.conn(),
         &cfg.bins,
@@ -1073,7 +1063,7 @@ fn test_card_inspect_luhn_13_to_19_add_first_default_and_adjacent_pan_masking() 
 
 #[test]
 fn test_contacts_bulk_token_intersection_and_kinship_forms() {
-    let storage = EncryptedStorage::open(":memory:", &[0x69u8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let bins: CardBinsConfig =
         serde_json::from_str(include_str!("../../../config/card_bins.json")).unwrap();
 
@@ -1159,7 +1149,7 @@ fn test_savings_deposit_rejects_unknown_goal_and_wipe_cleans_experimental_tables
         include_str!("../../../config/engine_limits.json"),
     )
     .unwrap();
-    let storage = EncryptedStorage::open(":memory:", &[0x6au8; 32]).unwrap();
+    let storage = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let now_ts = 1_735_000_000i64;
 
     let card = argon_core::card::add_user_card(

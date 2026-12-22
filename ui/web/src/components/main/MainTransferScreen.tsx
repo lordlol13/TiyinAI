@@ -107,6 +107,7 @@ export function MainTransferScreen({
     subText?: string;
   } | null>(null);
   const mountedRef = useRef(true);
+  const submittingRef = useRef(false);
   const feedbackTimerRef = useRef<number | null>(null);
   useEffect(() => {
     mountedRef.current = true;
@@ -172,7 +173,8 @@ export function MainTransferScreen({
   };
 
   const handleSubmit = async () => {
-    if (!canSubmit || !recipient) return;
+    if (!canSubmit || !recipient || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setTransferError(null);
     const signature = `${activeCard.id}|${recipient.id}|${amountValue}`;
@@ -269,6 +271,7 @@ export function MainTransferScreen({
             : t('transfer.error.failed'),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

@@ -384,16 +384,30 @@ pub fn set_default_card(conn: &Connection, card_id: &str) -> Result<Card, CoreEr
 }
 
 pub fn get_total_balance_tiyin(conn: &Connection) -> Result<i64, CoreError> {
-    let total: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(balance_tiyin), 0) FROM cards",
-        [],
-        |r| r.get(0),
-    )?;
+    let mut stmt = conn.prepare("SELECT balance_tiyin FROM cards")?;
+    let mut rows = stmt.query([])?;
+    let mut total = 0i64;
+    while let Some(row) = rows.next()? {
+        let bal: i64 = row.get(0)?;
+        total = total.saturating_add(bal);
+    }
     Ok(total)
 }
 
 pub fn delete_user_card(conn: &Connection, card_id: &str) -> Result<(), CoreError> {
     let tx = conn.unchecked_transaction()?;
+    let active_status: Option<String> = tx
+        .query_row(
+            "SELECT status FROM pending_transactions
+             WHERE source_card_id = ?1 AND status IN ('IN_FLIGHT', 'PENDING_HANDOFF')
+             LIMIT 1",
+            params![card_id],
+            |r| r.get(0),
+        )
+        .ok();
+    if let Some(current_status) = active_status {
+        return Err(CoreError::PendingTxInvalidStatus { current_status });
+    }
     tx.execute(
         "UPDATE chat_items
          SET pending_tx_id = NULL
@@ -451,7 +465,7 @@ pub fn delete_user_card(conn: &Connection, card_id: &str) -> Result<(), CoreErro
 pub fn mask_pan_in_text(raw: &str) -> String {
     static PAN_RE: OnceLock<Regex> = OnceLock::new();
     let re = PAN_RE.get_or_init(|| {
-        Regex::new(r"\d(?:[ -]*\d){12,}").expect("Valid static PAN regex")
+        Regex::new(r"\d(?:[\s\-_]*\d){12,}").expect("Valid static PAN regex")
     });
 
     re.replace_all(raw, |caps: &regex::Captures| {
@@ -472,7 +486,7 @@ pub fn mask_balance_in_text(raw: &str) -> String {
     static BAL_RE: OnceLock<Regex> = OnceLock::new();
     let re = BAL_RE.get_or_init(|| {
         Regex::new(
-            r"(?i)((?:баланс|остаток(?:\s+на\s+сч[её]те|\s+на\s+карте)?|доступно|balans|qoldiq)\s*[:=-]?\s*)[0-9][0-9\s.,]*(?:\s*(?:сум|uzs|so'm|тийин|tiyin))?",
+            r"(?i)((?:баланс|остаток(?:\s+на\s+сч[её]те|\s+на\s+карте)?|доступно|balans|ostatok|dostupno|qoldiq|balance|available)\s*[:=-]?\s*)[0-9][0-9\s.,]*(?:\s*(?:сум|sum|uzs|so['‘’`]?m|som|тийин|tiyin))?",
         )
         .expect("Valid static balance regex")
     });

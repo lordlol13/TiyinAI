@@ -6,11 +6,11 @@ use argon_core::card::{
 use argon_core::chat_engine::{evaluate_deterministic_triggers, handle_chat_card_action};
 use argon_core::config::AppConfigs;
 use argon_core::contacts::{add_contact_with_aliases, resolve_recipient_by_alias};
-use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
+use argon_core::ecdsa_p256::EphemeralP256Key;
 use argon_core::error::CoreError;
 use argon_core::parser::{ingest_notification, verify_amount_in_text};
 use argon_core::rails::MockLedgerRail;
-use argon_core::storage::EncryptedStorage;
+use argon_core::storage::{generate_ephemeral_bytes, generate_ephemeral_db_key, EncryptedStorage};
 use argon_core::tx_pipeline::{
     confirm_and_execute_tx, create_transfer_proposal, create_transfer_proposal_by_contact_id,
     register_confirmation_public_key,
@@ -54,26 +54,26 @@ fn test_card_luhn_and_masking() {
 
 #[test]
 fn test_sqlcipher_strict_32_byte_key() {
-    let short_key = b"0123456789abcdef";
+    let short_key = generate_ephemeral_bytes(16);
     assert!(matches!(
-        EncryptedStorage::open(":memory:", short_key),
+        EncryptedStorage::open(":memory:", &short_key),
         Err(CoreError::InvalidEncryptionKey)
     ));
 
-    let key_31 = b"0123456789abcdef0123456789abcde";
+    let key_31 = generate_ephemeral_bytes(31);
     assert!(matches!(
-        EncryptedStorage::open(":memory:", key_31),
+        EncryptedStorage::open(":memory:", &key_31),
         Err(CoreError::InvalidEncryptionKey)
     ));
 
-    let key_33 = b"0123456789abcdef0123456789abcdef0";
+    let key_33 = generate_ephemeral_bytes(33);
     assert!(matches!(
-        EncryptedStorage::open(":memory:", key_33),
+        EncryptedStorage::open(":memory:", &key_33),
         Err(CoreError::InvalidEncryptionKey)
     ));
 
-    let valid_key_32 = b"0123456789abcdef0123456789abcdef";
-    assert!(EncryptedStorage::open(":memory:", valid_key_32).is_ok());
+    let valid_key_32 = generate_ephemeral_db_key();
+    assert!(EncryptedStorage::open(":memory:", &valid_key_32).is_ok());
 }
 
 #[test]
@@ -92,8 +92,8 @@ fn test_verify_amount_words_and_digits() {
 #[test]
 fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
     let cfg = load_mvp_configs();
-    let key = b"0123456789abcdef0123456789abcdef";
-    let storage = EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let storage = EncryptedStorage::open(":memory:", &key).unwrap();
     let conn = storage.conn();
 
     let bad_pkg = ingest_notification(
@@ -122,11 +122,12 @@ fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
         Err(CoreError::UntrustedNotificationSource { .. })
     ));
 
-    let first = ingest_notification(
+    let first = argon_core::parser::ingest_notification_with_title(
         conn,
         &cfg.notifications,
         cfg.limits.dedup_window_secs,
         "com.google.android.apps.messaging",
+        Some("9900"),
         "Оплата: 25 000 сум, карта *1234, Яндекс Такси. Карта 8600 4912 3456 7890. Доступно: 4 560 000.00 сум",
         1_700_000_000,
     )
@@ -162,8 +163,8 @@ fn test_allowlist_no_telegram_balance_masking_and_sms_push_deduplication() {
 #[test]
 fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() {
     let cfg = load_mvp_configs();
-    let key = b"0123456789abcdef0123456789abcdef";
-    let mut storage = EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let mut storage = EncryptedStorage::open(":memory:", &key).unwrap();
 
     let user_card = add_user_card(
         storage.conn(),
@@ -306,9 +307,9 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
     );
     assert!(matches!(rejected_voice, Err(CoreError::BiometricRequired)));
 
-    let secret_key = [0x41u8; 32];
-    let (spki_der, high_sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, high_value.payload_hash.as_bytes());
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let high_sig_der = signing_key.sign_der(high_value.payload_hash.as_bytes());
     argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki_der)).unwrap();
     register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
 
@@ -330,8 +331,8 @@ fn test_disambiguation_payload_hash_mismatch_biometric_required_and_atomic_tx() 
 #[test]
 fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
     let cfg = load_mvp_configs();
-    let key = b"0123456789abcdef0123456789abcdef";
-    let mut storage = EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let mut storage = EncryptedStorage::open(":memory:", &key).unwrap();
 
     storage
         .conn()
@@ -475,8 +476,8 @@ fn test_bill_due_soon_creates_pending_tx_on_pay_now_and_ttl_expiration() {
 #[test]
 fn test_spend_anomaly_thresholds_and_russian_category_names() {
     let cfg = load_mvp_configs();
-    let key = b"0123456789abcdef0123456789abcdef";
-    let storage = EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let storage = EncryptedStorage::open(":memory:", &key).unwrap();
     let conn = storage.conn();
 
     let now_ts = 1_715_000_000;
@@ -522,7 +523,7 @@ fn test_spend_anomaly_thresholds_and_russian_category_names() {
 fn test_figma_multi_card_wallet_switching_and_transactions() {
     let core = argon_core::ArgonCore::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -616,9 +617,9 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
             now_ts + 20,
         )
         .unwrap();
-    let secret_key = [0x42u8; 32];
-    let (spki_der, prop_sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, prop.payload_hash.as_bytes());
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let prop_sig_der = signing_key.sign_der(prop.payload_hash.as_bytes());
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     core.register_confirmation_public_key(spki_der).unwrap();
 
@@ -649,8 +650,8 @@ fn test_figma_multi_card_wallet_switching_and_transactions() {
 #[test]
 fn test_f0_7_insufficient_funds_keeps_pending_awaiting_confirmation() {
     let cfg = load_mvp_configs();
-    let key = b"0123456789abcdef0123456789abcdef";
-    let mut storage = EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let mut storage = EncryptedStorage::open(":memory:", &key).unwrap();
     let now_ts = 1_715_000_000;
 
     let card = add_user_card(
@@ -729,7 +730,7 @@ fn test_f0_8_invalid_regex_in_notification_rules_fails_at_init() {
 
 #[test]
 fn test_f0_10_schema_migration_user_version_v1() {
-    let key = b"0123456789abcdef0123456789abcdef";
+    let key = generate_ephemeral_db_key();
     let tmp_path = std::env::temp_dir().join(format!(
         "argon_f0_10_test_{}.db",
         uuid::Uuid::new_v4()
@@ -751,7 +752,7 @@ fn test_f0_10_schema_migration_user_version_v1() {
     }
 
     {
-        let storage = EncryptedStorage::open(&path_str, key).unwrap();
+        let storage = EncryptedStorage::open(&path_str, &key).unwrap();
         assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
     }
 
@@ -766,8 +767,8 @@ fn test_f0_10_schema_migration_user_version_v1() {
 #[test]
 fn test_f0_13_payment_safety_invariants() {
     let cfg = load_mvp_configs();
-    let key = b"0123456789abcdef0123456789abcdef";
-    let mut storage = EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let mut storage = EncryptedStorage::open(":memory:", &key).unwrap();
     let now_ts = 1_715_000_000;
 
     let card = add_user_card(
@@ -849,9 +850,9 @@ fn test_f0_13_payment_safety_invariants() {
     );
     assert!(matches!(empty_sig_res, Err(CoreError::AuthProofInvalid)));
 
-    let secret_key = [0x43u8; 32];
-    let (spki_der, valid_sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, pending_valid.payload_hash.as_bytes());
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let valid_sig_der = signing_key.sign_der(pending_valid.payload_hash.as_bytes());
     register_confirmation_public_key(storage.conn(), &spki_der).unwrap();
     let valid_sig_hex = hex::encode(valid_sig_der);
 
@@ -1006,8 +1007,8 @@ mod experimental_tests {
             include_str!("../../../config/investment_products.json"),
         )
         .unwrap();
-        let key = b"0123456789abcdef0123456789abcdef";
-        let mut storage = EncryptedStorage::open(":memory:", key).unwrap();
+        let key = generate_ephemeral_db_key();
+        let mut storage = EncryptedStorage::open(":memory:", &key).unwrap();
         let now_ts = 1_715_000_000;
 
         let card = add_user_card(
@@ -1033,11 +1034,9 @@ mod experimental_tests {
         .expect("Must suggest saving excess balance");
         assert_eq!(suggestion.suggested_transfer_tiyin, 60_000_000);
 
-        let secret_key = [0x44u8; 32];
-        let (spki_der, savings_sig_der) = derive_spki_and_sign_for_test(
-            &secret_key,
-            suggestion.pending_tx.payload_hash.as_bytes(),
-        );
+        let signing_key = EphemeralP256Key::generate();
+        let spki_der = signing_key.spki_der().to_vec();
+        let savings_sig_der = signing_key.sign_der(suggestion.pending_tx.payload_hash.as_bytes());
         argon_core::tx_pipeline::register_biometric_confirmation_pubkey_hex(
             storage.conn(),
             &hex::encode(&spki_der),
@@ -1080,8 +1079,7 @@ mod experimental_tests {
         };
         assert!(inv_tx.requires_biometric);
 
-        let (_, inv_sig_der) =
-            derive_spki_and_sign_for_test(&secret_key, inv_tx.payload_hash.as_bytes());
+        let inv_sig_der = signing_key.sign_der(inv_tx.payload_hash.as_bytes());
         confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,

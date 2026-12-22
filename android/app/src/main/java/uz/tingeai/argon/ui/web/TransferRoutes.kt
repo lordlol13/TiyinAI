@@ -332,6 +332,12 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                 val recipientToken = context.optString("recipient_token", "").trim()
                     .ifEmpty { "bill_${UUID.randomUUID().toString().take(8)}" }
                 val amountTiyin = context.optLong("amount_tiyin", 0L)
+                if (title.isBlank() || amountTiyin <= 0L) {
+                    throw BridgeCodedException(
+                        "INVALID_AMOUNT",
+                        "Укажите корректное название счёта и положительную сумму",
+                    )
+                }
                 if (!QaRuntimePolicy.isSimulatedTransferAmountAllowed(amountTiyin)) {
                     throw BridgeCodedException(
                         "QA_TRANSFER_LIMIT_EXCEEDED",
@@ -560,70 +566,11 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
             null
         }
 
-        if (canUserAuth && preparedSig != null) {
-            val activeReqId = kotlin.coroutines.coroutineContext[BridgeRequestIdElement]?.reqId ?: ""
-            ctx.emitAwaitingAuthEvent(activeReqId)
-            return suspendCancellableCoroutine { cont ->
-                ctx.activity.runOnUiThread {
-                    val executor = ContextCompat.getMainExecutor(ctx.activity)
-                    val prompt = BiometricPrompt(
-                        ctx.activity,
-                        executor,
-                        object : BiometricPrompt.AuthenticationCallback() {
-                            override fun onAuthenticationSucceeded(
-                                result: BiometricPrompt.AuthenticationResult,
-                            ) {
-                                val unlocked = result.cryptoObject?.signature
-                                if (unlocked == null) {
-                                    if (cont.isActive) {
-                                        cont.resumeWithException(
-                                            IllegalStateException("Аппаратная биометрическая подпись недоступна"),
-                                        )
-                                    }
-                                    return
-                                }
-                                ctx.scope.launch(Dispatchers.IO) {
-                                    try {
-                                        val hex = ConfirmationSigner.completeBiometricSignatureHex(
-                                            unlocked,
-                                            pending.payloadHash,
-                                        )
-                                        ConfirmationSigner.ensureBiometricKeyRegisteredWithCore(ctx.core)
-                                        if (cont.isActive) cont.resume(hex)
-                                    } catch (e: Exception) {
-                                        if (cont.isActive) cont.resumeWithException(e)
-                                    }
-                                }
-                            }
-
-                            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                                if (cont.isActive) {
-                                    cont.resumeWithException(
-                                        IllegalStateException("Подтверждение отменено: $errString"),
-                                    )
-                                }
-                            }
-                        },
-                    )
-                    val promptInfo = UserAuthPrompt.promptInfo(
-                        title = "Подтвердите платёж в Tiyin",
-                        subtitle = "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
-                    )
-                    prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(preparedSig))
-                }
-            }
-        }
-
-        val canDeviceCredential = bioManager.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-        ) == BiometricManager.BIOMETRIC_SUCCESS
-
-        if (!canDeviceCredential) {
-            return withContext(Dispatchers.IO) {
-                ConfirmationSigner.ensureRegisteredWithCore(ctx.core)
-                ConfirmationSigner.signPayloadHashHex(pending.payloadHash)
-            }
+        if (!canUserAuth || preparedSig == null) {
+            throw BridgeCodedException(
+                "BIOMETRIC_REQUIRED",
+                "Для подтверждения перевода требуется биометрия или блокировка экрана",
+            )
         }
 
         val activeReqId = kotlin.coroutines.coroutineContext[BridgeRequestIdElement]?.reqId ?: ""
@@ -635,11 +582,25 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                     ctx.activity,
                     executor,
                     object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        override fun onAuthenticationSucceeded(
+                            result: BiometricPrompt.AuthenticationResult,
+                        ) {
+                            val unlocked = result.cryptoObject?.signature
+                            if (unlocked == null) {
+                                if (cont.isActive) {
+                                    cont.resumeWithException(
+                                        IllegalStateException("Аппаратная биометрическая подпись недоступна"),
+                                    )
+                                }
+                                return
+                            }
                             ctx.scope.launch(Dispatchers.IO) {
                                 try {
-                                    ConfirmationSigner.ensureRegisteredWithCore(ctx.core)
-                                    val hex = ConfirmationSigner.signPayloadHashHex(pending.payloadHash)
+                                    val hex = ConfirmationSigner.completeBiometricSignatureHex(
+                                        unlocked,
+                                        pending.payloadHash,
+                                    )
+                                    ConfirmationSigner.ensureBiometricKeyRegisteredWithCore(ctx.core)
                                     if (cont.isActive) cont.resume(hex)
                                 } catch (e: Exception) {
                                     if (cont.isActive) cont.resumeWithException(e)
@@ -656,17 +617,14 @@ internal class TransferRoutes(private val ctx: BridgeContext) : BridgeRouteGroup
                         }
                     },
                 )
-                val info = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Подтвердите платёж в Tiyin")
-                    .setSubtitle(
-                        "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
-                    )
-                    .setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                            BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-                    )
-                    .build()
-                prompt.authenticate(info)
+                cont.invokeOnCancellation {
+                    ctx.activity.runOnUiThread { runCatching { prompt.cancelAuthentication() } }
+                }
+                val promptInfo = UserAuthPrompt.promptInfo(
+                    title = "Подтвердите платёж в Tiyin",
+                    subtitle = "${pending.recipientDisplay} — ${Money.formatTiyinToUzs(pending.amountTiyin)}",
+                )
+                prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(preparedSig))
             }
         }
     }

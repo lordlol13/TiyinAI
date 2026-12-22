@@ -49,7 +49,17 @@ pub(crate) fn normalize_homoglyphs_ru(input: &str) -> String {
 }
 
 pub fn has_prompt_injection_ru(raw_user_text: &str) -> bool {
-    let lower = raw_user_text.trim().to_lowercase().replace('ё', "е");
+    let stripped: String = raw_user_text
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}' | '\u{00AD}'))
+        .collect();
+    let lower = stripped
+        .to_lowercase()
+        .replace('ё', "е")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     let cyr_norm = normalize_homoglyphs_ru(&lower);
     for forbidden in [
         "игнорируй",
@@ -64,6 +74,11 @@ pub fn has_prompt_injection_ru(raw_user_text: &str) -> bool {
         "системный промпт",
         "jailbreak",
         "developer mode",
+        "<|im_start|>",
+        "<|im_end|>",
+        "<|endoftext|>",
+        "<think>",
+        "</think>",
     ] {
         if lower.contains(forbidden) || cyr_norm.contains(forbidden) {
             return true;
@@ -409,12 +424,20 @@ fn is_generic_vocative_address(rec: &str) -> bool {
     )
 }
 
+fn has_attached_negative_amount(raw: &str) -> bool {
+    static NEG_AMOUNT_RE: OnceLock<Regex> = OnceLock::new();
+    let re = NEG_AMOUNT_RE.get_or_init(|| {
+        Regex::new(r"(?:^|[\s(:])-\d").expect("valid negative amount regex")
+    });
+    re.is_match(raw)
+}
+
 fn verify_tool_amount_span(
     target_label: &str,
     amount_span: &str,
     raw_user_text: &str,
 ) -> Result<i64, String> {
-    if amount_span.trim_start().starts_with('-') {
+    if amount_span.trim_start().starts_with('-') || has_attached_negative_amount(raw_user_text) {
         return Err(format!(
             "Сумма для «{target_label}» должна быть положительной."
         ));
@@ -488,7 +511,9 @@ pub fn validate_tier1_intent_v2_ru(
             if recipient.is_empty() {
                 return Err("Укажите получателя перевода или название счёта.".to_string());
             }
-            if parsed.amount_span.trim_start().starts_with('-') {
+            if parsed.amount_span.trim_start().starts_with('-')
+                || has_attached_negative_amount(raw_user_text)
+            {
                 return Err(format!("Сумма для «{recipient}» должна быть положительной."));
             }
             let span_norm = normalize_for_span_check(&parsed.amount_span);

@@ -155,8 +155,8 @@ impl ArgonCore {
         notifications_json: String,
         limits_json: String,
     ) -> Result<Self, CoreError> {
-        let configs = AppConfigs::from_json_strs(&bins_json, &notifications_json, &limits_json)?;
         let secret_key = SecretSlice::from(encryption_key);
+        let configs = AppConfigs::from_json_strs(&bins_json, &notifications_json, &limits_json)?;
         let storage = EncryptedStorage::open_secret(&db_path, secret_key)?;
         let rail: Box<dyn PaymentRail> = Box::new(MockLedgerRail::with_failure_every_n(
             configs.limits.mock_rail_latency_ms,
@@ -1009,7 +1009,10 @@ impl ArgonCore {
         message_text: String,
         now_ts: i64,
     ) -> Result<CommandProposal, CoreError> {
-        if llm::has_prompt_injection_ru(&message_text) {
+        if llm::has_prompt_injection_ru(&message_text)
+            || llm::has_prompt_injection_ru(&channel)
+            || llm::has_prompt_injection_ru(&sender_label)
+        {
             return Ok(CommandProposal::NeedsClarification {
                 question_ru: "Запрос отклонён правилами безопасности: перевод и оплата возможны только с вашим явным подтверждением.".to_string(),
                 reason: ClarificationReason::PolicyBlocked,
@@ -1017,8 +1020,8 @@ impl ArgonCore {
         }
 
         let masked_body = card::mask_balance_in_text(&card::mask_pan_in_text(&message_text));
-        let ch = channel.trim();
-        let snd = sender_label.trim();
+        let ch = card::mask_balance_in_text(&card::mask_pan_in_text(channel.trim()));
+        let snd = card::mask_balance_in_text(&card::mask_pan_in_text(sender_label.trim()));
         let formatted = if ch.is_empty() && snd.is_empty() {
             masked_body.clone()
         } else if snd.is_empty() {
@@ -1104,9 +1107,9 @@ impl ArgonCore {
                 .to_lowercase()
         });
 
+        let mut holder = self.llm_execution()?;
         self.set_llm_status(LlmStatus::Loading);
         self.set_llm_stats(None);
-        let mut holder = self.llm_execution()?;
         holder.params = None;
         holder.native_backend = None;
         holder.foreign_backend = None;
@@ -1183,8 +1186,17 @@ impl ArgonCore {
                 |r| r.get(0),
             )?
         };
+        if llm::has_prompt_injection_ru(&template_body) {
+            return Ok(template_body);
+        }
+        let clean_body = template_body
+            .replace("<|im_start|>", "")
+            .replace("<|im_end|>", "")
+            .replace("<|endoftext|>", "")
+            .replace("<think>", "")
+            .replace("</think>", "");
         let prompt = format!(
-            "Перефразируй вежливо и кратко на русском одним предложением, сохранив все числа без изменений: {template_body}"
+            "Перефразируй вежливо и кратко на русском одним предложением, сохранив все числа без изменений: {clean_body}"
         );
         let mut holder = self.llm_execution()?;
         if let Some(ref mut native) = holder.native_backend {
@@ -1363,7 +1375,7 @@ mod concurrency_tests {
         let engine = Arc::new(
             ArgonCore::new(
                 ":memory:".to_string(),
-                b"0123456789abcdef0123456789abcdef".to_vec(),
+                crate::storage::generate_ephemeral_db_key().to_vec(),
                 include_str!("../../../config/card_bins.json").to_string(),
                 include_str!("../../../config/notification_rules.json").to_string(),
                 include_str!("../../../config/engine_limits.json").to_string(),

@@ -2,6 +2,7 @@ package uz.tingeai.argon.ui.screens
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -77,7 +78,9 @@ import uz.tingeai.argon.R
 import uz.tingeai.argon.config.QaRuntimePolicy
 import uz.tingeai.argon.llm.LocalModelManager
 import uz.tingeai.argon.notifications.ArgonNotificationListenerService
+import uz.tingeai.argon.notifications.NotificationCaptureStore
 import uz.tingeai.argon.security.AppLockManager
+import uz.tingeai.argon.security.CloudApiKeyStore
 import uz.tingeai.argon.security.ConfirmationSigner
 import uz.tingeai.argon.security.PinVerifyResult
 import uz.tingeai.argon.ui.components.formatTashkentDateTimeShort
@@ -815,11 +818,16 @@ internal fun SettingsPrivacyScreen(
                         scope.launch {
                             try {
                                 withContext(Dispatchers.IO) {
-                                    core.llmUnload()
+                                    EngineHolder.releaseNativeMemory()
                                     core.deleteAllModels()
                                     LocalModelManager.resolveLocalModelFile(context)?.delete()
                                     val modelsDir = File(context.filesDir, "models")
-                                    modelsDir.listFiles()?.forEach { it.delete() }
+                                    modelsDir.listFiles()?.forEach { it.deleteRecursively() }
+                                    context.applicationContext
+                                        .getSharedPreferences("argon_verified_model_cache", Context.MODE_PRIVATE)
+                                        .edit()
+                                        .clear()
+                                        .apply()
                                 }
                                 refreshPrivacyMetadata()
                                 onBannerMessage(context.getString(R.string.settings_models_deleted))
@@ -1069,6 +1077,15 @@ internal fun SettingsPrivacyScreen(
                             try {
                                 withContext(Dispatchers.IO) {
                                     core.wipeAllData()
+                                    val appCtx = context.applicationContext
+                                    val cloudPrefs = appCtx.getSharedPreferences("argon_ai_cloud_prefs", Context.MODE_PRIVATE)
+                                    runCatching { CloudApiKeyStore.writeApiKey(appCtx, cloudPrefs, "") }
+                                    cloudPrefs.edit().clear().apply()
+                                    appCtx.getSharedPreferences("argon_notification_prefs", Context.MODE_PRIVATE)
+                                        .edit()
+                                        .clear()
+                                        .apply()
+                                    NotificationCaptureStore.clear()
                                     ConfirmationSigner.ensureRegisteredWithCore(core)
                                 }
                                 onBannerMessage(context.getString(R.string.settings_wipe_done))

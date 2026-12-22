@@ -1,8 +1,20 @@
+//! Integration tests for Uzbekistan Smart Bank Handoff and notification reconciliation.
+//!
+//! - All package names referenced below (e.g., `ge.space.app.uzbekistan`,
+//!   `uz.kapitalbank.android`, `uz.dida.payme`, `air.com.ssdsoftwaresolutions.clickuz`,
+//!   `uz.avo.app`, `uz.paynet.flagship_mobile`) are **public Google Play Store package IDs only**
+//!   used for OS-level app launch intents and local read-only notification parsing.
+//!   There is zero connection to bank APIs/backends, zero credential handling, and zero UI automation.
+//! - All card numbers, contact labels, and transfer payloads are **synthetic test fixtures**
+//!   (no real user or production banking data).
+//! - All SQLCipher database keys and ECDSA P-256 signing keys are generated **ephemerally at test
+//!   runtime** via `OsRng`.
+
 #![allow(linker_messages)]
 
-use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
+use argon_core::ecdsa_p256::EphemeralP256Key;
 use argon_core::error::CoreError;
-use argon_core::storage::EncryptedStorage;
+use argon_core::storage::{generate_ephemeral_db_key, EncryptedStorage};
 use argon_core::types::{
     AuthProof, ConfirmTransferOutcome, RailMode, ReconcileResult, TxOrigin,
 };
@@ -11,10 +23,19 @@ use rusqlite::Connection;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-fn new_test_core_at(db_path: &str) -> ArgonCore {
+// Synthetic test fixtures for BIN recognition and PAN masking (not real cards or user data).
+const SYNTHETIC_TEST_SOURCE_CARD_PAN: &str = "4187 8000 0000 4911";
+const SYNTHETIC_TEST_UZCARD_PAN_FORMATTED: &str = "8600 4900 0000 0000";
+const SYNTHETIC_TEST_UZCARD_TOKEN: &str = "8600490000000000";
+const SYNTHETIC_TEST_UZCARD_MASK_FIXTURE_FORMATTED: &str = "8600 4912 3456 7897";
+const SYNTHETIC_TEST_UZCARD_MASK_FIXTURE_TOKEN: &str = "8600491234567897";
+const SYNTHETIC_TEST_HUMO_PAN_FORMATTED: &str = "9860 3500 0000 0009";
+const SYNTHETIC_TEST_HUMO_TOKEN: &str = "9860350000000009";
+
+fn new_test_core_at(db_path: &str, key: &[u8; 32]) -> ArgonCore {
     ArgonCore::new(
         db_path.to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        key.to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -23,7 +44,8 @@ fn new_test_core_at(db_path: &str) -> ArgonCore {
 }
 
 fn new_mem_core() -> ArgonCore {
-    new_test_core_at(":memory:")
+    let key = generate_ephemeral_db_key();
+    new_test_core_at(":memory:", &key)
 }
 
 fn temp_db_path(name: &str) -> PathBuf {
@@ -73,9 +95,10 @@ fn test_verified_uzbek_bank_registry_exact_packages() {
 fn test_rail_mode_defaults_to_smart_handoff_and_persists_in_sqlcipher() {
     let db_path = temp_db_path("rail_mode_persist");
     let db_str = db_path.to_string_lossy().to_string();
+    let key = generate_ephemeral_db_key();
 
     {
-        let core = new_test_core_at(&db_str);
+        let core = new_test_core_at(&db_str, &key);
         assert_eq!(core.get_rail_mode().unwrap(), RailMode::SmartHandoff);
 
         core.set_rail_mode(RailMode::Demo).unwrap();
@@ -83,7 +106,7 @@ fn test_rail_mode_defaults_to_smart_handoff_and_persists_in_sqlcipher() {
     }
 
     {
-        let reopened = new_test_core_at(&db_str);
+        let reopened = new_test_core_at(&db_str, &key);
         assert_eq!(reopened.get_rail_mode().unwrap(), RailMode::Demo);
 
         reopened.set_rail_mode(RailMode::SmartHandoff).unwrap();
@@ -97,7 +120,7 @@ fn test_rail_mode_defaults_to_smart_handoff_and_persists_in_sqlcipher() {
 fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     let db_path = temp_db_path("legacy_v1_migrate");
     let db_str = db_path.to_string_lossy().to_string();
-    let key = b"0123456789abcdef0123456789abcdef";
+    let key = generate_ephemeral_db_key();
 
     {
         let conn = Connection::open(&db_str).unwrap();
@@ -126,7 +149,7 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     }
 
     {
-        let storage = EncryptedStorage::open(&db_str, key).unwrap();
+        let storage = EncryptedStorage::open(&db_str, &key).unwrap();
         assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
         let has_composite_idx: bool = storage
             .conn()
@@ -145,7 +168,7 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
     }
 
     {
-        let storage = EncryptedStorage::open(&db_str, key).unwrap();
+        let storage = EncryptedStorage::open(&db_str, &key).unwrap();
         assert_eq!(storage.user_version().unwrap(), argon_core::storage::CURRENT_SCHEMA_VERSION);
         let has_composite_idx: bool = storage
             .conn()
@@ -158,22 +181,22 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
         assert!(has_composite_idx);
     }
 
-    let core = new_test_core_at(&db_str);
+    let core = new_test_core_at(&db_str, &key);
     assert_eq!(core.core_info().schema_version, argon_core::storage::CURRENT_SCHEMA_VERSION);
     let now_ts = 1_735_000_000i64;
     let card = core
-        .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)
+        .add_user_card(SYNTHETIC_TEST_SOURCE_CARD_PAN.to_string(), 100_000_000, true, now_ts)
         .unwrap();
     core.add_contact_with_aliases(
         "Папа".to_string(),
-        "8600 4900 0000 0000".to_string(),
-        "8600490000000000".to_string(),
+        SYNTHETIC_TEST_UZCARD_PAN_FORMATTED.to_string(),
+        SYNTHETIC_TEST_UZCARD_TOKEN.to_string(),
         vec!["папа".to_string()],
         now_ts,
     )
     .unwrap();
-    let secret = [0x31u8; 32];
-    let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki = signing_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -187,7 +210,7 @@ fn test_existing_v1_db_migrates_cleanly_without_breaking_user_version() {
             now_ts + 1,
         )
         .unwrap();
-    let (_, sig) = derive_spki_and_sign_for_test(&secret, pending.payload_hash.as_bytes());
+    let sig = signing_key.sign_der(pending.payload_hash.as_bytes());
     let instr = core
         .confirm_and_handoff_tx(
             pending.id,
@@ -210,20 +233,20 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
     let core = new_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
-        .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)
+        .add_user_card(SYNTHETIC_TEST_SOURCE_CARD_PAN.to_string(), 100_000_000, true, now_ts)
         .unwrap();
     core.add_contact_with_aliases(
         "Папа".to_string(),
-        "8600 4912 3456 7897".to_string(),
-        "8600491234567897".to_string(),
+        SYNTHETIC_TEST_UZCARD_MASK_FIXTURE_FORMATTED.to_string(),
+        SYNTHETIC_TEST_UZCARD_MASK_FIXTURE_TOKEN.to_string(),
         vec!["папа".to_string()],
         now_ts,
     )
     .unwrap();
 
-    let good_secret = [0x44u8; 32];
-    let bad_secret = [0x99u8; 32];
-    let (spki, _) = derive_spki_and_sign_for_test(&good_secret, b"init");
+    let good_key = EphemeralP256Key::generate();
+    let bad_key = EphemeralP256Key::generate();
+    let spki = good_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -251,7 +274,7 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         Err(CoreError::AuthProofInvalid)
     ));
 
-    let (_, bad_sig) = derive_spki_and_sign_for_test(&bad_secret, pending.payload_hash.as_bytes());
+    let bad_sig = bad_key.sign_der(pending.payload_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_handoff_tx(
             pending.id.clone(),
@@ -277,7 +300,7 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
         Err(CoreError::BiometricRequired)
     ));
 
-    let (_, sig_good) = derive_spki_and_sign_for_test(&good_secret, pending.payload_hash.as_bytes());
+    let sig_good = good_key.sign_der(pending.payload_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_handoff_tx(
             pending.id.clone(),
@@ -308,7 +331,7 @@ fn test_pending_handoff_requires_valid_ecdsa_signature_and_does_not_debit_premat
     assert_eq!(instr.amount_tiyin, 50_000_000);
     assert_eq!(instr.target_bank, "Uzum Bank");
     assert_eq!(instr.package_name, "uz.kapitalbank.android");
-    assert_eq!(instr.recipient_card_or_phone, "8600491234567897");
+    assert_eq!(instr.recipient_card_or_phone, SYNTHETIC_TEST_UZCARD_MASK_FIXTURE_TOKEN);
     assert!(!instr.recipient_label.contains("123456"));
     assert!(!instr
         .deep_link_uri
@@ -342,19 +365,19 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
     let core = new_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
-        .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)
+        .add_user_card(SYNTHETIC_TEST_SOURCE_CARD_PAN.to_string(), 100_000_000, true, now_ts)
         .unwrap();
     core.add_contact_with_aliases(
         "Мама".to_string(),
-        "9860 3500 0000 0009".to_string(),
-        "9860350000000009".to_string(),
+        SYNTHETIC_TEST_HUMO_PAN_FORMATTED.to_string(),
+        SYNTHETIC_TEST_HUMO_TOKEN.to_string(),
         vec!["мама".to_string()],
         now_ts,
     )
     .unwrap();
 
-    let secret = [0x55u8; 32];
-    let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki = signing_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -368,7 +391,7 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
             now_ts + 1,
         )
         .unwrap();
-    let (_, sig1) = derive_spki_and_sign_for_test(&secret, p1.payload_hash.as_bytes());
+    let sig1 = signing_key.sign_der(p1.payload_hash.as_bytes());
     let handoff_ms_1 = (now_ts + 2) * 1000;
     core.confirm_and_handoff_tx(
         p1.id.clone(),
@@ -391,7 +414,7 @@ fn test_reconcile_within_10min_confirms_once_and_is_idempotent_on_raw_hash() {
             now_ts + 3,
         )
         .unwrap();
-    let (_, sig2) = derive_spki_and_sign_for_test(&secret, p2.payload_hash.as_bytes());
+    let sig2 = signing_key.sign_der(p2.payload_hash.as_bytes());
     core.confirm_and_handoff_tx(
         p2.id.clone(),
         Some("Click SuperApp".to_string()),
@@ -461,18 +484,18 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
     let core = new_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
-        .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)
+        .add_user_card(SYNTHETIC_TEST_SOURCE_CARD_PAN.to_string(), 100_000_000, true, now_ts)
         .unwrap();
     core.add_contact_with_aliases(
         "Брат".to_string(),
-        "8600 4900 0000 0000".to_string(),
-        "8600490000000000".to_string(),
+        SYNTHETIC_TEST_UZCARD_PAN_FORMATTED.to_string(),
+        SYNTHETIC_TEST_UZCARD_TOKEN.to_string(),
         vec!["брат".to_string()],
         now_ts,
     )
     .unwrap();
-    let secret = [0x66u8; 32];
-    let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki = signing_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -486,7 +509,7 @@ fn test_wrong_amount_or_expired_notification_does_not_confirm() {
             now_ts + 1,
         )
         .unwrap();
-    let (_, sig) = derive_spki_and_sign_for_test(&secret, p.payload_hash.as_bytes());
+    let sig = signing_key.sign_der(p.payload_hash.as_bytes());
     let created_ms = (now_ts + 2) * 1000;
     core.confirm_and_handoff_tx(
         p.id.clone(),
@@ -556,18 +579,18 @@ fn test_wildcard_and_user_picked_another_bank_reconcile_and_demo_mode_executes_i
     let core = new_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
-        .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)
+        .add_user_card(SYNTHETIC_TEST_SOURCE_CARD_PAN.to_string(), 100_000_000, true, now_ts)
         .unwrap();
     core.add_contact_with_aliases(
         "Папа".to_string(),
-        "8600 4900 0000 0000".to_string(),
-        "8600490000000000".to_string(),
+        SYNTHETIC_TEST_UZCARD_PAN_FORMATTED.to_string(),
+        SYNTHETIC_TEST_UZCARD_TOKEN.to_string(),
         vec!["папа".to_string()],
         now_ts,
     )
     .unwrap();
-    let secret = [0x77u8; 32];
-    let (spki, _) = derive_spki_and_sign_for_test(&secret, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki = signing_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki)).unwrap();
     core.register_confirmation_public_key(spki).unwrap();
 
@@ -581,7 +604,7 @@ fn test_wildcard_and_user_picked_another_bank_reconcile_and_demo_mode_executes_i
             now_ts + 1,
         )
         .unwrap();
-    let (_, sig_h) = derive_spki_and_sign_for_test(&secret, p_handoff.payload_hash.as_bytes());
+    let sig_h = signing_key.sign_der(p_handoff.payload_hash.as_bytes());
     let ms_h = (now_ts + 2) * 1000;
     let out = core
         .confirm_transfer(
@@ -629,7 +652,7 @@ fn test_wildcard_and_user_picked_another_bank_reconcile_and_demo_mode_executes_i
             now_ts + 10,
         )
         .unwrap();
-    let (_, sig_d) = derive_spki_and_sign_for_test(&secret, p_demo.payload_hash.as_bytes());
+    let sig_d = signing_key.sign_der(p_demo.payload_hash.as_bytes());
     let demo_out = core
         .confirm_transfer(
             p_demo.id.clone(),

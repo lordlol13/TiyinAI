@@ -1,4 +1,4 @@
-use crate::card::mask_pan_in_text;
+use crate::card::{mask_balance_in_text, mask_pan_in_text};
 use crate::chat_templates::format_tiyin_ru;
 use crate::types::{ChatItem, CommandProposal, ParseTier};
 use serde::{Deserialize, Serialize};
@@ -472,7 +472,10 @@ pub fn build_command_proposal_surface(
                             "recipient_display",
                             &masked_recipient_display,
                         ),
-                        A2UiContextItem::literal_string("recipient_token", recipient_token),
+                        A2UiContextItem::literal_string(
+                            "recipient_token",
+                            mask_balance_in_text(&mask_pan_in_text(recipient_token)),
+                        ),
                         A2UiContextItem::literal_number_i64("amount_tiyin", *amount_tiyin),
                         A2UiContextItem::literal_number_i64(
                             "due_day_of_month",
@@ -535,9 +538,10 @@ pub fn build_command_proposal_surface(
             for (idx, cand) in candidates.iter().enumerate() {
                 let lbl_id = format!("cand_lbl_{idx}");
                 let btn_id = format!("cand_btn_{idx}");
+                let masked_cand_name = mask_balance_in_text(&mask_pan_in_text(&cand.display_name));
                 components.push(comp_text_literal(
                     &lbl_id,
-                    format!("{} ({})", cand.display_name, cand.card_pan_masked),
+                    format!("{masked_cand_name} ({})", cand.card_pan_masked),
                     "body",
                 ));
                 components.push(comp_button(
@@ -547,7 +551,7 @@ pub fn build_command_proposal_surface(
                     "select_contact",
                     vec![
                         A2UiContextItem::literal_string("contact_id", &cand.contact_id),
-                        A2UiContextItem::literal_string("display_name", &cand.display_name),
+                        A2UiContextItem::literal_string("display_name", &masked_cand_name),
                         A2UiContextItem::literal_number_i64("amount_tiyin", *amount_tiyin),
                     ],
                 ));

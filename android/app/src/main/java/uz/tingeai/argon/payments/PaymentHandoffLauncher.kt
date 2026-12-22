@@ -42,6 +42,13 @@ data class VerifiedBankApp(
     val aliases: List<String> = emptyList()
 )
 
+/**
+ * Registry of public Google Play Store package IDs for supported Uzbek banking apps.
+ *
+ * Used strictly for OS-level app launch intents and local read-only notification matching.
+ * There is zero connection to bank APIs or backends, zero credential handling, and zero
+ * UI automation.
+ */
 object VerifiedBankRegistry {
     val UZUM_BANK = VerifiedBankApp(
         id = UzbekBankId.UZUM,
@@ -402,7 +409,7 @@ object PaymentHandoffLauncher {
         if (cleanDeepLink != null) {
             val parsedScheme = runCatching { Uri.parse(cleanDeepLink).scheme }.getOrNull()
             val expectedScheme = bank.deepLinkScheme
-            if (expectedScheme == null || expectedScheme.equals(parsedScheme, ignoreCase = true)) {
+            if (expectedScheme != null && expectedScheme.equals(parsedScheme, ignoreCase = true)) {
                 val deepIntent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanDeepLink)).apply {
                     setPackage(bank.packageName)
                     if (addNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -548,7 +555,11 @@ object PaymentHandoffLauncher {
 
     fun openPlayStoreForBank(context: Context, packageName: String): Boolean {
         val cleanPkg = packageName.trim()
-        if (cleanPkg.isEmpty()) return false
+        if (cleanPkg.isEmpty() ||
+            !Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$""").matches(cleanPkg)
+        ) {
+            return false
+        }
         val addNewTask = context !is Activity
         val uris = listOf(
             "market://details?id=$cleanPkg",

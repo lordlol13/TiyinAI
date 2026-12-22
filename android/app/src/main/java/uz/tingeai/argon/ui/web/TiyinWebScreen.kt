@@ -97,6 +97,13 @@ internal fun TiyinWebScreen(
     LaunchedEffect(locked, uiReady) {
         val bridge = bridgeHolder[0]
         bridge?.setLocked(locked)
+        if (locked) {
+            val pending = activeScannerRequest
+            if (pending != null) {
+                activeScannerRequest = null
+                pending.onComplete(NativeScannerOutput(cancelled = true, mode = pending.mode))
+            }
+        }
         webViewHolder[0]?.let { view -> applyLockToWebView(view, locked, pauseRendering = uiReady) }
         if (uiReady && bridge != null) {
             val stateKey = locked to bridge.currentLockEpoch()
@@ -218,6 +225,11 @@ internal fun TiyinWebScreen(
                         },
                         onRequestPinSetup = { requestPinSetupState.value?.invoke() },
                         onLaunchNativeScanner = { mode, sourceCardId, callback ->
+                            val prev = activeScannerRequest
+                            if (prev != null) {
+                                activeScannerRequest = null
+                                prev.onComplete(NativeScannerOutput(cancelled = true, mode = prev.mode))
+                            }
                             activeScannerRequest = NativeScannerRequest(
                                 mode = mode,
                                 sourceCardId = sourceCardId,
@@ -238,8 +250,8 @@ internal fun TiyinWebScreen(
                             view: WebView?,
                             request: WebResourceRequest?,
                         ): Boolean {
-                            val host = request?.url?.host
-                            return host != APP_ASSETS_HOST
+                            val uri = request?.url
+                            return uri?.scheme != "https" || uri.host != APP_ASSETS_HOST
                         }
 
                         override fun onReceivedError(

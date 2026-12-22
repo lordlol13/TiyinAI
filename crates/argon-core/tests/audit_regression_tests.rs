@@ -2,9 +2,9 @@
 
 use argon_core::ai_engine::{parse_command_tier0_ru, propose_command_cascade_ru};
 use argon_core::config::AppConfigs;
-use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
+use argon_core::ecdsa_p256::EphemeralP256Key;
 use argon_core::error::CoreError;
-use argon_core::storage::{EncryptedStorage, CURRENT_SCHEMA_VERSION};
+use argon_core::storage::{generate_ephemeral_db_key, EncryptedStorage, CURRENT_SCHEMA_VERSION};
 use argon_core::types::{AuthProof, CommandProposal, IngestOutcome, TxOrigin};
 use argon_core::ArgonCore;
 use uuid::Uuid;
@@ -22,20 +22,18 @@ fn test_configs() -> AppConfigs {
     AppConfigs::from_json_strs(&bins, &rules, &limits).unwrap()
 }
 
-fn open_core(db_path: &str) -> ArgonCore {
+fn open_core(db_path: &str, key: &[u8; 32]) -> ArgonCore {
     let (bins, rules, limits) = test_configs_json();
-    ArgonCore::new(
-        db_path.to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
-        bins,
-        rules,
-        limits,
-    )
-    .expect("ArgonCore init")
+    ArgonCore::new(db_path.to_string(), key.to_vec(), bins, rules, limits).expect("ArgonCore init")
 }
 
-fn count_pending_rows(db_path: &str) -> i64 {
-    let storage = EncryptedStorage::open(db_path, b"0123456789abcdef0123456789abcdef").unwrap();
+fn open_mem_core() -> ArgonCore {
+    let key = generate_ephemeral_db_key();
+    open_core(":memory:", &key)
+}
+
+fn count_pending_rows(db_path: &str, key: &[u8; 32]) -> i64 {
+    let storage = EncryptedStorage::open(db_path, key).unwrap();
     storage
         .conn()
         .query_row("SELECT COUNT(*) FROM pending_transactions", [], |r| r.get(0))
@@ -54,7 +52,7 @@ fn cleanup_db(path: &std::path::Path) {
 
 #[test]
 fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
-    let core = open_core(":memory:");
+    let core = open_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
         .add_user_card("4187 8000 0000 4911".to_string(), 100_000_000, true, now_ts)
@@ -68,10 +66,10 @@ fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
     )
     .unwrap();
 
-    let std_secret: [u8; 32] = [0x11; 32];
-    let bio_secret: [u8; 32] = [0x22; 32];
-    let (std_spki, _) = derive_spki_and_sign_for_test(&std_secret, b"std");
-    let (bio_spki, _) = derive_spki_and_sign_for_test(&bio_secret, b"bio");
+    let std_key = EphemeralP256Key::generate();
+    let bio_key = EphemeralP256Key::generate();
+    let std_spki = std_key.spki_der().to_vec();
+    let bio_spki = bio_key.spki_der().to_vec();
     core.register_confirmation_public_key(std_spki).unwrap();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(bio_spki))
         .unwrap();
@@ -87,7 +85,7 @@ fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
         )
         .unwrap();
     assert!(!p99.requires_biometric);
-    let (_, sig99) = derive_spki_and_sign_for_test(&std_secret, p99.payload_hash.as_bytes());
+    let sig99 = std_key.sign_der(p99.payload_hash.as_bytes());
     core.confirm_and_execute_tx(
         p99.id,
         AuthProof::BiometricOrButtonConfirmed {
@@ -109,7 +107,7 @@ fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
         )
         .unwrap();
     assert!(!p100.requires_biometric);
-    let (_, sig100) = derive_spki_and_sign_for_test(&std_secret, p100.payload_hash.as_bytes());
+    let sig100 = std_key.sign_der(p100.payload_hash.as_bytes());
     core.confirm_and_execute_tx(
         p100.id,
         AuthProof::BiometricOrButtonConfirmed {
@@ -139,7 +137,7 @@ fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
             .unwrap();
         assert!(p.requires_biometric, "Expected biometric for {amt} tiyin");
 
-        let (_, std_sig) = derive_spki_and_sign_for_test(&std_secret, p.payload_hash.as_bytes());
+        let std_sig = std_key.sign_der(p.payload_hash.as_bytes());
         assert!(matches!(
             core.confirm_and_execute_tx(
                 p.id.clone(),
@@ -152,7 +150,7 @@ fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
             Err(CoreError::BiometricRequired)
         ));
 
-        let (_, bio_sig) = derive_spki_and_sign_for_test(&bio_secret, p.payload_hash.as_bytes());
+        let bio_sig = bio_key.sign_der(p.payload_hash.as_bytes());
         core.confirm_and_execute_tx(
             p.id,
             AuthProof::BiometricOrButtonConfirmed {
@@ -172,7 +170,7 @@ fn voice_limit_boundary_99999_100000_100001_and_fractional_tiyin() {
 
 #[test]
 fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
-    let core = open_core(":memory:");
+    let core = open_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
         .add_user_card("4187 8000 0000 4911".to_string(), 15_000_000, true, now_ts)
@@ -186,8 +184,8 @@ fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
     )
     .unwrap();
 
-    let bio_secret: [u8; 32] = [0x33; 32];
-    let (bio_spki, _) = derive_spki_and_sign_for_test(&bio_secret, b"bio");
+    let bio_key = EphemeralP256Key::generate();
+    let bio_spki = bio_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(bio_spki))
         .unwrap();
 
@@ -201,7 +199,7 @@ fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
             now_ts + 1,
         )
         .unwrap();
-    let (_, sig) = derive_spki_and_sign_for_test(&bio_secret, p.payload_hash.as_bytes());
+    let sig = bio_key.sign_der(p.payload_hash.as_bytes());
     let proof = AuthProof::BiometricOrButtonConfirmed {
         signed_payload_hash: p.payload_hash.clone(),
         keystore_signature_hex: hex::encode(sig),
@@ -225,7 +223,7 @@ fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
         )
         .unwrap();
     core.cancel_pending_tx(pc.id.clone()).unwrap();
-    let (_, sig_c) = derive_spki_and_sign_for_test(&bio_secret, pc.payload_hash.as_bytes());
+    let sig_c = bio_key.sign_der(pc.payload_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_execute_tx(
             pc.id,
@@ -249,7 +247,7 @@ fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
             now_ts + 6,
         )
         .unwrap();
-    let (_, sig_i) = derive_spki_and_sign_for_test(&bio_secret, pi.payload_hash.as_bytes());
+    let sig_i = bio_key.sign_der(pi.payload_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_execute_tx(
             pi.id,
@@ -274,7 +272,7 @@ fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
         )
         .unwrap();
     let fake_hash = "deadbeef".repeat(8);
-    let (_, sig_t) = derive_spki_and_sign_for_test(&bio_secret, fake_hash.as_bytes());
+    let sig_t = bio_key.sign_der(fake_hash.as_bytes());
     assert!(matches!(
         core.confirm_and_execute_tx(
             pt.id,
@@ -293,12 +291,13 @@ fn double_tap_cancel_insufficient_funds_and_tamper_protection() {
 fn in_flight_crash_recovery_and_notification_dedup_across_reopen() {
     let db_path = temp_db_path("recovery");
     let db_str = db_path.to_str().unwrap().to_string();
+    let key = generate_ephemeral_db_key();
     let now_ts = 1_735_000_000i64;
 
     let card_id;
     let ptx_id;
     {
-        let core = open_core(&db_str);
+        let core = open_core(&db_str, &key);
         let card = core
             .add_user_card("4187 8000 0000 4911".to_string(), 50_000_000, true, now_ts)
             .unwrap();
@@ -336,7 +335,7 @@ fn in_flight_crash_recovery_and_notification_dedup_across_reopen() {
     }
 
     {
-        let storage = EncryptedStorage::open(&db_str, b"0123456789abcdef0123456789abcdef").unwrap();
+        let storage = EncryptedStorage::open(&db_str, &key).unwrap();
         storage
             .conn()
             .execute(
@@ -354,7 +353,7 @@ fn in_flight_crash_recovery_and_notification_dedup_across_reopen() {
     }
 
     {
-        let core = open_core(&db_str);
+        let core = open_core(&db_str, &key);
         let recovered = core.get_pending_tx(ptx_id).unwrap();
         assert_ne!(recovered.status, "IN_FLIGHT");
         assert_eq!(core.get_total_balance_tiyin().unwrap(), 50_000_000);
@@ -382,10 +381,10 @@ fn in_flight_crash_recovery_and_notification_dedup_across_reopen() {
 fn failed_migration_transaction_rolls_back_atomically_on_disposable_db() {
     let db_path = temp_db_path("mig_rollback");
     let db_str = db_path.to_str().unwrap().to_string();
-    let key = b"0123456789abcdef0123456789abcdef";
+    let key = generate_ephemeral_db_key();
 
     {
-        let mut storage = EncryptedStorage::open(&db_str, key).unwrap();
+        let mut storage = EncryptedStorage::open(&db_str, &key).unwrap();
         storage
             .conn()
             .execute(
@@ -408,7 +407,7 @@ fn failed_migration_transaction_rolls_back_atomically_on_disposable_db() {
         assert!(tx_res.is_err());
     }
 
-    let storage = EncryptedStorage::open(&db_str, key).unwrap();
+    let storage = EncryptedStorage::open(&db_str, &key).unwrap();
     assert_eq!(storage.user_version().unwrap(), CURRENT_SCHEMA_VERSION);
     let balance: i64 = storage
         .conn()
@@ -434,11 +433,12 @@ fn failed_migration_transaction_rolls_back_atomically_on_disposable_db() {
 fn non_command_mentions_ambiguous_missing_and_invalid_llm_create_zero_pending_rows() {
     let db_path = temp_db_path("assistant_safety");
     let db_str = db_path.to_str().unwrap().to_string();
+    let key = generate_ephemeral_db_key();
     let now_ts = 1_735_000_000i64;
 
     let card_id;
     {
-        let core = open_core(&db_str);
+        let core = open_core(&db_str, &key);
         let card = core
             .add_user_card("4187 8000 0000 4911".to_string(), 50_000_000, true, now_ts)
             .unwrap();
@@ -496,7 +496,7 @@ fn non_command_mentions_ambiguous_missing_and_invalid_llm_create_zero_pending_ro
 
     {
         let cfg = test_configs();
-        let storage = EncryptedStorage::open(&db_str, b"0123456789abcdef0123456789abcdef").unwrap();
+        let storage = EncryptedStorage::open(&db_str, &key).unwrap();
         let bad_llm = |_: &str| -> Result<(String, u32), CoreError> {
             Ok(("not valid json {{{".to_string(), 8))
         };
@@ -513,7 +513,7 @@ fn non_command_mentions_ambiguous_missing_and_invalid_llm_create_zero_pending_ro
         assert!(matches!(prop, CommandProposal::NeedsClarification { .. }));
     }
 
-    assert_eq!(count_pending_rows(&db_str), 0);
+    assert_eq!(count_pending_rows(&db_str, &key), 0);
     cleanup_db(&db_path);
 }
 
@@ -526,12 +526,13 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
 
     let db_path = temp_db_path("round2_intent_guard");
     let db_str = db_path.to_str().unwrap().to_string();
+    let key = generate_ephemeral_db_key();
     let now_ts = 1_735_000_000i64;
 
     let card_id;
-    let bio_secret: [u8; 32] = [0x44; 32];
+    let bio_key = EphemeralP256Key::generate();
     {
-        let core = open_core(&db_str);
+        let core = open_core(&db_str, &key);
         let card = core
             .add_user_card("4187 8000 0000 4911".to_string(), 50_000_000, true, now_ts)
             .unwrap();
@@ -544,7 +545,7 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
             now_ts,
         )
         .unwrap();
-        let (bio_spki, _) = derive_spki_and_sign_for_test(&bio_secret, b"bio");
+        let bio_spki = bio_key.spki_der().to_vec();
         core.register_biometric_confirmation_pubkey_hex(hex::encode(bio_spki))
             .unwrap();
 
@@ -561,8 +562,7 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
         let valid_v2_json = r#"{"intent":"TRANSFER","recipient":"папе","amount_span":"50 000"}"#;
 
         let cfg = test_configs();
-        let storage =
-            EncryptedStorage::open(&db_str, b"0123456789abcdef0123456789abcdef").unwrap();
+        let storage = EncryptedStorage::open(&db_str, &key).unwrap();
 
         for text in blocked_cases {
             for mock_json in [valid_tool_json, valid_v2_json] {
@@ -676,7 +676,7 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
         assert!(matches!(chat, CommandProposal::NeedsClarification { .. }));
         assert_eq!(chat_calls.load(Ordering::SeqCst), 1);
 
-        assert_eq!(count_pending_rows(&db_str), 0);
+        assert_eq!(count_pending_rows(&db_str, &key), 0);
         assert_eq!(core.get_total_balance_tiyin().unwrap(), 50_000_000);
 
         let pos = core
@@ -693,10 +693,10 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
             other => panic!("Expected PaymentProposed positive control, got {other:?}"),
         };
         assert_eq!(pending.status, "AWAITING_CONFIRMATION");
-        assert_eq!(count_pending_rows(&db_str), 1);
+        assert_eq!(count_pending_rows(&db_str, &key), 1);
         assert_eq!(core.get_total_balance_tiyin().unwrap(), 50_000_000);
 
-        let (_, sig) = derive_spki_and_sign_for_test(&bio_secret, pending.payload_hash.as_bytes());
+        let sig = bio_key.sign_der(pending.payload_hash.as_bytes());
         core.confirm_and_execute_tx(
             pending.id,
             AuthProof::BiometricOrButtonConfirmed {
@@ -714,7 +714,7 @@ fn round2_schema_valid_mock_llm_cannot_propose_payment_for_blocked_or_non_comman
 
 #[test]
 fn monthly_spend_summary_localizes_internal_all_and_category_codes() {
-    let core = open_core(":memory:");
+    let core = open_mem_core();
     let now_ts = 1_735_000_000i64;
     let card = core
         .add_user_card("4187 8000 0000 4911".to_string(), 50_000_000, true, now_ts)

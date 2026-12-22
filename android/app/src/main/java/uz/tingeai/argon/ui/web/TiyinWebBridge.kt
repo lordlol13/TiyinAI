@@ -18,6 +18,8 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URI
 import java.net.URL
 import java.time.Instant
 import java.time.ZoneId
@@ -177,9 +179,57 @@ internal object TiyinWebAssets {
         if (!clean.startsWith("https://")) {
             throw IllegalArgumentException("Cloud Base URL должен начинаться с https://")
         }
-        val parsed = URL(clean)
-        if (parsed.host.isNullOrBlank()) {
+        val uri = try {
+            URI(clean)
+        } catch (_: Exception) {
             throw IllegalArgumentException("Некорректный Cloud Base URL")
+        }
+        if (uri.scheme?.lowercase(Locale.ROOT) != "https") {
+            throw IllegalArgumentException("Cloud Base URL должен начинаться с https://")
+        }
+        if (uri.rawUserInfo != null || uri.userInfo != null) {
+            throw IllegalArgumentException("Cloud Base URL не должен содержать учётные данные")
+        }
+        if (uri.rawQuery != null || uri.rawFragment != null) {
+            throw IllegalArgumentException("Cloud Base URL не должен содержать query или fragment")
+        }
+        val rawHost = uri.host?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val host = rawHost.removePrefix("[").removeSuffix("]").trimEnd('.')
+        if (host.isEmpty()) {
+            throw IllegalArgumentException("Некорректный Cloud Base URL")
+        }
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+            throw IllegalArgumentException("Локальные и внутренние адреса не разрешены для Cloud Base URL")
+        }
+        val isLiteralIp = host.contains(':') || host.matches(Regex("""^[0-9.]+$"""))
+        if (isLiteralIp) {
+            val addr = try {
+                InetAddress.getByName(host)
+            } catch (_: Exception) {
+                throw IllegalArgumentException("Некорректный IP-адрес в Cloud Base URL")
+            }
+            if (
+                addr.isAnyLocalAddress ||
+                addr.isLoopbackAddress ||
+                addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress ||
+                addr.isMulticastAddress
+            ) {
+                throw IllegalArgumentException("Приватные и локальные IP-адреса не разрешены для Cloud Base URL")
+            }
+            val bytes = addr.address
+            if (bytes.size == 4) {
+                val b0 = bytes[0].toInt() and 0xFF
+                val b1 = bytes[1].toInt() and 0xFF
+                val b2 = bytes[2].toInt() and 0xFF
+                val b3 = bytes[3].toInt() and 0xFF
+                val isCgnat = b0 == 100 && b1 in 64..127
+                val isBroadcast = b0 == 255 && b1 == 255 && b2 == 255 && b3 == 255
+                val isBenchmark = b0 == 198 && (b1 == 18 || b1 == 19)
+                if (isCgnat || isBroadcast || isBenchmark) {
+                    throw IllegalArgumentException("Приватные и локальные IP-адреса не разрешены для Cloud Base URL")
+                }
+            }
         }
         return clean
     }
@@ -355,11 +405,15 @@ internal class TiyinWebBridge(
     private val lockStateGuard = Any()
 
     fun setLocked(value: Boolean) {
-        synchronized(lockStateGuard) {
+        val shouldReleaseVoice = synchronized(lockStateGuard) {
             if (locked != value) {
                 locked = value
                 lockEpoch.incrementAndGet()
             }
+            value
+        }
+        if (shouldReleaseVoice) {
+            voiceRoutes.release()
         }
     }
 
@@ -381,6 +435,9 @@ internal class TiyinWebBridge(
             } else {
                 lockEpoch.get()
             }
+        }
+        if (value) {
+            voiceRoutes.release()
         }
         val js =
             "window.__tiyinLockStateChanged && " +
@@ -530,6 +587,7 @@ internal class TiyinWebBridge(
     }
 
     private fun emitAwaitingAuthEvent(reqId: String) {
+        if (locked) return
         val payload = JSONObject()
             .put("type", "awaiting_auth")
             .put("req_id", reqId)
@@ -543,6 +601,7 @@ internal class TiyinWebBridge(
     }
 
     private fun emitAiStatusEvent() {
+        if (locked) return
         val statusJson = aiRoutes.buildAiStatusJson().toString()
         val js =
             "window.__tiyinNativeAiEvent && " +
@@ -566,6 +625,7 @@ internal class TiyinWebBridge(
     }
 
     private fun emitVoiceEvent(eventType: String, text: String) {
+        if (locked) return
         val js =
             "window.__tiyinNativeVoiceEvent && " +
                 "window.__tiyinNativeVoiceEvent(${JSONObject.quote(eventType)}, ${JSONObject.quote(text)});"

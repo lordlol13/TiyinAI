@@ -402,6 +402,7 @@ export const DockedCardScene3D = memo(
           powerPreference: 'high-performance',
         });
       } catch {
+        unbindAudioUnlock();
         onSplashStageChangeRef.current?.('done');
         onAppearCompleteRef.current?.();
         return;

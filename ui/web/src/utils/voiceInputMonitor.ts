@@ -125,8 +125,20 @@ export async function startVoiceMonitor(
         freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
         timeDomainData = new Uint8Array(new ArrayBuffer(analyser.fftSize));
         mode = 'mic';
+      } else {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        mode = 'unavailable';
       }
     } catch {
+      if (audioCtx) {
+        void audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
       mode = 'unavailable';
     }
   }

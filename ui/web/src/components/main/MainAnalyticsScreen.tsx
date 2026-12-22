@@ -140,7 +140,7 @@ export function MainAnalyticsScreen({
       }
     }
 
-    if (selectedCardFilter === 'all' && analytics && filteredTransactions.length === 0) {
+    if (selectedCardFilter === 'all' && analytics && transactions.length === 0) {
       return {
         totalIncomeUzs: tiyinToUzs(analytics.total_income_tiyin),
         totalSpendUzs: tiyinToUzs(analytics.total_spend_tiyin),
@@ -168,7 +168,13 @@ export function MainAnalyticsScreen({
     };
   }, [analytics, filteredTransactions, selectedCardFilter]);
 
-  const focusedWeek = weeklySeries[activeWeekIdx] ?? weeklySeries[3];
+  const focusedWeek =
+    weeklySeries[activeWeekIdx] ??
+    weeklySeries[weeklySeries.length - 1] ?? {
+      id: 'w4',
+      label: '',
+      amountUzs: 0,
+    };
 
   return (
     <div

@@ -611,11 +611,14 @@ class BugfixAndOptimizationTests {
 
     @Test
     fun localModelManagerResolvesFilenameFromUrlAndCachesVerifiedHashBySizeAndMtime() {
+        val syntheticDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("123456789012".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
         val entry = ModelCatalogEntry(
             id = "custom-qwen-gguf",
             kind = "LLM",
             url = "https://huggingface.co/org/repo/resolve/main/Custom-Qwen3-2B-Q4_K_M.gguf?download=true",
-            sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            sha256 = syntheticDigest,
             sizeBytes = 12L,
             license = "Apache-2.0",
             source = "huggingface.co"

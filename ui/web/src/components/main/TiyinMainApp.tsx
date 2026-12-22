@@ -34,7 +34,7 @@ import { MainTransactionsScreen } from './MainTransactionsScreen';
 import { MainTransferScreen } from './MainTransferScreen';
 import { type ChatQuickTrigger, MainTiyinChatScreen } from './MainTiyinChatScreen';
 import { RealTiyinCoinImg } from './BankCardArtwork';
-import { VoiceCoinOverlay } from './VoiceCoinOverlay';
+import { VoiceCoinOverlay, type VoiceCoinOverlayHandle } from './VoiceCoinOverlay';
 
 const MainAnalyticsScreen = lazy(() =>
   import('./MainAnalyticsScreen').then((m) => ({ default: m.MainAnalyticsScreen })),
@@ -104,6 +104,7 @@ export function TiyinMainApp({
 
   const [coinFlipKey, setCoinFlipKey] = useState(0);
   const [voiceOverlayOpen, setVoiceOverlayOpen] = useState(false);
+  const voiceOverlayRef = useRef<VoiceCoinOverlayHandle>(null);
   const [closeSubViewNonce, setCloseSubViewNonce] = useState(0);
   const voiceHoldTimerRef = useRef<number | null>(null);
   const voiceTriggeredRef = useRef(false);
@@ -567,7 +568,10 @@ export function TiyinMainApp({
 
     if (voiceTriggeredRef.current) {
       voiceTriggeredRef.current = false;
-      completeVoiceDropToChat();
+      void (async () => {
+        const spoken = await voiceOverlayRef.current?.finishAndGetTranscript();
+        completeVoiceDropToChat(spoken);
+      })();
       return;
     }
 
@@ -896,6 +900,7 @@ export function TiyinMainApp({
           </div>
 
           <VoiceCoinOverlay
+            ref={voiceOverlayRef}
             open={voiceOverlayOpen}
             onReleaseComplete={completeVoiceDropToChat}
             onCancel={() => setVoiceOverlayOpen(false)}

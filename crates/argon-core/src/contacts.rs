@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn resolves_multiword_kinship_and_informal_forms() {
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let bins = test_bins();
 
         add_contact_with_aliases(
@@ -628,7 +628,7 @@ mod tests {
     #[test]
     fn delete_contact_detaches_pending_tx_fk_and_validates_non_empty_fields() {
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let bins = test_bins();
         let limits: crate::config::EngineLimitsConfig =
             serde_json::from_str(include_str!("../../../config/engine_limits.json")).unwrap();

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 fn new_adversarial_engine() -> ArgonEngine {
     ArgonEngine::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        argon_core::storage::generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),

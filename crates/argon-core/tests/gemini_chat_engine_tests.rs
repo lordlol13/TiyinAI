@@ -18,7 +18,7 @@ fn load_test_configs() -> AppConfigs {
 }
 
 fn open_mem_storage() -> EncryptedStorage {
-    let key = [0x55u8; 32];
+    let key = argon_core::storage::generate_ephemeral_db_key();
     EncryptedStorage::open(":memory:", &key).expect("open in-memory storage")
 }
 

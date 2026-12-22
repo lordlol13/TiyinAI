@@ -379,12 +379,11 @@ object AppLockManager {
     }
 
     private fun bytesToHex(bytes: ByteArray): String {
-        val digits = "0123456789abcdef"
         val out = CharArray(bytes.size * 2)
         for (i in bytes.indices) {
             val v = bytes[i].toInt() and 0xFF
-            out[i * 2] = digits[v ushr 4]
-            out[i * 2 + 1] = digits[v and 0x0F]
+            out[i * 2] = Character.forDigit(v ushr 4, 16)
+            out[i * 2 + 1] = Character.forDigit(v and 0x0F, 16)
         }
         return String(out)
     }

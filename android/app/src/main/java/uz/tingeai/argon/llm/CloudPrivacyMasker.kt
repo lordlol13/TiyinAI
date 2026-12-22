@@ -11,10 +11,19 @@ object CloudPrivacyMasker {
         """(?iu)(?:№|#|л/с|лиц\.?\s*сч[её]т\w*|договор\w*|квитанц\w*|заказ\w*|тариф\s*№?)\s*[:№#-]?\s*\d+(?:[-/]\d+)*""",
     )
     private val PHONE_RE = Regex(
-        """(?:\+?998[\s\-()]*(?:\d[\s\-()]*){8}\d|\+\d{9,15}\b|\b998\d{9}\b)""",
+        """(?:\+?998[\s\-()]*(?:\d[\s\-()]*){8}\d|\+\d{9,15}\b|\b998\d{9}\b|(?<!\d)(?:\(?[2-9]\d\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2})(?!\d))""",
     )
     private val PAN_16_RE = Regex(
-        """\b\d{4}[\s\-*]*\d{4}[\s\-*]*\d{4}[\s\-*]*\d{4}\b""",
+        """(?<!\d)(?:\d[\s\-_*•]*){12,18}\d(?!\d)""",
+    )
+    private val PINFL_RE = Regex(
+        """(?<!\d)\d{14}(?!\d)""",
+    )
+    private val EMAIL_RE = Regex(
+        """[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""",
+    )
+    private val SECRET_CODE_RE = Regex(
+        """(?iu)(?<![\p{L}\p{N}_])(?:cvv|cvc|otp|pin|код(?:\s+подтверждения|\s+из\s+sms)?|пароль|parol|kod)\s*[:=\-]?\s*\d{3,8}\b""",
     )
     private val CARD_LAST4_RE = Regex(
         """(?iu)\*\d{4}\b|(?<![\p{L}\p{N}_])(?:карт[ауые]|карточк[ауие]|karta|humo|uzcard|visa|mastercard|хумо|узкард)\s*(?:№|#|\*)?\s*\d{4}\b""",
@@ -23,7 +32,7 @@ object CloudPrivacyMasker {
         """\b(?:0?[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\b""",
     )
     private val BALANCE_RE = Regex(
-        """(?iu)(?<![\p{L}\p{N}_])(?:баланс|остаток|доступно|balans|qoldiq)\s*[:\-]?\s*\d[\d\s.,]*\s*(?:сум|uzs|so'm|som|сўм)?""",
+        """(?iu)(?<![\p{L}\p{N}_])(?:баланс|остаток|доступно|balans|ostatok|dostupno|qoldiq|balance|available)\s*[:\-]?\s*\d[\d\s.,]*\s*(?:сум|uzs|so'm|som|сўм)?""",
     )
 
     private val AMOUNT_UNIT_PREFIXES = listOf(
@@ -38,8 +47,11 @@ object CloudPrivacyMasker {
             DATE_WORDS_RE,
             FULL_DATE_TIME_RE,
             ACCOUNT_DOC_RE,
+            EMAIL_RE,
+            SECRET_CODE_RE,
             PHONE_RE,
             PAN_16_RE,
+            PINFL_RE,
             CARD_LAST4_RE,
             BALANCE_RE,
         )) {

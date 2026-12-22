@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   isNativeAndroidBridge,
   startNativeVoiceApi,
@@ -6,6 +6,10 @@ import {
 } from '../../api/argonClient';
 import { RealTiyinCoinImg } from './BankCardArtwork';
 import { getLocale, t } from '../../i18n/index.ts';
+
+export interface VoiceCoinOverlayHandle {
+  finishAndGetTranscript: () => Promise<string | undefined>;
+}
 
 export interface VoiceCoinOverlayProps {
   open: boolean;
@@ -46,19 +50,26 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-export function VoiceCoinOverlay({
+export const VoiceCoinOverlay = forwardRef<VoiceCoinOverlayHandle, VoiceCoinOverlayProps>(
+function VoiceCoinOverlay({
   open,
   onReleaseComplete,
   onCancel,
-}: VoiceCoinOverlayProps) {
+}, ref) {
   const [liveTranscript, setLiveTranscript] = useState('');
   const [voiceErrorHint, setVoiceErrorHint] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const latestTranscriptRef = useRef('');
+  const wasOpenRef = useRef(false);
   const isNative = isNativeAndroidBridge();
 
   useEffect(() => {
     if (!open) {
+      const wasOpen = wasOpenRef.current;
+      wasOpenRef.current = false;
+      if (!wasOpen) {
+        return;
+      }
       setLiveTranscript('');
       setVoiceErrorHint(null);
       latestTranscriptRef.current = '';
@@ -77,6 +88,8 @@ export function VoiceCoinOverlay({
       }
       return;
     }
+
+    wasOpenRef.current = true;
 
     if (isNative) {
       let cancelled = false;
@@ -155,6 +168,25 @@ export function VoiceCoinOverlay({
       }
     };
   }, [open, isNative]);
+
+  const finishAndGetTranscript = async (): Promise<string | undefined> => {
+    if (isNative) {
+      try {
+        const res = await stopNativeVoiceApi();
+        const nativeFinal = res.transcript?.trim() || latestTranscriptRef.current.trim();
+        return nativeFinal || undefined;
+      } catch {
+        const cached = latestTranscriptRef.current.trim();
+        return cached || undefined;
+      }
+    }
+    const spoken = latestTranscriptRef.current.trim();
+    return spoken || undefined;
+  };
+
+  useImperativeHandle(ref, () => ({
+    finishAndGetTranscript,
+  }));
 
   const handleConfirmRelease = async () => {
     if (isNative) {
@@ -259,4 +291,4 @@ export function VoiceCoinOverlay({
       </div>
     </div>
   );
-}
+});

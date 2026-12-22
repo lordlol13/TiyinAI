@@ -1,7 +1,8 @@
 use argon_core::analytics::get_monthly_spend_by_category_with_tz;
 use argon_core::chat_engine::compute_next_due_at;
 use argon_core::chat_templates::format_tiyin_ru;
-use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
+use argon_core::ecdsa_p256::EphemeralP256Key;
+use argon_core::storage::generate_ephemeral_db_key;
 use argon_core::error::CoreError;
 use argon_core::llm::{validate_tier1_intent_v2_ru, verify_rephrased_chat_numbers};
 use argon_core::types::{
@@ -16,7 +17,7 @@ use std::collections::HashMap;
 fn new_test_engine() -> ArgonEngine {
     ArgonEngine::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -151,8 +152,8 @@ fn test_f3_1_to_f3_6_masked_notifications_sender_filter_and_dedup_channels() {
 
 #[test]
 fn test_f3_9_timezone_boundary_utc_plus_5_tashkent() {
-    let key = b"0123456789abcdef0123456789abcdef";
-    let storage = argon_core::storage::EncryptedStorage::open(":memory:", key).unwrap();
+    let key = generate_ephemeral_db_key();
+    let storage = argon_core::storage::EncryptedStorage::open(":memory:", &key).unwrap();
     let conn = storage.conn();
 
     let ts_oct31_20utc = Utc.with_ymd_and_hms(2026, 10, 31, 20, 0, 0).unwrap().timestamp();
@@ -283,7 +284,7 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
     }"#;
     let engine = ArgonEngine::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         limits_with_fail.to_string(),
@@ -333,8 +334,8 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
     assert_eq!(candidates.len(), 2);
     assert_eq!(amount_tiyin, 5_000_000);
 
-    let secret_key: [u8; 32] = [0x42; 32];
-    let (spki_der, _) = derive_spki_and_sign_for_test(&secret_key, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
     engine.register_confirmation_public_key(spki_der).unwrap();
 
     let pending1 = engine
@@ -358,8 +359,7 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
     );
     assert!(matches!(bad_sig_res, Err(CoreError::AuthProofInvalid)));
 
-    let (_, valid_sig_der_1) =
-        derive_spki_and_sign_for_test(&secret_key, pending1.payload_hash.as_bytes());
+    let valid_sig_der_1 = signing_key.sign_der(pending1.payload_hash.as_bytes());
     let receipt1 = engine
         .confirm_and_execute_tx(
             pending1.id.clone(),
@@ -382,8 +382,7 @@ fn test_f4_5_f4_8_f4_9_disambiguation_ecdsa_p256_and_rail_failure_retry() {
             now_ts + 10,
         )
         .unwrap();
-    let (_, valid_sig_der_2) =
-        derive_spki_and_sign_for_test(&secret_key, pending2.payload_hash.as_bytes());
+    let valid_sig_der_2 = signing_key.sign_der(pending2.payload_hash.as_bytes());
     let sig2_hex = hex::encode(valid_sig_der_2);
 
     let fail_attempt = engine.confirm_and_execute_tx(
@@ -769,9 +768,9 @@ fn test_f7_6_and_f8_speaker_verification_9_cell_policy_and_wipe() {
         Err(CoreError::SpeakerNotVerified)
     ));
 
-    let secret_key = [0x51u8; 32];
-    let (spki_der, text_sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, p_text.payload_hash.as_bytes());
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let text_sig_der = signing_key.sign_der(p_text.payload_hash.as_bytes());
     engine.register_confirmation_public_key(spki_der).unwrap();
     engine
         .confirm_and_execute_tx(
@@ -866,9 +865,9 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
     let ChatActionOutcome::PaymentReady { pending_tx } = pay_action else {
         panic!("Expected PaymentReady");
     };
-    let secret_key = [0x52u8; 32];
-    let (spki_der, bill_sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, pending_tx.payload_hash.as_bytes());
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
+    let bill_sig_der = signing_key.sign_der(pending_tx.payload_hash.as_bytes());
     engine.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     engine.register_confirmation_public_key(spki_der).unwrap();
 
@@ -897,8 +896,7 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
     else {
         panic!("Expected PaymentProposed");
     };
-    let (_, dad_sig_der) =
-        derive_spki_and_sign_for_test(&secret_key, p_dad.payload_hash.as_bytes());
+    let dad_sig_der = signing_key.sign_der(p_dad.payload_hash.as_bytes());
     let receipt_dad = engine
         .confirm_and_execute_tx(
             p_dad.id,
@@ -916,7 +914,7 @@ fn test_f5_7_m1_end_to_end_demo_scenario_without_llm() {
 fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
     let db_path = std::env::temp_dir().join(format!("argon_i11_{}.db", uuid::Uuid::new_v4()));
     let db_path_str = db_path.to_string_lossy().to_string();
-    let key_bytes = b"0123456789abcdef0123456789abcdef".to_vec();
+    let key_bytes = generate_ephemeral_db_key().to_vec();
 
     let engine = ArgonEngine::new(
         db_path_str.clone(),
@@ -988,9 +986,9 @@ fn test_i11_sqlite_dump_no_pan_no_unmatched_raw_text() {
         )
         .unwrap();
     if let CommandProposal::PaymentProposed { pending_tx, .. } = prop {
-        let secret_key = [0x53u8; 32];
-        let (spki_der, i11_sig_der) =
-            derive_spki_and_sign_for_test(&secret_key, pending_tx.payload_hash.as_bytes());
+        let signing_key = EphemeralP256Key::generate();
+        let spki_der = signing_key.spki_der().to_vec();
+        let i11_sig_der = signing_key.sign_der(pending_tx.payload_hash.as_bytes());
         engine.register_confirmation_public_key(spki_der).unwrap();
         engine
             .confirm_and_execute_tx(

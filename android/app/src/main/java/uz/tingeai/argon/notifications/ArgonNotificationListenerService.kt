@@ -69,9 +69,13 @@ object NotificationCaptureStore {
         }
     }
 
+    fun clear() {
+        synchronized(records) { records.clear() }
+    }
+
     @VisibleForTesting
     internal fun clearForTest() {
-        synchronized(records) { records.clear() }
+        clear()
     }
 }
 
@@ -614,7 +618,7 @@ class ArgonNotificationListenerService : NotificationListenerService() {
             var anyAccepted = false
             for (bodyText in bodyTexts) {
                 if (!hasCandidateFinancialText(bodyText)) continue
-                if (isAllowlistedPackage) {
+                if (pkg in BANK_AND_SMS_SOURCE_PACKAGES) {
                     val outgoingDebit = extractOutgoingDebit(
                         sourcePackage = pkg,
                         title = cleanTitle,
@@ -676,9 +680,9 @@ class ArgonNotificationListenerService : NotificationListenerService() {
                 }
 
                 if (wasUntrustedSource && captureAllApps) {
-                    outcome = runCatching {
-                        core.ingestSharedText(rawText = bodyText, timestamp = postedEpochSec)
-                    }.getOrDefault(IngestOutcome.IgnoredNotAllowed)
+                    // Never auto-record untrusted third-party notifications as expenses;
+                    // only incoming credits are queued for explicit user review below.
+                    outcome = IngestOutcome.IgnoredNotAllowed
                 }
 
                 when (outcome) {

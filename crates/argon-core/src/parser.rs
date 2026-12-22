@@ -204,6 +204,17 @@ pub fn extract_all_uzs_amounts_as_tiyin(raw_text: &str) -> Vec<i64> {
     }
 
     for cap in num_re.captures_iter(&lower) {
+        let Some(full_match) = cap.get(0) else {
+            continue;
+        };
+        let prefix = &lower[..full_match.start()];
+        if let Some(after_minus) = prefix.strip_suffix('-') {
+            if after_minus.is_empty()
+                || after_minus.ends_with(|c: char| c.is_whitespace() || c == '(' || c == ':')
+            {
+                continue;
+            }
+        }
         let raw_num = &cap[1];
         let mult_uzs: i64 = match cap.get(2).map(|m| m.as_str()) {
             Some(m)
@@ -496,17 +507,16 @@ pub fn ingest_notification_with_title(
         .any(|pkg| pkg == source_package)
         || source_package == "com.google.android.apps.messaging";
 
-    if is_sms_app {
-        if let Some(sender_title) = title {
-            let sender_trimmed = sender_title.trim();
-            if !rules.allowed_sms_senders.is_empty()
-                && !rules
-                    .allowed_sms_senders
-                    .iter()
-                    .any(|allowed| allowed.eq_ignore_ascii_case(sender_trimmed))
-            {
-                return Ok(IngestOutcome::IgnoredNotAllowed);
-            }
+    if is_sms_app && !rules.allowed_sms_senders.is_empty() {
+        let Some(sender_trimmed) = title.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(IngestOutcome::IgnoredNotAllowed);
+        };
+        if !rules
+            .allowed_sms_senders
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(sender_trimmed))
+        {
+            return Ok(IngestOutcome::IgnoredNotAllowed);
         }
     }
 
@@ -577,10 +587,13 @@ fn ingest_text_internal(
                 .get(pat.amount_group)
                 .map(|m| m.as_str())
                 .unwrap_or_default();
-            let card_last4 = caps
-                .get(pat.card_last4_group)
-                .map(|m| m.as_str().trim())
-                .unwrap_or("0000");
+            let card_last4 = if pat.card_last4_group == 0 {
+                "0000"
+            } else {
+                caps.get(pat.card_last4_group)
+                    .map(|m| m.as_str().trim())
+                    .unwrap_or("0000")
+            };
             let merchant = caps
                 .get(pat.merchant_group)
                 .map(|m| m.as_str().trim())
@@ -592,8 +605,8 @@ fn ingest_text_internal(
             };
             verify_amount_in_text(amount_tiyin, raw_text)?;
 
-            let min_ts = timestamp - dedup_window_secs;
-            let max_ts = timestamp + dedup_window_secs;
+            let min_ts = timestamp.saturating_sub(dedup_window_secs);
+            let max_ts = timestamp.saturating_add(dedup_window_secs);
             let existing_count: i64 = conn.query_row(
                 "SELECT count(*) FROM transactions
                  WHERE amount_tiyin = ?1
@@ -650,7 +663,7 @@ fn ingest_text_internal(
                     card_last4,
                     amount_tiyin,
                     category,
-                    mask_pan_in_text(merchant),
+                    mask_balance_in_text(&mask_pan_in_text(merchant)),
                     source_channel,
                     raw_hash,
                     masked_text,
@@ -806,7 +819,7 @@ mod tests {
         );
 
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let outcome = ingest_notification(
             db.conn(),
             &cfg.notifications,
@@ -870,13 +883,14 @@ mod tests {
         assert!(extract_all_uzs_amounts_as_tiyin("0.00").is_empty());
 
         let db =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let text = "Pokupka: Karta *4242, 24 737.00 UZS, KORZINKA TEST, ostatok 1 500 000 UZS";
-        let first = ingest_notification(
+        let first = ingest_notification_with_title(
             db.conn(),
             &cfg.notifications,
             cfg.limits.dedup_window_secs,
             "com.miui.mms",
+            Some("9900"),
             text,
             1_735_000_000,
         )
@@ -888,16 +902,29 @@ mod tests {
             other => panic!("Expected RecordedExpense(2_473_700), got {other:?}"),
         }
 
-        let dup = ingest_notification(
+        let dup = ingest_notification_with_title(
             db.conn(),
             &cfg.notifications,
             cfg.limits.dedup_window_secs,
             "com.miui.mms",
+            Some("9900"),
             text,
             1_735_000_000,
         )
         .unwrap();
         assert!(matches!(dup, IngestOutcome::DuplicateIgnored));
+
+        let untitled_sms = ingest_notification_with_title(
+            db.conn(),
+            &cfg.notifications,
+            cfg.limits.dedup_window_secs,
+            "com.miui.mms",
+            None,
+            text,
+            1_735_000_010,
+        )
+        .unwrap();
+        assert_eq!(untitled_sms, IngestOutcome::IgnoredNotAllowed);
 
         let tx_count: i64 = db
             .conn()

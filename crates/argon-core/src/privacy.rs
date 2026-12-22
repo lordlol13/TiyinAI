@@ -97,6 +97,16 @@ pub fn delete_all_models(conn: &Connection) -> Result<(), CoreError> {
 
 pub fn wipe_all_data(conn: &Connection) -> Result<(), CoreError> {
     let tx = conn.unchecked_transaction()?;
+    for exp_table in ["scanned_bills", "investment_positions", "savings_goals"] {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            params![exp_table],
+            |r| r.get::<_, i64>(0).map(|v| v != 0),
+        )?;
+        if exists {
+            tx.execute(&format!("DELETE FROM {exp_table}"), [])?;
+        }
+    }
     tx.execute_batch(
         "DELETE FROM chat_items;
          DELETE FROM reconciled_notifications;
@@ -113,16 +123,6 @@ pub fn wipe_all_data(conn: &Connection) -> Result<(), CoreError> {
          DELETE FROM speaker_profile;
          DELETE FROM app_meta WHERE key NOT IN ('schema_version', 'confirmation_pubkey_der_hex', 'confirmation_bio_pubkey_der_hex');",
     )?;
-    for exp_table in ["scanned_bills", "investment_positions", "savings_goals"] {
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-            params![exp_table],
-            |r| r.get::<_, i64>(0).map(|v| v != 0),
-        )?;
-        if exists {
-            tx.execute(&format!("DELETE FROM {exp_table}"), [])?;
-        }
-    }
     tx.commit()?;
 
     let is_file_backed = conn

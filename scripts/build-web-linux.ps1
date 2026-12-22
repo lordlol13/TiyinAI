@@ -35,6 +35,7 @@ cp -R /work/ui/dist/. /out/
 
     Write-Host "[build-web-linux] Running clean Linux Node 22 build in $Image..."
     docker run --rm --platform linux/amd64 `
+        --cap-drop=ALL --security-opt=no-new-privileges `
         -v "${RepoRoot}:/src:ro" `
         -v "${OutDir}:/out" `
         -v "${ScriptFile}:/run.sh:ro" `
@@ -44,7 +45,7 @@ cp -R /work/ui/dist/. /out/
         throw "Docker web build failed with exit code $LASTEXITCODE"
     }
 
-    if (-not (Test-Path (Join-Path $OutDir "index.html"))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $OutDir "index.html"))) {
         throw "Docker build completed without producing index.html"
     }
 
@@ -53,20 +54,20 @@ cp -R /work/ui/dist/. /out/
         (Join-Path $RepoRoot "android\app\src\main\assets\web")
     )
     foreach ($Target in $Targets) {
-        if (Test-Path $Target) {
-            Remove-Item -Recurse -Force $Target
+        if (Test-Path -LiteralPath $Target) {
+            Remove-Item -LiteralPath $Target -Recurse -Force
         }
         New-Item -ItemType Directory -Path $Target | Out-Null
         Copy-Item -Recurse -Force (Join-Path $OutDir "*") $Target
     }
 
     Write-Host "[build-web-linux] Synced ui/dist and android/app/src/main/assets/web from clean Linux Node 22 build."
-    Get-ChildItem (Join-Path $RepoRoot "ui\dist\assets") | Sort-Object Name | Format-Table Name, Length -AutoSize
+    Get-ChildItem -LiteralPath (Join-Path $RepoRoot "ui\dist\assets") | Sort-Object Name | Format-Table Name, Length -AutoSize
 } finally {
-    if (Test-Path $ScriptFile) {
-        Remove-Item -Force $ScriptFile -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $ScriptFile) {
+        Remove-Item -LiteralPath $ScriptFile -Force -ErrorAction SilentlyContinue
     }
-    if (Test-Path $OutDir) {
-        Remove-Item -Recurse -Force $OutDir -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $OutDir) {
+        Remove-Item -LiteralPath $OutDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

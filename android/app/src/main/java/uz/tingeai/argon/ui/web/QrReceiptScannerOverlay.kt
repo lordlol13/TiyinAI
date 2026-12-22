@@ -143,22 +143,38 @@ internal fun QrReceiptScannerOverlay(
         busyProcessing = true
         statusHint = context.getString(R.string.scanner_processing)
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                val bmp = decodeScaledBitmapFromUri(context, uri, maxDim = 1600)
-                if (bmp == null) {
-                    null
-                } else {
-                    try {
-                        runCatching { BillOcrEngine.initialize(context.applicationContext) }
-                        if (request.mode == "qr") {
-                            val directQr = BillOcrEngine.decodeQrFromBitmap(bmp)
-                            if (!directQr.isNullOrBlank()) {
-                                NativeScannerOutput(
-                                    cancelled = false,
-                                    mode = request.mode,
-                                    rawQr = directQr,
-                                    billOutcome = null,
-                                )
+            var outcome: NativeScannerOutput? = null
+            try {
+                outcome = withContext(Dispatchers.IO) {
+                    val bmp = decodeScaledBitmapFromUri(context, uri, maxDim = 1600)
+                    if (bmp == null) {
+                        null
+                    } else {
+                        try {
+                            runCatching { BillOcrEngine.initialize(context.applicationContext) }
+                            if (request.mode == "qr") {
+                                val directQr = BillOcrEngine.decodeQrFromBitmap(bmp)
+                                if (!directQr.isNullOrBlank()) {
+                                    NativeScannerOutput(
+                                        cancelled = false,
+                                        mode = request.mode,
+                                        rawQr = directQr,
+                                        billOutcome = null,
+                                    )
+                                } else {
+                                    val ocr = BillOcrEngine.scanBillBitmap(
+                                        context = context.applicationContext,
+                                        core = core,
+                                        sourceCardId = request.sourceCardId,
+                                        bitmap = bmp,
+                                    )
+                                    NativeScannerOutput(
+                                        cancelled = false,
+                                        mode = "ocr",
+                                        rawQr = ocr.soliqQr?.rawUrl,
+                                        billOutcome = ocr,
+                                    )
+                                }
                             } else {
                                 val ocr = BillOcrEngine.scanBillBitmap(
                                     context = context.applicationContext,
@@ -173,26 +189,18 @@ internal fun QrReceiptScannerOverlay(
                                     billOutcome = ocr,
                                 )
                             }
-                        } else {
-                            val ocr = BillOcrEngine.scanBillBitmap(
-                                context = context.applicationContext,
-                                core = core,
-                                sourceCardId = request.sourceCardId,
-                                bitmap = bmp,
-                            )
-                            NativeScannerOutput(
-                                cancelled = false,
-                                mode = "ocr",
-                                rawQr = ocr.soliqQr?.rawUrl,
-                                billOutcome = ocr,
-                            )
+                        } finally {
+                            bmp.recycle()
                         }
-                    } finally {
-                        bmp.recycle()
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                outcome = null
+            } finally {
+                busyProcessing = false
             }
-            busyProcessing = false
             if (outcome != null) {
                 finishOnce(outcome)
             } else {
@@ -232,37 +240,51 @@ internal fun QrReceiptScannerOverlay(
         busyProcessing = true
         statusHint = context.getString(R.string.scanner_processing)
         scope.launch {
-            val out = withContext(Dispatchers.IO) {
-                try {
-                    runCatching { BillOcrEngine.initialize(context.applicationContext) }
-                    val directQr = BillOcrEngine.decodeQrFromBitmap(frame)
-                    if (!directQr.isNullOrBlank() && request.mode == "qr") {
-                        NativeScannerOutput(
-                            cancelled = false,
-                            mode = "qr",
-                            rawQr = directQr,
-                            billOutcome = null,
-                        )
-                    } else {
-                        val res = BillOcrEngine.scanBillBitmap(
-                            context = context.applicationContext,
-                            core = core,
-                            sourceCardId = request.sourceCardId,
-                            bitmap = frame,
-                        )
-                        NativeScannerOutput(
-                            cancelled = false,
-                            mode = "ocr",
-                            rawQr = directQr ?: res.soliqQr?.rawUrl,
-                            billOutcome = res,
-                        )
+            var out: NativeScannerOutput? = null
+            try {
+                out = withContext(Dispatchers.IO) {
+                    try {
+                        runCatching { BillOcrEngine.initialize(context.applicationContext) }
+                        val directQr = BillOcrEngine.decodeQrFromBitmap(frame)
+                        if (!directQr.isNullOrBlank() && request.mode == "qr") {
+                            NativeScannerOutput(
+                                cancelled = false,
+                                mode = "qr",
+                                rawQr = directQr,
+                                billOutcome = null,
+                            )
+                        } else {
+                            val res = BillOcrEngine.scanBillBitmap(
+                                context = context.applicationContext,
+                                core = core,
+                                sourceCardId = request.sourceCardId,
+                                bitmap = frame,
+                            )
+                            NativeScannerOutput(
+                                cancelled = false,
+                                mode = "ocr",
+                                rawQr = directQr ?: res.soliqQr?.rawUrl,
+                                billOutcome = res,
+                            )
+                        }
+                    } finally {
+                        frame.recycle()
                     }
-                } finally {
-                    frame.recycle()
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                runCatching { if (!frame.isRecycled) frame.recycle() }
+                throw e
+            } catch (_: Throwable) {
+                runCatching { if (!frame.isRecycled) frame.recycle() }
+                out = null
+            } finally {
+                busyProcessing = false
             }
-            busyProcessing = false
-            finishOnce(out)
+            if (out != null) {
+                finishOnce(out)
+            } else {
+                statusHint = context.getString(R.string.scanner_image_error)
+            }
         }
     }
 
@@ -460,11 +482,16 @@ private fun Camera2ScannerPreview(
 
     val cameraDeviceHolder = remember { arrayOfNulls<CameraDevice>(1) }
     val imageReaderHolder = remember { arrayOfNulls<ImageReader>(1) }
+    val previewSurfaceHolder = remember { arrayOfNulls<Surface>(1) }
     val handlerThread = remember { HandlerThread("TiyinCamera2").apply { start() } }
     val bgHandler = remember { Handler(handlerThread.looper) }
     val decodingBusy = remember { AtomicBoolean(false) }
     val lastAnalyzeMs = remember { longArrayOf(0L) }
     val mlKitTicks = remember { intArrayOf(0) }
+
+    fun postCameraError(msg: String) {
+        scope.launch(Dispatchers.Main) { onCameraError(msg) }
+    }
 
     fun closeCamera() {
         runCatching { sessionHolder[0]?.close() }
@@ -474,6 +501,8 @@ private fun Camera2ScannerPreview(
         cameraDeviceHolder[0] = null
         runCatching { imageReaderHolder[0]?.close() }
         imageReaderHolder[0] = null
+        runCatching { previewSurfaceHolder[0]?.release() }
+        previewSurfaceHolder[0] = null
     }
 
     DisposableEffect(Unit) {
@@ -505,6 +534,7 @@ private fun Camera2ScannerPreview(
         val analyzeSize = Size(960, 540)
         surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
         val previewSurface = Surface(surfaceTexture)
+        previewSurfaceHolder[0] = previewSurface
 
         val reader = ImageReader.newInstance(
             analyzeSize.width,
@@ -543,27 +573,31 @@ private fun Camera2ScannerPreview(
                 val zxingHit = BillOcrEngine.decodeQrFromLuminance(luminance, w, h)
                 if (!zxingHit.isNullOrBlank()) {
                     decodingBusy.set(false)
-                    onQrDecoded(zxingHit)
+                    scope.launch(Dispatchers.Main) { onQrDecoded(zxingHit) }
                     return@setOnImageAvailableListener
                 }
 
                 mlKitTicks[0]++
                 if (mlKitTicks[0] % 4 == 0) {
-                    val bmp = textureViewHolder[0]?.bitmap
-                    if (bmp != null) {
-                        scope.launch(Dispatchers.Default) {
+                    scope.launch(Dispatchers.Main) {
+                        val bmp = runCatching { textureViewHolder[0]?.bitmap }.getOrNull()
+                        if (bmp == null) {
+                            decodingBusy.set(false)
+                            return@launch
+                        }
+                        val mlHit = withContext(Dispatchers.Default) {
                             try {
-                                val mlHit = BillOcrEngine.decodeQrFromBitmap(bmp)
-                                if (!mlHit.isNullOrBlank()) {
-                                    onQrDecoded(mlHit)
-                                }
+                                BillOcrEngine.decodeQrFromBitmap(bmp)
                             } finally {
                                 bmp.recycle()
-                                decodingBusy.set(false)
                             }
                         }
-                        return@setOnImageAvailableListener
+                        decodingBusy.set(false)
+                        if (!mlHit.isNullOrBlank()) {
+                            onQrDecoded(mlHit)
+                        }
                     }
+                    return@setOnImageAvailableListener
                 }
                 decodingBusy.set(false)
             } catch (_: Throwable) {
@@ -600,7 +634,7 @@ private fun Camera2ScannerPreview(
                                 }
 
                                 override fun onConfigureFailed(session: CameraCaptureSession) {
-                                    onCameraError("Не удалось запустить поток камеры — используйте «Галерея»")
+                                    postCameraError("Не удалось запустить поток камеры — используйте «Галерея»")
                                 }
                             },
                             bgHandler,
@@ -613,7 +647,7 @@ private fun Camera2ScannerPreview(
 
                     override fun onError(camera: CameraDevice, error: Int) {
                         camera.close()
-                        onCameraError("Ошибка камеры ($error) — используйте «Галерея»")
+                        postCameraError("Ошибка камеры ($error) — используйте «Галерея»")
                     }
                 },
                 bgHandler,

@@ -33,11 +33,90 @@ pub fn resolve_wallet_context_ru(wallet_context_ru: &str, share_enabled: bool) -
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+pub fn validate_cloud_base_url(raw: &str) -> Result<String, CoreError> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_COARENA_BASE_URL.to_string());
+    }
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return Err(CoreError::ConfigError {
+            reason: "Cloud Base URL должен начинаться с https://".to_string(),
+        });
+    };
+    if rest.contains('?') || rest.contains('#') || rest.contains('@') {
+        return Err(CoreError::ConfigError {
+            reason: "Cloud Base URL не должен содержать userinfo, query или fragment".to_string(),
+        });
+    }
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() {
+        return Err(CoreError::ConfigError {
+            reason: "Cloud Base URL должен содержать корректный хост".to_string(),
+        });
+    }
+    let host = if authority.starts_with('[') {
+        let Some(end) = authority.find(']') else {
+            return Err(CoreError::ConfigError {
+                reason: "Некорректный IPv6-адрес в Cloud Base URL".to_string(),
+            });
+        };
+        &authority[1..end]
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    let host_lower = host.trim().to_ascii_lowercase();
+    if host_lower.is_empty()
+        || host_lower == "localhost"
+        || host_lower.ends_with(".localhost")
+        || host_lower.ends_with(".local")
+    {
+        return Err(CoreError::ConfigError {
+            reason: "Локальные и внутренние хосты запрещены для Cloud Base URL".to_string(),
+        });
+    }
+    if let Ok(ip) = host_lower.parse::<std::net::IpAddr>() {
+        let forbidden = match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_multicast()
+                    || v4.is_broadcast()
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || ((v6.segments()[0] & 0xfe00) == 0xfc00)
+                    || ((v6.segments()[0] & 0xffc0) == 0xfe80)
+            }
+        };
+        if forbidden {
+            return Err(CoreError::ConfigError {
+                reason: "Частные и loopback IP-адреса запрещены для Cloud Base URL".to_string(),
+            });
+        }
+    }
+    Ok(trimmed.to_string())
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct CoarenaConfig {
     pub base_url: String,
+    #[serde(skip_serializing)]
     pub api_key: String,
     pub model: String,
+}
+
+impl std::fmt::Debug for CoarenaConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoarenaConfig")
+            .field("base_url", &self.base_url)
+            .field("api_key", &if self.api_key.is_empty() { "" } else { "[REDACTED]" })
+            .field("model", &self.model)
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,6 +215,7 @@ impl CoarenaClient {
             .build();
         let agent_config = ureq::Agent::config_builder()
             .tls_config(tls_config)
+            .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_per_read(Some(Duration::from_secs(45)))
             .timeout_per_write(Some(Duration::from_secs(15)))
@@ -247,6 +327,8 @@ impl CoarenaClient {
                 reason: "Запрос отклонён правилами безопасности".to_string(),
             });
         }
+        let masked_command =
+            crate::card::mask_balance_in_text(&crate::card::mask_pan_in_text(user_command_ru.trim()));
         let messages = vec![
             ChatMessage {
                 role: "system".to_string(),
@@ -254,7 +336,7 @@ impl CoarenaClient {
             },
             ChatMessage {
                 role: "user".to_string(),
-                content: user_command_ru.trim().to_string(),
+                content: masked_command,
             },
         ];
 
@@ -275,11 +357,15 @@ impl CoarenaClient {
     ) -> Result<CoarenaCompletion, CoreError> {
         let effective_context =
             resolve_wallet_context_ru(wallet_context_ru, share_wallet_context_enabled());
+        let masked_context =
+            crate::card::mask_balance_in_text(&crate::card::mask_pan_in_text(effective_context));
+        let masked_user_msg =
+            crate::card::mask_balance_in_text(&crate::card::mask_pan_in_text(user_message.trim()));
         let system_prompt = format!(
             "Ты — Tiyin, вежливый и лаконичный персональный финансовый ассистент в Узбекистане (валюта — сум). \
              Отвечай на русском языке кратко (2–4 предложения) и по делу. \
              Никогда не придумывай номера карт и не утверждай, что совершил перевод сам — переводы выполняются только после подтверждения пользователем.\n\n\
-             Безопасная сводка кошелька:\n{effective_context}"
+             Безопасная сводка кошелька:\n{masked_context}"
         );
         let messages = vec![
             ChatMessage {
@@ -288,7 +374,7 @@ impl CoarenaClient {
             },
             ChatMessage {
                 role: "user".to_string(),
-                content: user_message.trim().to_string(),
+                content: masked_user_msg,
             },
         ];
 

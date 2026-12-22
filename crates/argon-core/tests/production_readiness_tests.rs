@@ -3,7 +3,7 @@
 use argon_core::a2ui::{build_ai_reply_surface, A2UiMessage};
 use argon_core::ai_engine::{parse_command_tier0_ru, propose_command_cascade_ru};
 use argon_core::config::AppConfigs;
-use argon_core::ecdsa_p256::derive_spki_and_sign_for_test;
+use argon_core::ecdsa_p256::EphemeralP256Key;
 use argon_core::error::CoreError;
 use argon_core::llm::backend::{strip_stray_think_tags, KvCacheTelemetryTracker};
 use argon_core::llm::{
@@ -13,7 +13,7 @@ use argon_core::llm::{
 use argon_core::payment_rail::{
     build_external_payment_handoff, route_payment_rail, ExternalDeepLinkRail,
 };
-use argon_core::storage::EncryptedStorage;
+use argon_core::storage::{generate_ephemeral_db_key, EncryptedStorage};
 use argon_core::types::{
     AuthProof, CommandProposal, LlmRuntimeStats, ParseTier, ParsedCommandIntent, PaymentRailKind,
     TxOrigin,
@@ -33,7 +33,7 @@ fn test_configs() -> AppConfigs {
 fn new_test_core() -> ArgonCore {
     ArgonCore::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -175,7 +175,7 @@ fn test_ws1_balance_query_proposal_and_edge_case_rejections() {
     }
 
     let cfg = test_configs();
-    let db = EncryptedStorage::open(":memory:", &[0x11u8; 32]).unwrap();
+    let db = EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
     let llm_called = AtomicBool::new(false);
     let infer = |_: &str| -> Result<(String, u32), CoreError> {
         llm_called.store(true, Ordering::SeqCst);
@@ -352,8 +352,8 @@ fn test_ws4_rail_routing_and_signature_enforcement() {
     )
     .unwrap();
 
-    let secret_key: [u8; 32] = [0x42; 32];
-    let (spki_der, _) = derive_spki_and_sign_for_test(&secret_key, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
     core.register_biometric_confirmation_pubkey_hex(hex::encode(&spki_der)).unwrap();
     core.register_confirmation_public_key(spki_der).unwrap();
 
@@ -386,8 +386,8 @@ fn test_ws4_rail_routing_and_signature_enforcement() {
         Err(CoreError::AuthProofInvalid)
     ));
 
-    let wrong_key: [u8; 32] = [0x99; 32];
-    let (_, wrong_sig) = derive_spki_and_sign_for_test(&wrong_key, pending.payload_hash.as_bytes());
+    let wrong_key = EphemeralP256Key::generate();
+    let wrong_sig = wrong_key.sign_der(pending.payload_hash.as_bytes());
     assert!(matches!(
         core.prepare_external_handoff(
             pending.id.clone(),
@@ -420,8 +420,8 @@ fn test_ws4_click_payme_uzum_handoff_payloads_and_replay_protection() {
     )
     .unwrap();
 
-    let secret_key: [u8; 32] = [0x51; 32];
-    let (spki_der, _) = derive_spki_and_sign_for_test(&secret_key, b"init");
+    let signing_key = EphemeralP256Key::generate();
+    let spki_der = signing_key.spki_der().to_vec();
     core.register_confirmation_public_key(spki_der).unwrap();
 
     let rails = [
@@ -441,7 +441,7 @@ fn test_ws4_click_payme_uzum_handoff_payloads_and_replay_protection() {
                 now_ts + 10 + idx as i64,
             )
             .unwrap();
-        let (_, sig) = derive_spki_and_sign_for_test(&secret_key, p.payload_hash.as_bytes());
+        let sig = signing_key.sign_der(p.payload_hash.as_bytes());
         let handoff = core
             .prepare_external_handoff(
                 p.id.clone(),

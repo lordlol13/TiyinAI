@@ -11,11 +11,12 @@
     if (!ptr || typeof ptr !== 'string') return [];
     const normalized = ptr.trim();
     if (normalized === '' || normalized === '/') return [];
-    return normalized
+    const segments = normalized
       .split('/')
       .filter((seg) => seg.length > 0)
-      .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'))
-      .filter(isSafeKey);
+      .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+    if (segments.some((seg) => !isSafeKey(seg))) return null;
+    return segments;
   }
 
   function decodeEntryValue(entry) {
@@ -89,6 +90,7 @@
     applyDataModelUpdate(surfaceId, path, contents) {
       const surface = this.ensureSurface(surfaceId);
       const segments = parsePointerSegments(path);
+      if (segments === null) return;
       let cursor = surface.dataModel;
       for (const seg of segments) {
         if (!isSafeKey(seg)) return;
@@ -114,6 +116,7 @@
       const surface = this.getSurface(surfaceId);
       if (!surface) return undefined;
       const segments = parsePointerSegments(path);
+      if (segments === null) return undefined;
       let cursor = surface.dataModel;
       for (const seg of segments) {
         if (!isSafeKey(seg) || cursor == null || typeof cursor !== 'object') return undefined;
@@ -126,7 +129,7 @@
     setDataValue(surfaceId, path, value) {
       const surface = this.ensureSurface(surfaceId);
       const segments = parsePointerSegments(path);
-      if (segments.length === 0) return;
+      if (!segments || segments.length === 0) return;
       let cursor = surface.dataModel;
       for (let i = 0; i < segments.length - 1; i += 1) {
         const seg = segments[i];
@@ -231,11 +234,13 @@
 
       btn.addEventListener('click', () => {
         if (typeof onUserAction !== 'function' || !cfg.action || !cfg.action.name) return;
-        const resolvedContext = {};
+        const resolvedContext = Object.create(null);
         if (Array.isArray(cfg.action.context)) {
           for (const ctxItem of cfg.action.context) {
             if (!ctxItem || !ctxItem.key) continue;
-            resolvedContext[String(ctxItem.key)] = store.resolveBoundValue(
+            const keyStr = String(ctxItem.key);
+            if (!isSafeKey(keyStr)) continue;
+            resolvedContext[keyStr] = store.resolveBoundValue(
               surface.surfaceId,
               ctxItem.value
             );

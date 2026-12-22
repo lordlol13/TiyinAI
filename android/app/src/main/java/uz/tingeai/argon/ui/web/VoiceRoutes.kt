@@ -16,16 +16,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uniffi.argon_core.SpeakerDecision
+import uz.tingeai.argon.EngineHolder
 import uz.tingeai.argon.llm.LocalModelManager
 import uz.tingeai.argon.voice.AudioCapture
 import uz.tingeai.argon.voice.OfflineSpeechRecognizer
 import uz.tingeai.argon.voice.SpeakerEmbedder
+import uz.tingeai.argon.voice.SpeakerEmbeddingResult
 import uz.tingeai.argon.voice.SttRecognitionResult
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
 
     private val voiceListeningFlag = AtomicBoolean(false)
+    private val voiceSessionSeq = AtomicLong(0L)
     @Volatile
     private var voiceCaptureJob: Job? = null
     @Volatile
@@ -105,11 +109,8 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             }
             throw BridgeCodedException("MIC_PERMISSION_REQUIRED", "Разрешите доступ к микрофону и повторите запись образца")
         }
-        val pcm = captureShortSampleInMemory(durationSec = 3)
+        val emb = captureSpeakerEmbeddingInMemory(durationSec = 3)
         val res = withContext(Dispatchers.IO) {
-            SpeakerEmbedder.initializeNeuralExtractor(ctx.activity)
-            val emb = SpeakerEmbedder.extractEmbeddingWithMetadata(pcm, ctx.activity)
-            java.util.Arrays.fill(pcm, 0f)
             val st = ctx.core.speakerEnrollAddSample(emb.embedding, emb.modelId, nowSec)
             JSONObject()
                 .put("ok", true)
@@ -160,11 +161,8 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             }
             throw BridgeCodedException("MIC_PERMISSION_REQUIRED", "Разрешите доступ к микрофону и повторите проверку голоса")
         }
-        val pcm = captureShortSampleInMemory(durationSec = 3)
+        val emb = captureSpeakerEmbeddingInMemory(durationSec = 3)
         val res = withContext(Dispatchers.IO) {
-            SpeakerEmbedder.initializeNeuralExtractor(ctx.activity)
-            val emb = SpeakerEmbedder.extractEmbeddingWithMetadata(pcm, ctx.activity)
-            java.util.Arrays.fill(pcm, 0f)
             val decision = ctx.core.speakerVerify(emb.embedding, emb.modelId)
             val (status, score) = when (decision) {
                 is SpeakerDecision.Owner -> "OWNER" to decision.score.toDouble()
@@ -211,14 +209,33 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             .put("profile", profile?.let(BridgeJson::speakerProfileToJson) ?: JSONObject.NULL)
     }
 
-    private suspend fun captureShortSampleInMemory(durationSec: Int = 3): FloatArray =
+    private suspend fun captureSpeakerEmbeddingInMemory(durationSec: Int = 3): SpeakerEmbeddingResult =
         withContext(Dispatchers.IO) {
-            var captured: FloatArray? = null
+            SpeakerEmbedder.initializeNeuralExtractor(ctx.activity)
+            var capturedEmbedding: SpeakerEmbeddingResult? = null
+            var captureError: IllegalStateException? = null
             AudioCapture.withContext(ctx.activity, maxDurationSeconds = durationSec).capturePushToTalkInMemory(
                 shouldContinueRecording = { true },
-                onAudioReady = { pcm -> captured = pcm },
+                onAudioReady = { pcm ->
+                    try {
+                        capturedEmbedding = SpeakerEmbedder.requireNeuralSample(pcm, ctx.activity)
+                    } catch (e: IllegalStateException) {
+                        captureError = e
+                    } finally {
+                        java.util.Arrays.fill(pcm, 0f)
+                    }
+                },
             )
-            captured ?: FloatArray(0)
+            captureError?.let { e ->
+                throw BridgeCodedException(
+                    "SPEAKER_MODEL_UNAVAILABLE",
+                    e.message ?: "Нейросетевая модель проверки голоса не готова",
+                )
+            }
+            capturedEmbedding ?: throw BridgeCodedException(
+                "SPEAKER_CAPTURE_EMPTY",
+                "Не удалось записать образец голоса — повторите попытку",
+            )
         }
 
     private fun startNativeVoiceCapture(langTag: String = "ru-RU"): JSONObject {
@@ -242,8 +259,12 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         }
 
         stopVoiceCaptureInternal()
+        val sessionId = voiceSessionSeq.incrementAndGet()
         lastVoiceTranscript = ""
         voiceListeningFlag.set(true)
+
+        val verifyOwner = EngineHolder.enforceSpeaker &&
+            runCatching { ctx.core.speakerProfileInfo() != null }.getOrDefault(false)
 
         // GigaAM offline STT is Russian-only; for Uzbek prefer Android SpeechRecognizer with uz-UZ
         val hasOfflineStt = !langTag.startsWith("uz") && (
@@ -254,11 +275,11 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
             voiceCaptureJob = ctx.scope.launch(Dispatchers.IO) {
                 try {
                     AudioCapture.withContext(ctx.activity, maxDurationSeconds = 8).capturePushToTalkInMemory(
-                        shouldContinueRecording = { voiceListeningFlag.get() },
+                        shouldContinueRecording = { voiceListeningFlag.get() && voiceSessionSeq.get() == sessionId },
                         onAudioReady = { pcm ->
                             try {
-                                val isSpeakerEnrolled = runCatching { ctx.core.speakerProfileInfo() != null }.getOrDefault(false)
-                                when (val res = OfflineSpeechRecognizer.transcribeCommand(ctx.activity, ctx.core, pcm, verifyOwner = isSpeakerEnrolled)) {
+                                if (voiceSessionSeq.get() != sessionId) return@capturePushToTalkInMemory
+                                when (val res = OfflineSpeechRecognizer.transcribeCommand(ctx.activity, ctx.core, pcm, verifyOwner = verifyOwner)) {
                                     is SttRecognitionResult.Success -> {
                                         lastVoiceTranscript = res.text
                                         ctx.emitVoiceEvent("final", res.text)
@@ -278,10 +299,23 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    ctx.emitVoiceEvent("error", e.message ?: "Ошибка записи микрофона")
+                    if (voiceSessionSeq.get() == sessionId) {
+                        ctx.emitVoiceEvent("error", e.message ?: "Ошибка записи микрофона")
+                    }
                 }
             }
             return JSONObject().put("ok", true).put("mode", "sherpa_offline")
+        }
+
+        if (verifyOwner) {
+            voiceListeningFlag.set(false)
+            val msg = "Для проверки владельца голоса требуется офлайн-модель распознавания речи"
+            ctx.emitVoiceEvent("error", msg)
+            return JSONObject()
+                .put("ok", false)
+                .put("mode", "speaker_verification_required")
+                .put("error_code", "SPEAKER_VERIFICATION_REQUIRED")
+                .put("error", msg)
         }
 
         if (!SpeechRecognizer.isRecognitionAvailable(ctx.activity)) {
@@ -294,6 +328,12 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
         }
 
         ctx.activity.runOnUiThread {
+            if (voiceSessionSeq.get() != sessionId) return@runOnUiThread
+            platformSpeechRecognizer?.let { prev ->
+                runCatching { prev.stopListening() }
+                runCatching { prev.destroy() }
+                platformSpeechRecognizer = null
+            }
             val recognizer = SpeechRecognizer.createSpeechRecognizer(ctx.activity)
             platformSpeechRecognizer = recognizer
             recognizer.setRecognitionListener(
@@ -304,6 +344,11 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
                     override fun onError(error: Int) {
+                        if (platformSpeechRecognizer === recognizer) {
+                            platformSpeechRecognizer = null
+                        }
+                        runCatching { recognizer.destroy() }
+                        if (voiceSessionSeq.get() != sessionId) return
                         val wasListening = voiceListeningFlag.getAndSet(false)
                         if (wasListening) {
                             ctx.emitVoiceEvent("error", "Не удалось распознать речь ($error)")
@@ -311,6 +356,11 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     }
 
                     override fun onResults(results: Bundle?) {
+                        if (platformSpeechRecognizer === recognizer) {
+                            platformSpeechRecognizer = null
+                        }
+                        runCatching { recognizer.destroy() }
+                        if (voiceSessionSeq.get() != sessionId) return
                         voiceListeningFlag.set(false)
                         val best = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -326,6 +376,7 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
+                        if (voiceSessionSeq.get() != sessionId) return
                         val partial = partialResults
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -345,6 +396,7 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                 )
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -356,13 +408,14 @@ internal class VoiceRoutes(private val ctx: BridgeContext) : BridgeRouteGroup {
     }
 
     private fun stopVoiceCaptureInternal(): String {
+        voiceSessionSeq.incrementAndGet()
         voiceListeningFlag.set(false)
         voiceCaptureJob?.cancel()
         voiceCaptureJob = null
-        val recognizer = platformSpeechRecognizer
-        platformSpeechRecognizer = null
-        if (recognizer != null) {
-            ctx.activity.runOnUiThread {
+        ctx.activity.runOnUiThread {
+            val recognizer = platformSpeechRecognizer
+            platformSpeechRecognizer = null
+            if (recognizer != null) {
                 runCatching { recognizer.stopListening() }
                 runCatching { recognizer.destroy() }
             }

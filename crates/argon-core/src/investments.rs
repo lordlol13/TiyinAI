@@ -16,6 +16,11 @@ pub fn resolve_investment_product<'a>(
     query_or_id: &str,
 ) -> Result<&'a InvestmentProduct, CoreError> {
     let q = query_or_id.trim().to_lowercase().replace('ё', "е");
+    if q.is_empty() {
+        return Err(CoreError::InvestmentValidationError {
+            reason: "Название продукта не может быть пустым".to_string(),
+        });
+    }
     if let Some(exact) = cfg.products.iter().find(|p| p.id.eq_ignore_ascii_case(&q)) {
         return Ok(exact);
     }

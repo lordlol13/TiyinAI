@@ -257,7 +257,7 @@ mod tests {
             include_str!("../../../config/engine_limits.json"),
         )
         .unwrap();
-        let db = EncryptedStorage::open(":memory:", &[0x31u8; 32]).unwrap();
+        let db = EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
         let card = crate::card::add_user_card(
             db.conn(),

@@ -5,9 +5,17 @@ import './index.css';
 
 initLocale();
 
+export function sanitizeUiErrorMessage(raw: string): string {
+  return raw
+    .replace(/\b(?:\d[\s-]?){13,19}\b/g, '[REDACTED]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, 'sk-[REDACTED]')
+    .slice(0, 240);
+}
+
 function notifyNativeError(message: string) {
   try {
-    window.__TIYIN_NATIVE__?.reportUiError?.(message);
+    window.__TIYIN_NATIVE__?.reportUiError?.(sanitizeUiErrorMessage(message));
   } catch {
   }
 }

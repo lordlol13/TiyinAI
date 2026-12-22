@@ -289,10 +289,6 @@ object LocalModelManager {
         if (isCandidateModelFile(internal, entry)) {
             return internal
         }
-        val external = context.getExternalFilesDir("models")?.let { File(it, filename) }
-        if (isCandidateModelFile(external, entry)) {
-            return external
-        }
         return null
     }
 
@@ -314,10 +310,7 @@ object LocalModelManager {
 
     fun resolveExtractedSttModelDir(context: Context): Pair<ModelCatalogEntry, File>? {
         val sttEntries = findCatalogEntriesByKind(context, "STT")
-        val roots = listOfNotNull(
-            File(context.filesDir, "models"),
-            context.getExternalFilesDir("models")
-        )
+        val roots = listOf(File(context.filesDir, "models"))
         for (entry in sttEntries) {
             for (root in roots) {
                 val byId = File(root, entry.id)
@@ -939,10 +932,7 @@ object LocalModelManager {
     fun deleteCatalogModel(context: Context, modelId: String): Boolean {
         val entry = findCatalogEntryById(context, modelId) ?: return false
         val filename = resolveModelFilename(entry)
-        val roots = listOfNotNull(
-            File(context.filesDir, "models"),
-            context.getExternalFilesDir("models")
-        )
+        val roots = listOf(File(context.filesDir, "models"))
         var deletedAny = false
         for (root in roots) {
             listOf(

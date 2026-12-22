@@ -222,6 +222,11 @@ pub struct UzbekBankSpec {
     pub aliases: &'static [&'static str],
 }
 
+/// Registry of public Google Play Store package IDs for supported Uzbek banking apps.
+///
+/// These identifiers are used strictly for OS-level app launch intents and local
+/// read-only notification matching. There is zero connection to bank APIs or backends,
+/// zero credential handling, and zero UI automation.
 pub const UZBEK_BANK_REGISTRY: &[UzbekBankSpec] = &[
     UzbekBankSpec {
         id: "UZUM",
@@ -333,7 +338,7 @@ pub fn resolve_uzbek_bank(bank_query: &str) -> Option<&'static UzbekBankSpec> {
     UZBEK_BANK_REGISTRY.iter().find(|spec| {
         spec.aliases
             .iter()
-            .any(|alias| norm.contains(alias) || alias.contains(&norm))
+            .any(|alias| alias.len() >= 3 && norm.contains(alias))
     })
 }
 
@@ -440,6 +445,10 @@ pub fn build_handoff_instruction(
     })
 }
 
+/// Returns the public Google Play Store package ID for the given payment rail kind.
+///
+/// Used only for OS-level app launch intents and local read-only notification matching:
+/// zero bank API/backend connection, zero credential handling, and zero UI automation.
 fn external_package_name(kind: PaymentRailKind) -> &'static str {
     match kind {
         PaymentRailKind::Click => "air.com.ssdsoftwaresolutions.clickuz",

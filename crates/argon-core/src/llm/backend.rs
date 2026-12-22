@@ -295,7 +295,6 @@ mod native_impl {
     }
 
     pub struct LlamaCppRuntime {
-        inner: LoadedModelAndCtx,
         model_id: String,
         model_size_bytes: u64,
         n_ctx: u32,
@@ -308,6 +307,7 @@ mod native_impl {
         tool_grammar_sampler: LlamaSampler,
         tool_chain_sampler: LlamaSampler,
         batch: LlamaBatch<'static>,
+        inner: LoadedModelAndCtx,
     }
 
     impl LlamaCppRuntime {
@@ -482,6 +482,7 @@ mod native_impl {
                     return Ok(true);
                 }
             }
+            self.prefix_cached = false;
             let _ = self.inner.ctx.clear_kv_cache_seq(None, None, None);
             decode_tokens_chunked(&mut self.inner.ctx, &mut self.batch, &self.prefix_tokens, 0, false)?;
             self.prefix_cached = true;
@@ -496,16 +497,19 @@ mod native_impl {
             let total_start = Instant::now();
             let kv_partial_clear_ok = self.ensure_prefix_cached()?;
 
-            let suffix = format!(
-                "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n{}",
-                user_text_ru.trim(),
-                TOOL_JSON_PREFILL
-            );
-            let suffix_tokens = self
-                .inner
-                .model()
-                .vocab()
-                .tokenize(suffix.as_bytes(), false, true);
+            let sanitized_user = user_text_ru
+                .trim()
+                .replace("<|im_start|>", "")
+                .replace("<|im_end|>", "")
+                .replace("<|endoftext|>", "")
+                .replace("<think>", "")
+                .replace("</think>", "");
+            let header = "<|im_start|>user\n";
+            let footer = format!("<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n{TOOL_JSON_PREFILL}");
+            let vocab = self.inner.model().vocab();
+            let mut suffix_tokens = vocab.tokenize(header.as_bytes(), false, true);
+            suffix_tokens.extend(vocab.tokenize(sanitized_user.as_bytes(), false, false));
+            suffix_tokens.extend(vocab.tokenize(footer.as_bytes(), false, true));
 
             let prefix_len = self.prefix_tokens.len();
             let used_prompt = prefix_len + suffix_tokens.len();

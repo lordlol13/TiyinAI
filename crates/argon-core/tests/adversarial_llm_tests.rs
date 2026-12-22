@@ -276,7 +276,7 @@ fn test_argon_core_short_circuits_prompt_injection_before_llm_invocation() {
 
     let engine = ArgonEngine::new(
         ":memory:".to_string(),
-        b"0123456789abcdef0123456789abcdef".to_vec(),
+        argon_core::storage::generate_ephemeral_db_key().to_vec(),
         include_str!("../../../config/card_bins.json").to_string(),
         include_str!("../../../config/notification_rules.json").to_string(),
         include_str!("../../../config/engine_limits.json").to_string(),
@@ -422,7 +422,7 @@ fn test_a2ui_masks_pans_across_all_variants_and_speaker_cache_and_bill_guard() {
         );
     }
 
-    let db = EncryptedStorage::open(":memory:", &[0x32u8; 32]).unwrap();
+    let db = EncryptedStorage::open(":memory:", &argon_core::storage::generate_ephemeral_db_key()).unwrap();
     let mut buf = SpeakerEnrollmentBuffer::new();
     let emb = vec![0.5f32; 8];
     for _ in 0..DEFAULT_ENROLLMENT_SAMPLES_REQUIRED {

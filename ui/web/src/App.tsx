@@ -12,6 +12,14 @@ const LazyWelcomePart1View = lazy(() =>
 
 type AppViewMode = 'main' | 'onboarding' | 'add-card';
 
+function sanitizeErrorForNative(raw: string): string {
+  return raw
+    .replace(/\b(?:\d[\s-]?){13,19}\b/g, '[REDACTED]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, 'sk-[REDACTED]')
+    .slice(0, 240);
+}
+
 class UiErrorBoundary extends Component<
   { children: ReactNode; onRecoverToWallet: () => void },
   { errorMessage: string | null }
@@ -24,7 +32,9 @@ class UiErrorBoundary extends Component<
 
   componentDidCatch(error: Error, _info: ErrorInfo) {
     try {
-      window.__TIYIN_NATIVE__?.reportUiError?.(error.message || 'Render error');
+      window.__TIYIN_NATIVE__?.reportUiError?.(
+        sanitizeErrorForNative(error.message || 'Render error'),
+      );
     } catch {
     }
   }
@@ -58,15 +68,21 @@ export default function App() {
   const [statusBarTone, setStatusBarTone] = useState<'dark' | 'light'>('dark');
   const [flowNonce, setFlowNonce] = useState(0);
   const [viewMode, setViewMode] = useState<AppViewMode>(() => {
-    if (typeof window !== 'undefined' && window.localStorage.getItem(ONBOARDING_DONE_KEY) === '1') {
-      return 'main';
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem(ONBOARDING_DONE_KEY) === '1') {
+        return 'main';
+      }
+    } catch {
     }
     return 'onboarding';
   });
 
   const handleEnterMainWallet = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+      }
+    } catch {
     }
     setViewMode('main');
   }, []);

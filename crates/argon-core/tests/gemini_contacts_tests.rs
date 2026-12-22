@@ -17,7 +17,7 @@ fn load_card_bins() -> argon_core::config::CardBinsConfig {
 }
 
 fn open_mem_storage() -> EncryptedStorage {
-    let key = [0x33u8; 32];
+    let key = argon_core::storage::generate_ephemeral_db_key();
     EncryptedStorage::open(":memory:", &key).expect("open in-memory storage")
 }
 

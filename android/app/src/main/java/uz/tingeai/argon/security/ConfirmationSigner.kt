@@ -176,11 +176,10 @@ object ConfirmationSigner {
 
     fun bytesToHex(bytes: ByteArray): String {
         val hexChars = CharArray(bytes.size * 2)
-        val digits = "0123456789abcdef"
         for (i in bytes.indices) {
             val v = bytes[i].toInt() and 0xFF
-            hexChars[i * 2] = digits[v ushr 4]
-            hexChars[i * 2 + 1] = digits[v and 0x0F]
+            hexChars[i * 2] = Character.forDigit(v ushr 4, 16)
+            hexChars[i * 2 + 1] = Character.forDigit(v and 0x0F, 16)
         }
         return String(hexChars)
     }

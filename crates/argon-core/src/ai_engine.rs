@@ -1214,12 +1214,6 @@ fn recipient_supported_by_input(
     proposed: &str,
 ) -> Result<bool, CoreError> {
     use crate::contacts::{normalize_ru_alias, resolve_recipient_by_alias};
-    let recipient = match resolve_recipient_by_alias(conn, proposed) {
-        Ok(contact) => contact,
-        Err(CoreError::DisambiguationRequired { .. }) => return Ok(true),
-        Err(CoreError::RecipientNotFound { .. }) => return Ok(false),
-        Err(err) => return Err(err),
-    };
     let words = normalize_ru_alias(raw);
     let words: Vec<_> = words.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty()).collect();
@@ -1234,6 +1228,15 @@ fn recipient_supported_by_input(
             mentions.entry(alias).or_default().push(row.get(1)?);
         }
     }
+    let recipient = match resolve_recipient_by_alias(conn, proposed) {
+        Ok(contact) => contact,
+        Err(CoreError::DisambiguationRequired { .. }) => {
+            let prop_norm = normalize_ru_alias(proposed);
+            return Ok(mentions.contains_key(&prop_norm));
+        }
+        Err(CoreError::RecipientNotFound { .. }) => return Ok(false),
+        Err(err) => return Err(err),
+    };
     Ok(mentions.values().any(|ids| ids.len() == 1)
         && mentions.values().all(|ids| ids.contains(&recipient.contact_id)))
 }
@@ -1498,7 +1501,7 @@ mod tests {
             include_str!("../../../config/notification_rules.json"),
             include_str!("../../../config/engine_limits.json"),
         ).unwrap();
-        let db = EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+        let db = EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let conn = db.conn();
         let now = 1_730_000_000;
         let card = crate::card::add_user_card(conn, &cfg.bins, "8600 4900 0000 0000", 100_000_000, true, now).unwrap();
@@ -1533,7 +1536,7 @@ mod tests {
         )
         .unwrap();
         let storage =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &crate::storage::generate_ephemeral_db_key()).unwrap();
         let card = crate::card::add_user_card(
             storage.conn(),
             &cfg.bins,

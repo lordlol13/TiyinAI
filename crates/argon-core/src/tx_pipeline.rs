@@ -129,7 +129,7 @@ pub fn create_pending_tx_direct(
 
     let id = Uuid::new_v4().to_string();
     let currency = "UZS".to_string();
-    let expires_at = now_ts + limits.pending_tx_ttl_secs;
+    let expires_at = now_ts.saturating_add(limits.pending_tx_ttl_secs);
 
     let requires_biometric =
         amount_tiyin > limits.voice_confirm_limit_tiyin || origin != TxOrigin::Voice;
@@ -276,9 +276,15 @@ pub fn get_executed_receipt(
     conn.query_row(
         "SELECT t.id, t.amount_tiyin, t.occurred_at, c.balance_tiyin
          FROM transactions t
-         JOIN pending_transactions p ON p.id = ?1 AND p.status = 'EXECUTED'
+         JOIN pending_transactions p ON p.id = ?1 AND p.status IN ('EXECUTED', 'CONFIRMED')
          JOIN cards c ON c.id = p.source_card_id
-         WHERE t.raw_source_masked = 'pending_tx:' || ?1 AND t.direction = 'OUTFLOW'
+         WHERE (
+             t.raw_source_masked = 'pending_tx:' || ?1
+             OR t.id IN (
+                 SELECT transaction_id FROM reconciled_notifications
+                 WHERE pending_tx_id = ?1 AND transaction_id IS NOT NULL
+             )
+         ) AND t.direction = 'OUTFLOW'
          LIMIT 1",
         params![pending_tx_id],
         |r| {
@@ -984,7 +990,9 @@ pub fn reconcile_incoming_notification(
     let best_match = candidates
         .into_iter()
         .filter(|(_, _, created_ms)| {
-            timestamp_ms >= *created_ms && (timestamp_ms - *created_ms) <= RECONCILE_WINDOW_MS
+            timestamp_ms
+                .checked_sub(*created_ms)
+                .is_some_and(|elapsed| (0..=RECONCILE_WINDOW_MS).contains(&elapsed))
         })
         .max_by_key(|(_, target_bank, created_ms)| {
             (bank_compatibility_score(target_bank, bank), *created_ms)
@@ -1263,8 +1271,8 @@ fn record_incoming_transfer_inner(
 mod tests {
     use super::*;
     use crate::config::AppConfigs;
-    use crate::ecdsa_p256::{derive_spki_for_secret, sign_p256_sha256_der};
-    use crate::storage::EncryptedStorage;
+    use crate::ecdsa_p256::EphemeralP256Key;
+    use crate::storage::{generate_ephemeral_db_key, EncryptedStorage};
 
     fn test_configs() -> AppConfigs {
         AppConfigs::from_json_strs(
@@ -1279,7 +1287,7 @@ mod tests {
     fn finalize_rollback_never_double_refunds_after_crash_recovery() {
         let cfg = test_configs();
         let mut storage =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
         let card = crate::card::add_user_card(
             storage.conn(),
@@ -1291,8 +1299,8 @@ mod tests {
         )
         .unwrap();
 
-        let secret = [0x77u8; 32];
-        let spki = derive_spki_for_secret(&secret).unwrap();
+        let key = EphemeralP256Key::generate();
+        let spki = key.spki_der().to_vec();
         register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&spki)).unwrap();
 
         let ptx = create_pending_tx_direct(
@@ -1307,7 +1315,7 @@ mod tests {
             now_ts,
         )
         .unwrap();
-        let sig = sign_p256_sha256_der(&secret, ptx.payload_hash.as_bytes()).unwrap();
+        let sig = key.sign_der(ptx.payload_hash.as_bytes());
         let prepared = prepare_and_reserve_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1350,7 +1358,7 @@ mod tests {
     fn dual_confirmation_pubkeys_coexist_and_verify_independently() {
         let cfg = test_configs();
         let mut storage =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
         let card = crate::card::add_user_card(
             storage.conn(),
@@ -1362,11 +1370,11 @@ mod tests {
         )
         .unwrap();
 
-        let std_secret = [0x11u8; 32];
-        let bio_secret = [0x22u8; 32];
-        let other_secret = [0x33u8; 32];
-        let std_spki = derive_spki_for_secret(&std_secret).unwrap();
-        let bio_spki = derive_spki_for_secret(&bio_secret).unwrap();
+        let std_key = EphemeralP256Key::generate();
+        let bio_key = EphemeralP256Key::generate();
+        let other_key = EphemeralP256Key::generate();
+        let std_spki = std_key.spki_der().to_vec();
+        let bio_spki = bio_key.spki_der().to_vec();
 
         register_confirmation_public_key(storage.conn(), &std_spki).unwrap();
         register_biometric_confirmation_pubkey_hex(storage.conn(), &hex::encode(&bio_spki))
@@ -1404,7 +1412,7 @@ mod tests {
             now_ts,
         )
         .unwrap();
-        let sig_bio = sign_p256_sha256_der(&bio_secret, ptx_bio.payload_hash.as_bytes()).unwrap();
+        let sig_bio = bio_key.sign_der(ptx_bio.payload_hash.as_bytes());
         let rail = crate::rails::MockLedgerRail::new(0);
         let r1 = confirm_and_execute_tx(
             storage.conn_mut(),
@@ -1432,7 +1440,7 @@ mod tests {
             now_ts + 2,
         )
         .unwrap();
-        let sig_std = sign_p256_sha256_der(&std_secret, ptx_std.payload_hash.as_bytes()).unwrap();
+        let sig_std = std_key.sign_der(ptx_std.payload_hash.as_bytes());
         let r2 = confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1459,7 +1467,7 @@ mod tests {
             now_ts + 4,
         )
         .unwrap();
-        let sig_bad = sign_p256_sha256_der(&other_secret, ptx_bad.payload_hash.as_bytes()).unwrap();
+        let sig_bad = other_key.sign_der(ptx_bad.payload_hash.as_bytes());
         let err = confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1486,7 +1494,7 @@ mod tests {
             now_ts + 6,
         )
         .unwrap();
-        let sig_big_std = sign_p256_sha256_der(&std_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let sig_big_std = std_key.sign_der(ptx_big.payload_hash.as_bytes());
         let err = confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1509,7 +1517,7 @@ mod tests {
             "AWAITING_CONFIRMATION"
         );
 
-        let sig_big_bad = sign_p256_sha256_der(&other_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let sig_big_bad = other_key.sign_der(ptx_big.payload_hash.as_bytes());
         let err = confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1523,7 +1531,7 @@ mod tests {
         );
         assert!(matches!(err, Err(CoreError::AuthProofInvalid)));
 
-        let sig_big_bio = sign_p256_sha256_der(&bio_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let sig_big_bio = bio_key.sign_der(ptx_big.payload_hash.as_bytes());
         let r3 = confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1543,7 +1551,7 @@ mod tests {
     fn above_limit_without_biometric_slot_fails_closed() {
         let cfg = test_configs();
         let mut storage =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
         let card = crate::card::add_user_card(
             storage.conn(),
@@ -1555,8 +1563,8 @@ mod tests {
         )
         .unwrap();
 
-        let std_secret = [0x44u8; 32];
-        let std_spki = derive_spki_for_secret(&std_secret).unwrap();
+        let std_key = EphemeralP256Key::generate();
+        let std_spki = std_key.spki_der().to_vec();
         register_confirmation_public_key(storage.conn(), &std_spki).unwrap();
         let rail = crate::rails::MockLedgerRail::new(0);
 
@@ -1566,7 +1574,7 @@ mod tests {
             TxOrigin::Text, now_ts,
         )
         .unwrap();
-        let sig_ok = sign_p256_sha256_der(&std_secret, ptx_ok.payload_hash.as_bytes()).unwrap();
+        let sig_ok = std_key.sign_der(ptx_ok.payload_hash.as_bytes());
         confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1585,7 +1593,7 @@ mod tests {
             TxOrigin::Text, now_ts + 2,
         )
         .unwrap();
-        let sig_big = sign_p256_sha256_der(&std_secret, ptx_big.payload_hash.as_bytes()).unwrap();
+        let sig_big = std_key.sign_der(ptx_big.payload_hash.as_bytes());
         let err = confirm_and_execute_tx(
             storage.conn_mut(),
             &cfg.limits,
@@ -1604,7 +1612,7 @@ mod tests {
     fn captured_incoming_credit_is_recorded_once_per_raw_hash() {
         let cfg = test_configs();
         let mut storage =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         let now_ts = 1_735_000_000i64;
         let card = crate::card::add_user_card(
             storage.conn(),
@@ -1652,7 +1660,7 @@ mod tests {
     fn retried_transfer_attempt_reuses_the_pending_row_and_reports_the_original_receipt() {
         let cfg = test_configs();
         let mut storage =
-            EncryptedStorage::open(":memory:", b"0123456789abcdef0123456789abcdef").unwrap();
+            EncryptedStorage::open(":memory:", &generate_ephemeral_db_key()).unwrap();
         assert_eq!(storage.user_version().unwrap(), crate::storage::CURRENT_SCHEMA_VERSION);
         let now_ts = 1_735_000_000i64;
         let card = crate::card::add_user_card(
@@ -1664,8 +1672,8 @@ mod tests {
             &["маме".to_string()], now_ts,
         )
         .unwrap();
-        let secret = [0x61u8; 32];
-        register_confirmation_public_key(storage.conn(), &derive_spki_for_secret(&secret).unwrap())
+        let key = EphemeralP256Key::generate();
+        register_confirmation_public_key(storage.conn(), key.spki_der())
             .unwrap();
 
         let attempt = |storage: &EncryptedStorage, amount: i64, ts: i64| {
@@ -1689,7 +1697,7 @@ mod tests {
             Err(CoreError::IdempotencyKeyConflict { .. })
         ));
 
-        let sig = sign_p256_sha256_der(&secret, first.payload_hash.as_bytes()).unwrap();
+        let sig = key.sign_der(first.payload_hash.as_bytes());
         let rail = crate::rails::MockLedgerRail::new(0);
         let receipt = confirm_and_execute_tx(
             storage.conn_mut(),
@@ -1717,9 +1725,9 @@ mod tests {
     fn migration_v2_upgrades_a_v1_database_once() {
         let path = std::env::temp_dir().join(format!("argon_v2_{}.db", Uuid::new_v4()));
         let path_str = path.to_str().unwrap().to_string();
-        let key = b"0123456789abcdef0123456789abcdef";
+        let key = generate_ephemeral_db_key();
         {
-            let storage = EncryptedStorage::open(&path_str, key).unwrap();
+            let storage = EncryptedStorage::open(&path_str, &key).unwrap();
             storage
                 .conn()
                 .execute_batch(
@@ -1731,7 +1739,7 @@ mod tests {
                 .unwrap();
         }
         for _ in 0..2 {
-            let storage = EncryptedStorage::open(&path_str, key).unwrap();
+            let storage = EncryptedStorage::open(&path_str, &key).unwrap();
             assert_eq!(storage.user_version().unwrap(), crate::storage::CURRENT_SCHEMA_VERSION);
             let has_column: bool = storage
                 .conn()
