@@ -53,3 +53,23 @@ current_view.png
 
 # Web UI dependencies
 ui/web/node_modules/
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local prompts and review notes at the repository root
+/chatgpt instruction.md
+/chatgpt instruction - round 2.md
+/GEMINI_NEON.md
+/BANK_INTEGRATION_REQUIREMENTS.md
+/DESIGN_PRESERVATION_REPORT.md
+/DEVICE_QA.md
+/DEVICE_TEST_INSTRUCTIONS.md
+/FEATURE_TEST_MATRIX.md
+/FINAL_STABILIZATION_REPORT.md
+/FUNCTIONAL_AUDIT.md
+/GEMINI_REGRESSION_REPORT.md
+/IMPLEMENTATION_REPORT.md
+/REMAINING_BLOCKERS.md
